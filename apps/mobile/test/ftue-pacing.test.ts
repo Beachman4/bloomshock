@@ -1,12 +1,14 @@
-import { isFlora, plantAppraisal, RAID } from '@bloomshock/engine';
+import { isFlora, plantAppraisal, RAID, type Plant } from '@bloomshock/engine';
 import { describe, expect, it } from 'vitest';
 import { strikeFeedback } from '../src/conservatory/view';
 import { tutorialProgress, tutorialStepCount } from '../src/ftue/progress';
 import { recordTutorialStep } from '../src/ftue/telemetry';
-import { tutorialEclipseMultiplier, tutorialRaidView, type FtueAction } from '../src/game/ftue';
+import { FTUE_PLANT, tutorialEclipseMultiplier, tutorialRaidView, type FtueAction } from '../src/game/ftue';
 import { applyLocalAction, createLocalGarden, tickLocalGarden, type GardenAction } from '../src/game/local-garden';
 import { loadDemo, saveDemo } from '../src/game/persistence';
 import { memoryStorage } from '../src/platform/storage';
+import { revealedBucket } from '../src/renderer/breakage';
+import { decodeStrikeLog, encodeStrikeLog, replayStrikeLog } from '../src/replay/log';
 
 it('maps every tutorial beat to one of seven progress stops', () => {
   expect(tutorialStepCount).toBe(7);
@@ -16,6 +18,36 @@ it('maps every tutorial beat to one of seven progress stops', () => {
     tutorialProgress('harvest'), tutorialProgress('north_wing'), tutorialProgress('raid_ready'), tutorialProgress('raid'),
     tutorialProgress('consignment'), tutorialProgress('welcome_plant'), tutorialProgress('push'), tutorialProgress('complete'),
   ]).toEqual([1, 2, 2, 3, 4, 4, 4, 4, 4, 5, 5, 6, 6, 7, 7]);
+});
+
+describe('250 kg tutorial plant', () => {
+  const steps = [7_998, 27_966, 125_235, 461_684, 1_627_972];
+  const logFor = ({ baseValue, weightGrams }: Pick<Plant, 'baseValue' | 'weightGrams'>) => encodeStrikeLog({
+    initial: { rows: 2, columns: 2, pieces: [{ kind: 'flora', cells: [0], plant: { id: 'starfruit', rarity: 'mythic', baseValue,
+      weightGrams, strikes: [], checksUsed: 0, goodReactions: 0, glassShell: false, overloadUsed: false, releasedTransfers: 0 } }] },
+    account: 'demo', species: { starfruit: 'ftue_starfruit' },
+    steps: (['frost', 'rain', 'lightning', 'blood_moon', 'aurora'] as const).map((weather, index) =>
+      ({ kind: 'scripted', cell: 0, atMs: 1_800_000_000_000 + index, wind: 'N', weather })),
+  });
+  const primaries = (encoded: string) => replayStrikeLog(decodeStrikeLog(encoded)).map(result => result.board.pieces.filter(isFlora)[0]!.plant);
+
+  it('keeps all five appraisals, and V1 replays recorded with the old 5 kg plant still match', () => {
+    expect(FTUE_PLANT).toEqual({ baseValue: 8, weightGrams: 250_000 });
+    const old = logFor({ baseValue: 400, weightGrams: 5_000 });
+    expect(old).toMatch(/^\[1,.*"starfruit",3,400,5000,/);
+    expect(primaries(old).map(plantAppraisal)).toEqual(steps);
+    expect(primaries(logFor(FTUE_PLANT)).map(plantAppraisal)).toEqual(steps);
+  });
+
+  it('plants it in the live tutorial and reveals the heaviest band on the second strike', () => {
+    const deps = { now: () => 1_800_000_000_000, random: () => 0.25, id: () => Math.random().toString(36).slice(2) };
+    const garden = applyLocalAction(createLocalGarden(deps), { type: 'ftue', action: { kind: 'plant' } }, deps);
+    expect(garden.offline.board.pieces.filter(isFlora)[0]!.plant).toMatchObject(FTUE_PLANT);
+    const stormed = applyLocalAction(garden, { type: 'ftue', action: { kind: 'first_storm' } }, deps);
+    const replayed = primaries(stormed.replayLog!);
+    expect(replayed.map(plantAppraisal)).toEqual(steps.slice(0, 2));
+    expect(replayed.map(plant => revealedBucket(plant.strikes.length, plant.weightGrams))).toEqual(['under10', 'kg250']);
+  });
 });
 
 describe('FTUE after process restart', () => {

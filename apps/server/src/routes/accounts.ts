@@ -1,5 +1,5 @@
 import { requireAuth } from '../auth.js';
-import { deleteAccount, getMe, guestAccount, setHandle } from '../services/accounts.js';
+import { attributeInstall, deleteAccount, getMe, guestAccount, setHandle } from '../services/accounts.js';
 import { claimFtue } from '../services/ftue.js';
 import { ingestTelemetry } from '../telemetry.js';
 import type { RoutePlugin } from './types.js';
@@ -20,6 +20,8 @@ const claimBody = {
   },
 };
 
+const campaign = { type: 'string', maxLength: 64, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$' };
+
 export const accountRoutes: RoutePlugin = async (app, { deps }) => {
   app.get('/health', { config: { rateLimitExempt: true } }, async (_request, reply) => {
     try {
@@ -35,6 +37,13 @@ export const accountRoutes: RoutePlugin = async (app, { deps }) => {
     async preValidation(request) { if (request.body === undefined) request.body = {}; },
   },
     async request => guestAccount(deps, request.body.deviceKey, request.body.utcOffsetMinutes));
+  app.post<{ Body: { cohortId?: string; cohort_id?: string; channel?: string } }>('/v1/attribution/install', {
+    schema: { body: {
+      type: 'object', additionalProperties: false, properties: { cohortId: campaign, cohort_id: campaign, channel: campaign },
+      oneOf: [{ required: ['cohortId'] }, { required: ['cohort_id'] }],
+    } },
+  }, request => attributeInstall(deps, requireAuth(request).id,
+    request.body.cohortId ?? request.body.cohort_id!, request.body.channel));
   app.post<{ Body: { events: unknown[] } }>('/v1/telemetry', {
     bodyLimit: 256 * 1024,
     schema: { body: { type: 'object', required: ['events'], additionalProperties: false, properties: {

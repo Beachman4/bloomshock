@@ -5,7 +5,8 @@ import { containsProfanity } from '../moderation/filter.js';
 import type { AppDeps } from '../runtime.js';
 import { writeTelemetry } from '../telemetry.js';
 import { accountDeletionRetentionDays } from './accounts.js';
-import { stormCalendarDay, stormLink } from './daily-storm.js';
+import { darePreview, publicChallenge } from './challenges.js';
+import { archivedGhost, stormCalendarDay, stormLink } from './daily-storm.js';
 import { isBlocked, publicHandle } from './moderation.js';
 import { getSosPage } from './raid.js';
 import { replayExpired } from './replay-exports.js';
@@ -107,6 +108,39 @@ export function publicReplay(deps: AppDeps, code: string, viewerId?: string) {
       posterUrl: mediaUrl(row.poster_url, row.account_id), moderationContact: deps.config.moderationEmail,
     };
   });
+}
+
+export function publicDare(deps: AppDeps, code: string, viewerId?: string) {
+  return deps.store.read(async tx => darePreview(await publicChallenge(tx, code, viewerId)));
+}
+
+export function publicDaily(deps: AppDeps, code: string, viewerId?: string) {
+  return deps.store.transaction(async tx => {
+    const record = await publicChallenge(tx, code, viewerId);
+    const share = await tx.get('share_replays', code);
+    if (record.preview.kind === 'ghost' && 'replayId' in record.committed_result &&
+      share?.kind === 'daily_storm' && share.account_id === record.account_id &&
+      (share.expires_at === null || share.expires_at > deps.clock.now())) {
+      const row = await tx.get('daily_storm_attempts', record.committed_result.replayId);
+      if (row && row.share_code === code && row.account_id === record.account_id &&
+          row.day === record.preview.archivedDay && row.finished_at !== null) return archivedGhost(tx, deps, row);
+    }
+    throw new HttpError(404, 'DARE_NOT_FOUND', 'This challenge is unavailable.');
+  });
+}
+
+export function dareImage({ plantName, appraisal, shatterPercent }: ReturnType<typeof darePreview>) {
+  const name = plantName.replace(/[^A-Za-z ]/g, '');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#092d2a"/>
+  <path d="M65 120H1135 M65 465H1135" stroke="#68b8a5" stroke-width="2"/>
+  <g font-family="sans-serif" fill="#fff4d8">
+    <text x="65" y="85" fill="#a4dfbd" font-size="30" letter-spacing="8">BLOOMSHOCK</text>
+    <text x="65" y="240" font-size="80" font-weight="bold">${name}</text>
+    <text x="65" y="360" font-size="52">Appraisal ${Number(appraisal).toLocaleString('en-US')}</text>
+    <text x="670" y="360" font-size="52" fill="#ffb399">${Number(shatterPercent)}% shatter risk</text>
+    <text x="65" y="565" font-size="65" fill="#ffda88">Harvest or hold?</text>
+  </g></svg>`;
 }
 
 export async function recordWebTelemetry(deps: AppDeps, body: Record<string, unknown>) {

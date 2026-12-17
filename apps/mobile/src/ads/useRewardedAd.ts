@@ -5,7 +5,7 @@ import { getAudio } from '../audio/manager';
 import { api, gardenStore, useGarden } from '../game/native-store';
 import { storage } from '../platform/native-storage';
 import { nativeRewardedAd } from './native-adapter';
-import { createRewardedAds, rewardedAdRequest } from './rewarded';
+import { createRewardedAds, needsPlant, rewardedAdRequest } from './rewarded';
 
 export const rewardedAds = createRewardedAds(api, storage, randomUUID, nativeRewardedAd, () => {
   const state = gardenStore.getState();
@@ -26,7 +26,7 @@ export function useRewardedAd(placement: AdPlacement, plantId?: string) {
   const unavailableReason = rewardedAds.unavailableReason(placement);
   return {
     available: online && api.authenticated && !unavailableReason &&
-      (placement !== 'incubator_boost' || !!plantId),
+      (!needsPlant(placement) || !!plantId),
     testUnits: rewardedAds.testUnits(placement),
     status: ownRequest || state.status === 'loading' || state.status === 'showing' ? state.status : 'idle' as const,
     error: unavailableReason ?? (ownRequest ? state.error : null),

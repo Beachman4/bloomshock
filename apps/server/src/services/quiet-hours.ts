@@ -11,6 +11,7 @@ async function canSetAnchor(tx: Reader, account: AccountsRow, offset: number, no
   const defender = {
     balance: 0, charges: 0, shields: 0, voluntaryHold: true,
     ...(account.immunity_until === null ? {} : { immunityUntil: account.immunity_until }),
+    ...(account.onboarding_immunity_until === null ? {} : { onboardingImmunityUntil: account.onboarding_immunity_until }),
     ...(account.lantern_bed_id === null ? {} : { lanternBedId: account.lantern_bed_id }),
   };
   const previous = beaconClock(account);

@@ -3,6 +3,7 @@ import { ApiClient, ApiError, ApiProtocolError, record, type ApiPath } from '../
 import type { GardenAction } from './local-garden';
 import type { BellJarReservation, Seed, SeedKind, ShopEpoch, ShopSlot } from './model';
 import type { localForecast } from './weather';
+import type { FirstFrontView, StormRackView } from './racks';
 import { AD_PLACEMENTS } from '@bloomshock/telemetry';
 
 function object(value: unknown) {
@@ -58,6 +59,7 @@ function wind(value: unknown): Wind {
 }
 
 const rarities = ['common', 'rare', 'epic', 'mythic', 'prismatic'] as const;
+const provenances = ['ordinary', 'first_front', 'experiment'] as const;
 const kinds = ['flora', 'titan', 'mist_fern', 'copper_reed', 'canopy'] as const satisfies readonly SeedKind[];
 
 function plant(value: unknown) {
@@ -74,6 +76,7 @@ function plant(value: unknown) {
     goodReactions: nonnegative(data.goodReactions), glassShell: boolean(data.glassShell), weightRange,
     overnightRiskHold: boolean(data.overnightRiskHold),
     cells: array(data.cells, nonnegative),
+    ...(data.provenance == null ? {} : { provenance: member(data.provenance, provenances) }),
     ...(data.weightGrams == null ? {} : { weightGrams: nonnegative(data.weightGrams) }),
     ...(data.releasedTransfers == null ? {} : { releasedTransfers: nonnegative(data.releasedTransfers) }),
     ...(data.escrowClaim == null ? {} : { escrowClaim: nonnegative(data.escrowClaim) }),
@@ -100,7 +103,23 @@ function seed(value: unknown): Seed {
     kind: member(data.kind, kinds), rarity: member(data.rarity, rarities),
     ...(data.growthOverrideMs == null ? {} : { growthOverrideMs: nonnegative(data.growthOverrideMs) }),
     ...(data.noFractureDrop == null ? {} : { noFractureDrop: boolean(data.noFractureDrop) }),
+    ...(data.provenance == null ? {} : { provenance: member(data.provenance, provenances) }),
   };
+}
+
+function firstFront(value: unknown): FirstFrontView | null {
+  if (value == null) return null;
+  const data = object(value);
+  return { active: boolean(data.active), startedAtMs: nonnegative(data.startedAtMs), expiresAtMs: nonnegative(data.expiresAtMs),
+    completedAtMs: data.completedAtMs == null ? null : nonnegative(data.completedAtMs),
+    nextJarAtMs: data.nextJarAtMs == null ? null : nonnegative(data.nextJarAtMs), hand: array(data.hand, strike),
+    handRevision: nonnegative(data.handRevision), remaining: nonnegative(data.remaining) };
+}
+
+function stormRack(value: unknown): StormRackView {
+  const data = object(value);
+  return { day: nonnegative(data.day), rackNumber: nonnegative(data.rackNumber), handRevision: nonnegative(data.handRevision),
+    jars: array(data.jars, strike) };
 }
 
 export function decodeSeeds(value: unknown): readonly Seed[] {
@@ -127,7 +146,12 @@ export function decodeSync(value: unknown) {
     cursor: nonnegative(data.cursor), hasMore: boolean(data.hasMore), catchingUp: data.catchingUp === true,
     nextPrompt: prompt(data.nextPrompt), suncoins: nonnegative(data.suncoins),
     weatherEpochId: data.weatherEpochId == null ? null : nonnegative(data.weatherEpochId),
-    garden: { rows, columns, beds, plants, lanternBedId: garden.lanternBedId == null ? null : string(garden.lanternBedId) },
+    garden: { rows, columns, beds, plants, lanternBedId: garden.lanternBedId == null ? null : string(garden.lanternBedId),
+      firstFront: firstFront(garden.firstFront), stormRacks: garden.stormRacks == null ? [] : array(garden.stormRacks, stormRack) },
+    items: array(record(data.inventory)?.items ?? [], value => {
+      const item = object(value);
+      return { inventoryId: string(item.inventoryId), itemId: string(item.itemId), quantity: nonnegative(item.quantity) };
+    }),
     seeds: seeds === undefined ? null : decodeSeeds(seeds),
     bottledStorm: bottle ? { weather: strike(bottle.weather), expiresAtMs: nonnegative(bottle.expiresAtMs) } : null,
     hasBottledStorm: Object.hasOwn(data, 'bottledStorm'),
@@ -275,6 +299,10 @@ export function sendGardenAction(api: ApiClient, snapshot: ServerSnapshot, actio
     case 'buyBellJar': return post('/v1/belljar/buy', { reservationId: action.reservationId, useVoucher: action.useVoucher ?? false });
     case 'captureBottle': return post('/v1/garden/bottle-storm', { action: 'capture' });
     case 'unleashBottle': return post('/v1/garden/bottle-storm', { action: 'unleash', wind: action.wind });
+    case 'fireFirstFront': return post('/v1/garden/first-front/fire',
+      { jarIndex: action.jarIndex, handRevision: action.handRevision, wind: action.wind });
+    case 'fireStormRack': return post('/v1/garden/storm-rack/fire', { day: action.day, rackNumber: action.rackNumber,
+      jarIndex: action.jarIndex, handRevision: action.handRevision, wind: action.wind });
     case 'setLantern': return post('/v1/garden/black-lantern', { bedId: bedId(action.bed), enabled: action.enabled });
     case 'setOvernight': return post('/v1/garden/overnight-risk-hold', { bedId: bedId(action.bed), enabled: action.enabled });
     case 'setQuietHours': return post('/v1/push/quiet-hours', { startMinute: action.startMinute, durationMinutes: action.durationMinutes });

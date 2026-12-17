@@ -16,8 +16,8 @@ const shortWeather: Record<Storm['weather'], string> = {
 
 export function BoardView({ board, selected, choose }: {
   board: Board;
-  selected: number | undefined;
-  choose: ((cell: number) => void) | undefined;
+  selected?: number | undefined;
+  choose?: ((cell: number) => void) | undefined;
 }) {
   function occupant(cell: number) {
     return board.pieces.find(piece => isFlora(piece) ? piece.cells.includes(cell) : piece.cell === cell);

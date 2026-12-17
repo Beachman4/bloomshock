@@ -1,11 +1,12 @@
 import {
   bottleStorm, DAILY_STORM, defaultQuietHours, ECONOMY, editQuietHours, EngineError, growthReadyAt, harvestPlant,
-  isFlora, nextLoginPrompt, pieceCell, RAID, raidBeacon, resolveLoginChoice, rollWeight, spendableSuncoins, unleashBottle, utcDay,
-  WEATHER, type BoardPiece, type Wind,
+  isFlora, nextLoginPrompt, pieceCell, RAID, raidBeacon, resolveLoginChoice, rollWeight, rollWeightAtLeast, spendableSuncoins, unleashBottle, utcDay,
+  FIRST_FRONT, WEATHER, type BoardPiece, type Wind,
 } from '@bloomshock/engine';
 import { bedCell, footprint, occupiedCells, relocate, resizeBoard, validateBeds } from './beds';
 import { advanceFtue, finishWelcomePlanting, ftueAction, newPlant, tutorialSprout, type FtueAction } from './ftue';
 import type { GardenDeps, LocalGarden, Seed } from './model';
+import { endFirstFront, fireFirstFront, fireStormRack, firstFrontActive, type JarPick } from './racks';
 import { advanceShop, buyLocalBellJar, buyLocalSeed } from './shop';
 import { advanceWeather, applyStormLog, DAY_MS, EPOCH_MS, localEpoch, pruneQueue, stormOptions } from './weather';
 import { recordStrike } from '../replay/record';
@@ -23,6 +24,8 @@ export type GardenAction =
   | { readonly type: 'buyBellJar'; readonly reservationId: string; readonly useVoucher?: boolean }
   | { readonly type: 'captureBottle' }
   | { readonly type: 'unleashBottle'; readonly wind: Wind }
+  | ({ readonly type: 'fireFirstFront' } & JarPick)
+  | ({ readonly type: 'fireStormRack'; readonly day: number; readonly rackNumber: number } & JarPick)
   | { readonly type: 'setOvernight' | 'setLantern'; readonly bed: number; readonly enabled: boolean }
   | { readonly type: 'setQuietHours'; readonly startMinute: number; readonly durationMinutes: number; readonly utcOffsetMinutes?: number };
 
@@ -47,15 +50,16 @@ function gardenDay(garden: LocalGarden, now: number): number {
   return Math.floor((now - garden.createdAtMs) / DAY_MS);
 }
 
-function unlockTo(garden: LocalGarden, beds: number): LocalGarden {
-  if (beds <= garden.unlockedBeds || garden.offline.queue.length > 0) return garden;
+function unlockTo(garden: LocalGarden, beds: number, now = garden.updatedAtMs): LocalGarden {
+  // First Front plays out on the opening 2×2.
+  if (beds <= garden.unlockedBeds || garden.offline.queue.length > 0 || firstFrontActive(garden.firstFront, now)) return garden;
   return { ...garden, unlockedBeds: beds, offline: resizeBoard(garden.offline, beds),
     demoTickets: garden.demoTickets + Number(garden.unlockedBeds < 6 && beds >= 6) };
 }
 
 export function enterLocalSession(garden: LocalGarden): LocalGarden {
   if (garden.ftue.step !== 'complete' || garden.unlockedBeds >= 6) return garden;
-  return garden.offline.queue.length ? { ...garden, pendingSessionExpansion: true } : unlockTo(garden, 6);
+  return garden.offline.queue.length || firstFrontActive(garden.firstFront, garden.updatedAtMs) ? { ...garden, pendingSessionExpansion: true } : unlockTo(garden, 6);
 }
 
 export function tickLocalGarden(initial: LocalGarden, atMs: number, foregroundSinceMs: number | null): LocalGarden {
@@ -66,7 +70,7 @@ export function tickLocalGarden(initial: LocalGarden, atMs: number, foregroundSi
     garden = pruneQueue(advanceShop(advanceWeather(garden, now, foregroundSinceMs), now, foregroundSinceMs), now);
     const day = gardenDay(garden, now);
     const beds = day >= 8 ? 16 : day >= 4 ? 12 : day >= 2 ? 9 : day >= 1 || garden.pendingSessionExpansion ? 6 : garden.unlockedBeds;
-    garden = unlockTo(garden, beds);
+    garden = unlockTo(endFirstFront(garden, now), beds, now);
     if (garden.unlockedBeds >= 6 && garden.pendingSessionExpansion) {
       const { pendingSessionExpansion: _expanded, ...expanded } = garden;
       garden = expanded;
@@ -90,12 +94,14 @@ function getCell(garden: LocalGarden, bed: number): number {
 
 function seedPiece(seed: Seed, cell: number, columns: number, now: number, deps: GardenDeps, redirect?: Wind): BoardPiece {
   if (seed.kind === 'flora' || seed.kind === 'titan') {
-    const base = ECONOMY.seedClasses[seed.rarity === 'prismatic' ? 'mythic' : seed.rarity].baseValue;
+    const base = seed.provenance === 'first_front' ? FIRST_FRONT.baseValue : ECONOMY.seedClasses[seed.rarity === 'prismatic' ? 'mythic' : seed.rarity].baseValue;
     const plant = newPlant(deps.id(), seed.rarity,
-      seed.kind === 'titan' ? base * DAILY_STORM.titanMultiplier : base, rollWeight(deps.random));
+      seed.kind === 'titan' ? base * DAILY_STORM.titanMultiplier : base,
+      seed.weightFloorGrams === undefined ? rollWeight(deps.random) : rollWeightAtLeast(deps.random, seed.weightFloorGrams));
     return { kind: seed.kind, cells: footprint(seed.kind, cell, columns), plant: {
       ...plant, readyAtMs: seed.growthOverrideMs === undefined ? growthReadyAt(now, seed.rarity) : now + seed.growthOverrideMs,
       ...(seed.noFractureDrop === undefined ? {} : { noFractureDrop: seed.noFractureDrop }),
+      ...(seed.provenance === undefined ? {} : { provenance: seed.provenance }),
     } };
   }
   if (seed.kind === 'copper_reed') {
@@ -214,10 +220,11 @@ export function applyLocalAction(garden: LocalGarden, action: GardenAction, deps
     }
     case 'unleashBottle': {
       if (localPrompt(garden)) throw new EngineError('STRIKE_PENDING', 'A strike is waiting. Harvest or hold before you release this storm.');
+      if (firstFrontActive(garden.firstFront, now)) throw new EngineError('FIRST_FRONT_ACTIVE', 'Finish First Front to use bottles.');
       requireDay(garden, 2);
       const weather = garden.bottle.jar?.weather ?? 'clear';
       const epoch = { ...localEpoch(garden.userId, Math.floor(now / EPOCH_MS)), seed: `bottle:${garden.bottle.lastBottledDay}` };
-      const result = unleashBottle(garden.bottle, board, action.wind, 'personal', stormOptions(garden.userId, epoch, now));
+      const result = unleashBottle(garden.bottle, board, action.wind, 'personal', stormOptions(garden.userId, epoch.seed, now));
       const replayLog = result.events.some(event => event.kind === 'resolution') ? recordStrike(garden, {
         kind: 'bottle', atMs: now, weather, wind: action.wind, seed: epoch.seed,
       }) : undefined;
@@ -225,6 +232,8 @@ export function applyLocalAction(garden: LocalGarden, action: GardenAction, deps
         ...(replayLog ? { replayLog } : {}) },
         { atMs: now, weather, events: result.events });
     }
+    case 'fireFirstFront': return fireFirstFront(garden, action);
+    case 'fireStormRack': return fireStormRack(garden, action);
     case 'setOvernight':
       getCell(garden, action.bed);
       return { ...garden, overnightBeds: [...garden.overnightBeds.filter(bed => bed !== action.bed),

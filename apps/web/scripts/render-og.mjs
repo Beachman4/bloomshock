@@ -14,7 +14,7 @@ const posters = [
   { file: 'home', title: 'Read the storm.<br>Build the chain.', detail: 'Harvest before it shatters.', species: 'stormvein_orchid' },
   { file: 'sos', title: 'Answer<br>the signal.', detail: 'Standing Guard · Conservatory SOS', species: 'red_maw' },
   { file: 'replay', title: 'Strike<br>&amp; Shatter', detail: 'Specimen replay', species: 'blackglass_thistle' },
-  { file: 'daily', title: 'The Daily<br>Storm', detail: '90 seconds · Unranked practice', species: 'starfruit_titan' },
+  { file: 'daily', title: 'The Daily<br>Storm', detail: '30-second Ghost Dare · Unranked practice', species: 'starfruit_titan' },
 ];
 
 function html(poster, specimen) {
@@ -47,6 +47,7 @@ const browser = await launchChromium();
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
   for (const poster of posters) {
+    if (process.argv[2] && poster.file !== process.argv[2]) continue;
     const specimen = await data(new URL('flora/' + poster.species + '.svg', source), 'image/svg+xml');
     await page.setContent(html(poster, specimen));
     await page.evaluate(() => document.fonts.ready);

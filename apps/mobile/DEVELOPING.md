@@ -57,7 +57,7 @@ All local balances, plants, trophies and shop stock are demo data. Use `src/ui`'
 
 ## Rewarded ads
 
-Store builds require production app IDs and distinct rewarded unit IDs for the four placements on each platform. Set `EXPO_PUBLIC_ADMOB_ANDROID_APP_ID` and `EXPO_PUBLIC_ADMOB_IOS_APP_ID`, or use their `ADMOB_ANDROID_APP_ID` and `ADMOB_IOS_APP_ID` aliases. Publish the UMP messages for each production app, including the iOS IDFA message for the ATT prompt.
+Store builds require production app IDs and distinct rewarded unit IDs for the six placements on each platform. Set `EXPO_PUBLIC_ADMOB_ANDROID_APP_ID` and `EXPO_PUBLIC_ADMOB_IOS_APP_ID`, or use their `ADMOB_ANDROID_APP_ID` and `ADMOB_IOS_APP_ID` aliases. Publish the UMP messages for each production app, including the iOS IDFA message for the ATT prompt.
 
 | Placement | Android | iOS |
 | --- | --- | --- |
@@ -65,6 +65,8 @@ Store builds require production app IDs and distinct rewarded unit IDs for the f
 | `incubator_boost` | `EXPO_PUBLIC_ADMOB_ANDROID_INCUBATOR_BOOST_AD_UNIT_ID` | `EXPO_PUBLIC_ADMOB_IOS_INCUBATOR_BOOST_AD_UNIT_ID` |
 | `contract_fragment` | `EXPO_PUBLIC_ADMOB_ANDROID_CONTRACT_FRAGMENT_AD_UNIT_ID` | `EXPO_PUBLIC_ADMOB_IOS_CONTRACT_FRAGMENT_AD_UNIT_ID` |
 | `post_raid_shield` | `EXPO_PUBLIC_ADMOB_ANDROID_POST_RAID_SHIELD_AD_UNIT_ID` | `EXPO_PUBLIC_ADMOB_IOS_POST_RAID_SHIELD_AD_UNIT_ID` |
+| `restock_peek` | `EXPO_PUBLIC_ADMOB_ANDROID_RESTOCK_PEEK_AD_UNIT_ID` | `EXPO_PUBLIC_ADMOB_IOS_RESTOCK_PEEK_AD_UNIT_ID` |
+| `shatter_seed` | `EXPO_PUBLIC_ADMOB_ANDROID_SHATTER_SEED_AD_UNIT_ID` | `EXPO_PUBLIC_ADMOB_IOS_SHATTER_SEED_AD_UNIT_ID` |
 
 List the same units under their placement keys in the server's `ADMOB_AD_UNIT_MAP`. When publishing both platforms, put the Android and iOS units in an array under each key.
 

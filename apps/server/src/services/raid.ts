@@ -222,7 +222,13 @@ async function queueNpcRaid(tx: Transaction, deps: AppDeps, attackerId: string) 
   // NPC sessions use the same engine board and cut handling, with a server-owned virtual fruit.
   const endow = { ...slice, accounts: { ...slice.accounts, [attackerId]: { ...account, charges: account.charges - 1 } } };
   await saveRaidSlice(tx, slice, endow);
-  const commitAt = now + RAID.lockedMinutes * 60_000;
+  // The session itself consumes today's instant start, even on a timeout or a zero reward.
+  // queueRaid holds the attacker's account lock across this check and the insert.
+  const start = utcDay(now) * dayMs;
+  const [used] = await tx.find('npc_raid_sessions', { account_id: attackerId }, {
+    gt: { created_at: start - 1 }, lte: { created_at: start + dayMs - 1 }, limit: 1,
+  });
+  const commitAt = used ? now + RAID.lockedMinutes * 60_000 : now;
   await tx.insert('npc_raid_sessions', { id, account_id: attackerId, commit_at: commitAt, created_at: now,
     trap_slot: Math.floor(deps.random() * (RAID.vines.real + RAID.vines.decoy + RAID.vines.trap)),
   });

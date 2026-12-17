@@ -1,20 +1,29 @@
-import { dailyStormForecast, hatchRoster, RAID } from '@bloomshock/engine';
+import { dailyStormForecast, FIRST_FRONT, hatchRoster, RAID } from '@bloomshock/engine';
 import { describe, expect, it } from 'vitest';
 import { addFruit, enableRaidAccount, raidClock, seedSeason } from '../../server/test/raid-fixture';
 import { createHarness } from '../../server/test/support';
+import { receiveRevenueCat } from '../../server/src/services/webhooks';
 import { applyPostings, walletAccount } from '../../server/src/services/wallet';
 import { chooseArchive, decodeArchived, decodeRankedStorm, placementsFromBoard, revealPractice } from '../src/daily/controller';
 import { recordTutorialStep } from '../src/ftue/telemetry';
 import { createLocalGarden, type GardenAction } from '../src/game/local-garden';
 import { saveDemo } from '../src/game/persistence';
-import { createGardenStore, selectForecast, selectPrompt, selectSeeds, selectSuncoins } from '../src/game/store';
+import { createGardenStore, selectEpicSelector, selectFirstFront, selectForecast, selectPrompt, selectSeeds, selectSuncoins, type GardenStore } from '../src/game/store';
 import { ApiClient, record, type HttpFetch } from '../src/net/api';
 import { ServerClock } from '../src/net/clock';
 import { createTelemetryDelivery, createTelemetryQueue } from '../src/net/telemetry';
 import { memoryStorage, storageWithFallback } from '../src/platform/storage';
+import { decodeAlmanac } from '../src/almanac/almanac';
+import { decodeGardenStorm } from '../src/conservatory/cascade';
+import { decodeSentDares } from '../src/conservatory/shatter';
+import { epicSelectorOptions, redeemEpicSelector } from '../src/shop/epic-selector';
 import { decodeBanner, decodeHatchReceipt } from '../src/hatchery/hatchery';
 import { authenticatedReplayWorker } from '../src/replay/exporter';
 import * as raids from '../src/raid/service';
+
+/** The tutorial claim can also grant First Front sprint seeds, which these flows do not touch. */
+const ordinarySeeds = (state: GardenStore) => selectSeeds(state)?.filter(seed =>
+  !FIRST_FRONT.seeds.some(sprint => sprint.growth_override_ms === seed.growthOverrideMs));
 
 async function fixture() {
   const h = await createHarness({ clock: raidClock() });
@@ -176,7 +185,7 @@ describe('mobile against the Fastify memory server', () => {
       const { api, store: restarted } = f.restart(f.client(), restoredQueue);
       await restarted.getState().sync();
       expect(selectSuncoins(restarted.getState())).toBe(600);
-      expect(selectSeeds(restarted.getState())).toEqual([]);
+      expect(ordinarySeeds(restarted.getState())).toEqual([]);
       const garden = restarted.getState().server?.snapshot.garden;
       const welcomeBeds = garden?.beds.filter(bed => bed.number >= 3).map(bed => bed.bedId);
       const planted = garden?.plants.filter(plant => welcomeBeds?.includes(plant.bedId));
@@ -213,7 +222,7 @@ describe('mobile against the Fastify memory server', () => {
       const next = f.restart().store;
       await next.getState().sync();
       expect(selectSuncoins(next.getState())).toBe(600 - slot.price);
-      expect(selectSeeds(next.getState())).toHaveLength(3);
+      expect(ordinarySeeds(next.getState())).toHaveLength(3);
       const purchases = f.calls.filter(x => x.path === '/v1/shop/buy');
       expect(purchases).toHaveLength(2);
       expect(purchases[0]).toEqual(purchases[1]);
@@ -347,6 +356,54 @@ describe('mobile against the Fastify memory server', () => {
       f.h.clock.set(Math.max(plant.readyAtMs, f.h.clock.now()));
       await store.getState().dispatch({ type: 'harvest', plantId: plant.plantId });
       expect(store.getState().server?.firstHarvestAtMs).toBe(f.h.clock.now());
+    } finally { await f.h.close(); }
+  });
+
+  it('plays First Front against the real server: plant, wait, fire, and reject a stale hand', async () => {
+    const f = await fixture();
+    try {
+      f.finishDemo();
+      const { store, api } = f.restart();
+      await store.getState().sync();
+      const front = selectFirstFront(store.getState())!;
+      expect(front).toMatchObject({ active: true, handRevision: 0, remaining: FIRST_FRONT.deck.length });
+      const { garden } = store.getState().server!.snapshot;
+      const open = garden.beds.find(bed => !garden.plants.some(plant => plant.bedId === bed.bedId || plant.cells.includes(bed.cell)))!;
+      const sprint = selectSeeds(store.getState())!.find(seed => seed.provenance === 'first_front' && seed.rarity === 'common')!;
+      await store.getState().dispatch({ type: 'plant', seedId: sprint.id, bed: open.number });
+      f.h.clock.advance(sprint.growthOverrideMs! + FIRST_FRONT.fastIntervalMs);
+      const pick = { type: 'fireFirstFront', jarIndex: 0, handRevision: 0, wind: 'W' } as const;
+      const receipt = await store.getState().dispatch(pick);
+      const storm = decodeGardenStorm(receipt?.storm)!;
+      expect(storm).toMatchObject({ weather: front.hand[0], wind: 'W' });
+      expect(storm.beats.some(beat => beat.kind === 'resolution')).toBe(true);
+      expect(store.getState().server!.snapshot.events.some(event => record(event.payload)?.stormId === storm.stormId)).toBe(true);
+      expect(selectFirstFront(store.getState())).toMatchObject({ handRevision: 1, remaining: FIRST_FRONT.deck.length - 1 });
+      expect(JSON.parse(f.calls.find(call => call.path === '/v1/garden/first-front/fire')!.body!)).toMatchObject({ jarIndex: 0, handRevision: 0, wind: 'W' });
+      await expect(store.getState().dispatch(pick)).rejects.toMatchObject({ code: 'STALE_HAND' });
+      expect(await api.request('/v1/almanac', decodeAlmanac)).toMatchObject({ discoveries: [] });
+      expect(await api.request('/v1/garden/dares', decodeSentDares)).toEqual([]);
+    } finally { await f.h.close(); }
+  });
+
+  it('redeems an Epic Selector token for the plant the player picked', async () => {
+    const f = await fixture();
+    try {
+      f.finishDemo();
+      const { store, api } = f.restart();
+      await store.getState().sync();
+      const now = f.h.clock.now();
+      await receiveRevenueCat(f.h.deps, { id: 'starter', type: 'NON_RENEWING_PURCHASE', store: 'PLAY_STORE', environment: 'PRODUCTION',
+        app_user_id: store.getState().server!.accountId, product_id: 'bs_starter_299', transaction_id: 'order', purchased_at_ms: now,
+        event_timestamp_ms: now }, {});
+      await store.getState().sync();
+      const token = selectEpicSelector(store.getState())!;
+      const choice = epicSelectorOptions(selectSeeds(store.getState()) ?? [])[0]!;
+      const result = await redeemEpicSelector(api, token, choice.speciesId);
+      expect(result).toMatchObject({ speciesId: choice.speciesId, duplicateDust: 0 });
+      await store.getState().sync();
+      expect(selectSeeds(store.getState())?.find(seed => seed.id === result.seedId)).toMatchObject({ rarity: 'epic', speciesId: choice.speciesId });
+      expect(selectEpicSelector(store.getState())).toBeUndefined();
     } finally { await f.h.close(); }
   });
 });

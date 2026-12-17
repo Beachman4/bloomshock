@@ -1,12 +1,14 @@
 import type { Weather, Wind } from '@bloomshock/engine';
 import { BlurMask, Circle, Fill, Group, Path, Picture, RadialGradient, Rect, Skia, vec } from '@shopify/react-native-skia';
-import { Component, useMemo, type PropsWithChildren } from 'react';
-import { useDerivedValue, type SharedValue } from 'react-native-reanimated';
+import { Component, useEffect, useMemo, type PropsWithChildren } from 'react';
+import { cancelAnimation, Easing, useDerivedValue, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import { heartbeatMs } from '../conservatory/risk';
 import { recordPicture } from './artwork';
 import { drawFrostRime } from './frost-rime';
 import type { BoardScene } from './scene';
-import { arcInk, arcPath, auroraInk, auroraRibbon, impactStar, incomingEdge, noise, particleTravel,
-  tabletopSplashes, weatherParticles, type Point } from './storm-geometry';
+import { arcInk, arcPath, auroraInk, auroraRibbon, bedPoint, fractureStar, impactStar, incomingEdge, noise, particleTravel,
+  shardPath, strikePoint, tabletopSplashes, weatherParticles, type Point } from './storm-geometry';
+import type { CanvasStrike } from './types';
 
 export function ElectricArc({ from, to, clock, reducedMotion, energy, bridge }: {
   from: Point; to: Point; clock: SharedValue<number>; reducedMotion: boolean; energy?: SharedValue<number>;
@@ -82,6 +84,125 @@ export function Impact({ to, progress, weather, lightning, width }: {
       <Path path={sparks} color="#fff3d9" style="stroke" strokeWidth={1.4} />
     </Group>
   </>;
+}
+
+function ShardBurst({ at, radius, seed, progress, crystal }: {
+  at: Point; radius: number; seed: number; progress: SharedValue<number>; crystal: boolean;
+}) {
+  const shards = useDerivedValue(() => shardPath(at, radius, seed, progress.value));
+  const opacity = useDerivedValue(() => (1 - progress.value) ** 1.3);
+  const ring = useDerivedValue(() => radius * (0.3 + progress.value));
+  return <Group opacity={opacity}>
+    <Path path={shards} color={crystal ? '#c9f3ff' : '#d9505f'} />
+    <Path path={shards} color={crystal ? '#ffffff' : '#ffc3b4'} style="stroke" strokeWidth={0.8} />
+    {crystal && <Circle cx={at.x} cy={at.y} r={ring} color="#9fe6ff" style="stroke" strokeWidth={2.2} blendMode="plus" />}
+  </Group>;
+}
+
+function Ring({ at, radius, progress, color }: { at: Point; radius: number; progress: SharedValue<number>; color: string }) {
+  const r = useDerivedValue(() => radius * (0.55 + progress.value * 0.45));
+  const opacity = useDerivedValue(() => 1 - progress.value);
+  return <Circle cx={at.x} cy={at.y} r={r} color={color} opacity={opacity} style="stroke" strokeWidth={2} blendMode="plus" />;
+}
+
+/** Draws every beat of one cascade moment at once. Reduced motion shows the results only. */
+export function CascadeFlash({ strike, layout, width, height, clock, reducedMotion }: {
+  strike: CanvasStrike; layout: BoardScene; width: number; height: number; clock: SharedValue<number>; reducedMotion: boolean;
+}) {
+  const progress = useSharedValue(0);
+  useEffect(() => {
+    progress.value = 0;
+    if (!reducedMotion) progress.value = withTiming(1, { duration: 620, easing: Easing.out(Easing.quad) });
+    return () => cancelAnimation(progress);
+  }, [strike, reducedMotion, progress]);
+  const energy = useDerivedValue(() => (1 - progress.value) * (0.76 + Math.sin(clock.value * 81) * 0.23));
+  if (reducedMotion) return null;
+  const arc = { clock, energy, reducedMotion };
+  // The whole-board flash belongs to one impact. Several at once would white out the glass.
+  let flashed = false;
+  const flashOnce = (lightning: boolean) => {
+    const first = lightning && !flashed;
+    flashed ||= lightning;
+    return first;
+  };
+  return <>{strike.beats?.map((beat, index) => {
+    const at = strikePoint(layout, beat.cell) ?? bedPoint(layout, beat.cell);
+    if (!at) return null;
+    const radius = Math.min(38, (layout.trays[beat.cell]?.width ?? width) * 0.46);
+    const source = 'from' in beat && beat.from !== undefined ? strikePoint(layout, beat.from) : undefined;
+    switch (beat.kind) {
+      case 'shield': return <Ring key={index} at={at} radius={radius} progress={progress} color="#8cbac1" />;
+      case 'reaction': return <Ring key={index} at={at} radius={radius} progress={progress}
+        color={beat.reaction ? '#e5bc74' : weatherInk[beat.weather]} />;
+      case 'fern': return <Impact key={index} to={at} progress={progress} weather="rain" lightning={false} width={width} />;
+      case 'bolt': {
+        const redirected = beat.redirect === undefined ? undefined : strikePoint(layout, beat.redirect);
+        return <Group key={index}>
+          <ElectricArc from={{ x: Math.max(3, Math.min(width - 3, at.x - 15)), y: Math.min(at.y - 24, height * 0.06) }} to={at} {...arc} />
+          {redirected && <ElectricArc from={at} to={redirected} {...arc} />}
+          <Impact to={redirected ?? at} progress={progress} weather="lightning" lightning={flashOnce(true)} width={width} />
+        </Group>;
+      }
+      case 'strike': return <Group key={index}>
+        {source && beat.weather === 'lightning' && <ElectricArc from={source} to={at} {...arc} />}
+        <Impact to={at} progress={progress} weather={beat.weather} lightning={flashOnce(beat.weather === 'lightning')} width={width} />
+      </Group>;
+      case 'resolution': return beat.outcome === 'accepted' ? null
+        : <ShardBurst key={index} at={at} radius={radius * 1.5} seed={beat.cell * 41} progress={progress}
+          crystal={beat.outcome === 'intercepted'} />;
+      default: return null;
+    }
+  })}</>;
+}
+
+/** Held still until the outcome. A saved plant and a lost one crack the same way. */
+export function FrozenCracks({ layout, cell }: { layout: BoardScene; cell: number }) {
+  const at = strikePoint(layout, cell);
+  const radius = (layout.trays[cell]?.width ?? 0) * 0.5;
+  const path = at && fractureStar(at, radius, cell * 41);
+  return path && <Group style="stroke" strokeJoin="round">
+    <Path path={path} color="#0a0d10d0" strokeWidth={4} />
+    <Path path={path} color="#f5fbff" strokeWidth={1.6} />
+  </Group>;
+}
+
+/** Two beats, then a hold, while every plant that could really shatter glows. */
+export function Heartbeat({ layout, cells, width, height }: {
+  layout: BoardScene; cells: readonly number[]; width: number; height: number;
+}) {
+  const time = useSharedValue(0);
+  useEffect(() => {
+    time.value = withTiming(heartbeatMs, { duration: heartbeatMs, easing: Easing.linear });
+    return () => cancelAnimation(time);
+  }, [time]);
+  const pulse = useDerivedValue(() => {
+    const thump = (at: number) => time.value < at ? 0 : Math.exp(-(time.value - at) / 110);
+    return Math.min(1, thump(0) * 0.7 + thump(250)) * 0.7 + time.value / heartbeatMs * 0.3;
+  });
+  const glow = useDerivedValue(() => 0.35 + pulse.value * 0.65);
+  return <>
+    <Rect x={0} y={0} width={width} height={height} opacity={pulse}>
+      <RadialGradient c={vec(width / 2, height / 2)} r={Math.max(width, height) * 0.62} colors={['#8f142400', '#8f142400', '#8f142499']} />
+    </Rect>
+    <Group opacity={glow}>{cells.map(cell => {
+      const at = strikePoint(layout, cell);
+      const radius = (layout.trays[cell]?.width ?? 0) * 0.5;
+      return at && <Circle key={cell} cx={at.x} cy={at.y} r={radius}>
+        <RadialGradient c={vec(at.x, at.y)} r={radius} colors={['#f47b8780', '#f47b8728', '#f47b8700']} />
+      </Circle>;
+    })}</Group>
+  </>;
+}
+
+/** Rain through a roof that a giant has burst. Path geometry only, so it stays off the live shader budget. */
+export function RoofRain({ column, wind, width, height, clock, reducedMotion }: {
+  column: string; wind: Wind; width: number; height: number; clock: SharedValue<number>; reducedMotion: boolean;
+}) {
+  const clip = useMemo(() => Skia.Path.MakeFromSVGString(column), [column]);
+  return clip && <Group clip={clip} blendMode="plus">
+    <ParticleTile weather="rain" near {...{ wind, width, height, clock, reducedMotion }} />
+    <ParticleTile weather="rain" near={false} {...{ wind, width, height, clock, reducedMotion }} />
+  </Group>;
 }
 
 export function LightningGlass({ width, height, clock, reducedMotion }: {

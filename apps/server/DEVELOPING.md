@@ -41,10 +41,10 @@ Set `TEST_DATABASE_URL` to include the multi-connection Postgres tests. They cre
 
 ### Launch endpoint configuration
 
-Production requires `ADMOB_SSV_VERIFY_SIGNATURE=true` and `ADMOB_AD_UNIT_MAP` with all four placements. Each placement takes one full live ad unit ID or an array of IDs. IDs must be distinct across placements. Replace the Swarm placeholders before launch and retain the single quotes around the JSON in the Bash-sourced `.env`.
+Production requires `ADMOB_SSV_VERIFY_SIGNATURE=true` and `ADMOB_AD_UNIT_MAP` with all six placements. Each placement takes one full live ad unit ID or an array of IDs. IDs must be distinct across placements. Replace the Swarm placeholders before launch and retain the single quotes around the JSON in the Bash-sourced `.env`.
 
 ```json
-{"harvest_bonus":["ca-app-pub-123/101","102"],"incubator_boost":"201","contract_fragment":"301","post_raid_shield":"401"}
+{"harvest_bonus":["ca-app-pub-123/101","102"],"incubator_boost":"201","contract_fragment":"301","post_raid_shield":"401","restock_peek":"501","shatter_seed":"601"}
 ```
 
 Sync repeats `pendingAdCompensations` until the client acknowledges their attempt IDs at `POST /v1/ads/compensations/ack`.

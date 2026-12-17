@@ -23,7 +23,7 @@ export async function writeTelemetry(tx: Transaction, ids: IdSource, family: 'ap
 }
 
 const clientEvents: ReadonlySet<InAppEvent['event']> = new Set([
-  'install_attributed', 'tutorial_step', 'share_artifact_exported', 'replay_render_failed',
+  'tutorial_step', 'share_artifact_exported', 'replay_render_failed',
   'offer_impression', 'offer_dismissed', 'purchase_started',
 ]);
 

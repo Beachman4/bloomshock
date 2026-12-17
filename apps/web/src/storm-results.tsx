@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { completeDailyStorm, CURRENCIES, dailyStormEmoji, dailyStormMedal, dailyStormShare,
   type DailyStormAttempt, type RealizedStorm } from '@bloomshock/engine';
 import { reactionLabel } from './art';
+import type { Opponent } from './ghost';
 import { installLink } from './links';
 import { emit } from './telemetry';
 
@@ -63,10 +64,21 @@ function useScore(attempt: DailyStormAttempt) {
   return score;
 }
 
-export function StormResult({ attempt, dayNumber, referral, restart }: {
+function comparison(score: StormScore, opponent: Opponent) {
+  const target = opponent.score ?? score.par;
+  const difference = score.score - target;
+  if (Math.abs(difference) < 1e-8) return 'You tied ' + opponent.name;
+  const won = difference > 0;
+  const margin = target > 0 ? Math.round(Math.abs(difference) / target * 100) : 0;
+  const result = won ? 'You beat ' + opponent.name : 'You lost to ' + opponent.name;
+  return margin ? result + ' by ' + (won ? '+' : '−') + margin + '%' : result;
+}
+
+export function StormResult({ attempt, dayNumber, referral, restart, opponent }: {
   attempt: DailyStormAttempt;
   dayNumber: number;
   referral: string | undefined;
+  opponent: Opponent | undefined;
   restart: () => void;
 }) {
   const score = useScore(attempt);
@@ -94,7 +106,9 @@ export function StormResult({ attempt, dayNumber, referral, restart }: {
 
   if (!score) return <p className="notice" role="status">Tallying your score…</p>;
   const { medal, parDelta } = dailyStormMedal(score.score, score.par);
-  const share = dailyStormShare(dayNumber, code, attempt.storms, score.score, score.par);
+  const shareCode = opponent?.score !== undefined && referral ? referral : code;
+  const result = dailyStormShare(dayNumber, shareCode, attempt.storms, score.score, score.par);
+  const share = opponent ? '30-second Ghost Dare · ' + result : result;
   const emoji = attempt.storms.map(storm => dailyStormEmoji(storm));
   const round = replay === undefined ? undefined : attempt.storms[replay];
 
@@ -117,9 +131,11 @@ export function StormResult({ attempt, dayNumber, referral, restart }: {
     <div className="result-top">
       <div className="medal-emblem" aria-hidden="true">✦</div>
       <p className="kicker">Storm #{dayNumber} complete</p>
+      {opponent && <p className="ghost-comparison">{comparison(score, opponent)}</p>}
       <h2 ref={resultTitle} tabIndex={-1} id="result-title">{medal === 'No Medal' ? 'No medal' : medal + ' medal'}</h2>
       <dl className="measurements">
-        <div><dt>Score</dt><dd>{number(score.score)} {CURRENCIES.appraisal.glyph}</dd><small>Rates your choices</small></div>
+        <div><dt>{opponent ? 'Decision score' : 'Score'}</dt><dd>{number(score.score)} {CURRENCIES.appraisal.glyph}</dd><small>Rates your choices</small></div>
+        {opponent && <div><dt>{opponent.name}</dt><dd>{number(opponent.score ?? score.par)} {CURRENCIES.appraisal.glyph}</dd><small>Decision score</small></div>}
         <div><dt>Par</dt><dd>{100 + parDelta}%</dd><small>100% earns a Storm medal</small></div>
         <div><dt>Your harvest</dt><dd>{number(score.realizedAppraisal)} {CURRENCIES.appraisal.glyph}</dd><small>What you brought home</small></div>
       </dl>

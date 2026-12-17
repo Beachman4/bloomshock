@@ -57,6 +57,14 @@ export const cues = {
   hatch_mythic: cue('hatch_mythic', () => require('../../assets/audio/hatch_mythic.wav'), 'fanfare', .84, 500, 1, 9, 3955, { freshPolicy: true }),
   ftue_reveal: cue('ftue_reveal', () => require('../../assets/audio/ftue_reveal.wav'), 'gameplay', .56, 160, 1, 4, 1700),
   reward_comp: cue('reward_comp', () => require('../../assets/audio/reward_comp.wav'), 'fanfare', .75, 350, 1, 7, 1500, { freshPolicy: true }),
+  cascade_01: cue('cascade_01', () => require('../../assets/audio/cascade_01.wav'), 'gameplay', .60, 60, 2, 6, 860),
+  cascade_02: cue('cascade_02', () => require('../../assets/audio/cascade_02.wav'), 'gameplay', .60, 60, 2, 6, 860),
+  cascade_03: cue('cascade_03', () => require('../../assets/audio/cascade_03.wav'), 'gameplay', .60, 60, 2, 6, 860),
+  cascade_04: cue('cascade_04', () => require('../../assets/audio/cascade_04.wav'), 'gameplay', .60, 60, 2, 6, 860),
+  cascade_05: cue('cascade_05', () => require('../../assets/audio/cascade_05.wav'), 'gameplay', .60, 60, 2, 6, 860),
+  cascade_06: cue('cascade_06', () => require('../../assets/audio/cascade_06.wav'), 'gameplay', .60, 60, 2, 6, 860),
+  cascade_07: cue('cascade_07', () => require('../../assets/audio/cascade_07.wav'), 'gameplay', .60, 60, 2, 6, 860),
+  cascade_08: cue('cascade_08', () => require('../../assets/audio/cascade_08.wav'), 'gameplay', .60, 60, 2, 6, 860),
 } as const satisfies Record<string, Cue>;
 
 export type CueId = keyof typeof cues;

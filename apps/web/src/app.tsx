@@ -1,6 +1,7 @@
 import { AccountDeletion } from './account-deletion';
 import { validCode } from './api';
 import { Daily } from './daily';
+import { Dare } from './dare';
 import { Replay } from './replay';
 import { Sos } from './sos';
 import { Home, InfoPage, InviteLanding, NotFound } from './ui';
@@ -15,6 +16,7 @@ export function App({ path = location.pathname }: { path?: string }) {
       if (family === 'invite') return <InviteLanding code={id} />;
       if (family === 's') return <Sos key={id} token={id} />;
       if (family === 'r') return <Replay key={id} code={id} />;
+      if (family === 'h') return <Dare key={id} code={id} />;
     }
     if (family === 'd' && id && /^\d{1,16}$/.test(id) && (code === undefined || validCode(code))) {
       return <Daily key={path} day={Number(id)} code={code} />;

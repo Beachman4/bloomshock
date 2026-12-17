@@ -20,6 +20,8 @@ export const productionEnv = {
     incubator_boost: 'ca-app-pub-1111222233334444/1111222244',
     contract_fragment: 'ca-app-pub-1111222233334444/1111222255',
     post_raid_shield: 'ca-app-pub-1111222233334444/1111222266',
+    restock_peek: 'ca-app-pub-1111222233334444/1111222277',
+    shatter_seed: 'ca-app-pub-1111222233334444/1111222288',
   }),
 } satisfies NodeJS.ProcessEnv;
 
@@ -52,8 +54,8 @@ export async function pgliteSource() {
 
 let migratedDatabase: ReturnType<typeof pgliteSource> | undefined;
 let harnesses = Promise.resolve();
-const resetSql = 'TRUNCATE ' + Object.keys(tables).map(table => '"' + table + '"').join(', ') +
-  ' RESTART IDENTITY; UPDATE event_sequence SET last_id = 0';
+const resetSql = 'TRUNCATE ' + Object.keys(tables).filter(table => table !== 'recipe_counters').map(table => '"' + table + '"').join(', ') +
+  ' RESTART IDENTITY; UPDATE event_sequence SET last_id = 0; UPDATE recipe_counters SET last_serial = 0';
 
 afterAll(async () => {
   if (migratedDatabase) await (await migratedDatabase).database.close();

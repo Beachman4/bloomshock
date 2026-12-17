@@ -2,6 +2,7 @@ import { BELL_JAR, bellJarPrice } from '@bloomshock/engine';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { useScreenAudio } from '../audio/useAudio';
+import { RewardedButton } from '../conservatory/Details';
 import { StyleSheet, View } from 'react-native';
 import type { ShopEpoch, ShopSlot } from '../game/model';
 import { gardenStore, useGarden } from '../game/native-store';
@@ -14,7 +15,7 @@ import { storage } from '../platform/native-storage';
 import { SpecimenImage, speciesArtId } from '../renderer/SpecimenImage';
 import { displayName } from '../renderer/species';
 import { colors } from '../theme';
-import { Badge, Body, Button, Countdown, CurrencyGlyph, Label, Notice, Screen, Title } from '../ui';
+import { Badge, Body, Button, Countdown, CurrencyGlyph, formatCountdown, Icon, Label, Notice, Screen, Title } from '../ui';
 import { stackSeeds } from './stacks';
 import { exchangeKey, exchangePhase, growthMinutes, matchesLiveQuote } from './exchange';
 
@@ -27,6 +28,15 @@ const seedArt = (slot: ShopSlot) => speciesArtId(slot.kind === 'flora' ? slot.sp
 export function SeedExchange() {
   const scope = useGarden(state => state.mode === 'demo' ? `demo:${state.demo.userId}` : `server:${state.server?.accountId}`);
   return <ScopedExchange key={scope} />;
+}
+
+/** Counts down to the real end of this stock. It never resets early or hints at scarcity. */
+function RestockChip({ stock, now }: { stock: ShopEpoch; now: number }) {
+  const left = now < stock.expiresAtMs ? formatCountdown(stock.expiresAtMs, now) : undefined;
+  return <View style={styles.restock} accessible accessibilityLabel={left ? 'Restocks in ' + left : 'Restocking'}>
+    <Icon name="shop" size={15} />
+    <Label style={styles.restockText}>{left ? 'Restocks ' + left : 'Restocking…'}</Label>
+  </View>;
 }
 
 function ScopedExchange() {
@@ -144,8 +154,7 @@ function ScopedExchange() {
         <View style={styles.info}>
           <Body>{displayName(art)}</Body>
           <Body muted>{displayName(slot.rarity)} · {growth ? `Grows in ${growth} min` : 'Grows instantly'}</Body>
-          {count !== undefined && (count >= 2 ? <Badge label={`×${count} in stock`} tone={slot.rarity} />
-            : count === 1 ? <Body muted style={{ fontSize: 14 }}>1 left</Body> : null)}
+          {!!count && <Badge label={`${count} per gardener`} tone={slot.rarity} />}
         </View>
         <Button label={status ?? <>Buy · <CurrencyGlyph kind="suncoins" /> {slot.price.toLocaleString()}</>} variant="secondary" compact
           accessibilityLabel={status ?? `Buy ${displayName(art)} for ${slot.price.toLocaleString()} Suncoins`}
@@ -166,6 +175,7 @@ function ScopedExchange() {
       : <Body muted>{expiredOffer ? 'These seeds are gone.' : 'Sold out.'}</Body>;
   }
 
+  const peek = !offline && state.server?.restockPeek && state.server.restockPeek.startsAtMs > now ? state.server.restockPeek : undefined;
   const oldStock = previous.current?.shopEpochId !== stock?.shopEpochId && previous.current && exchangePhase(previous.current, now) === 'grace'
     ? previous.current : null;
   return <Screen compact gutter={16}>
@@ -184,11 +194,21 @@ function ScopedExchange() {
       disabled={!canRetry || !ready || busy || state.pending} onPress={() => { if (canRetry) void purchase(retry.offer); }} />}
     {section === 'stock' ? <>
       <View style={styles.heading}><Label>In stock now</Label>
-        {stock && <Countdown endsAtMs={stock.expiresAtMs} nowMs={now} label="New seeds in" />}
+        {stock && <RestockChip stock={stock} now={now} />}
       </View>
       {!stock && <Body muted>Loading seeds…</Body>}
       {stock && exchangePhase(stock, now) === 'grace' && <Body muted>New seeds are on the way. Last chance to grab these.</Body>}
       {stock && stockRows(stock, !['current', 'grace'].includes(exchangePhase(stock, now)))}
+      {peek ? <>
+        <View style={styles.heading}><Label>Next restock</Label><RestockChip stock={{ ...peek, expiresAtMs: peek.startsAtMs }} now={now} /></View>
+        {peek.slots.map(slot => <View key={slot.slot} style={[styles.row, { borderLeftColor: colors.rarity[slot.rarity] }]}>
+          <View style={styles.seed}>
+            <SpecimenImage artId={seedArt(slot)} size={42} />
+            <View style={styles.info}><Body>{displayName(seedArt(slot))}</Body><Body muted>{displayName(slot.rarity)}</Body></View>
+            <Body><CurrencyGlyph kind="suncoins" /> {slot.price.toLocaleString()}</Body>
+          </View>
+        </View>)}
+      </> : stock && <RewardedButton placement="restock_peek" />}
       {oldStock && <><Label>Last chance</Label>
         <Countdown endsAtMs={oldStock.expiresAtMs + BELL_JAR.graceSeconds * 1_000} nowMs={now} />
         {stockRows(oldStock, false)}</>}
@@ -209,6 +229,9 @@ function ScopedExchange() {
 const styles = StyleSheet.create({
   nav: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   heading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  restock: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 30, paddingHorizontal: 10, borderRadius: 15,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.brass, backgroundColor: colors.deep },
+  restockText: { color: colors.gold, letterSpacing: 0.4, textTransform: 'none' },
   row: { backgroundColor: colors.panel, borderColor: colors.trace, borderWidth: StyleSheet.hairlineWidth, borderLeftWidth: 3, borderRadius: 8, padding: 8, gap: 6 },
   seed: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   info: { flex: 1, minWidth: 0, alignItems: 'flex-start', gap: 3 },

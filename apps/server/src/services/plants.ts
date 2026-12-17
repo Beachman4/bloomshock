@@ -1,14 +1,22 @@
 import { createHash } from 'node:crypto';
-import { isFlora, offlineStream, pieceCell, RAID, REACTIONS, replayOffline, resolveStorm, WEATHER } from '@bloomshock/engine';
-import type { Board, BoardPiece, LoginPrompt, OfflineEpoch, OfflineState, Plant, ReactionId, StormEvent, StormOptions, TerminalState, Weather } from '@bloomshock/engine';
+import {
+  buildGardenStormPayload, canonicalArtIdV1, isFlora, offlineStream, pieceCell, RAID, REACTIONS, replayOffline, resolveStorm, WEATHER,
+} from '@bloomshock/engine';
+import type {
+  Board, BoardPiece, GardenStormPayload, LoginPrompt, OfflineEpoch, OfflineState, Plant, ReactionId, StormOptions,
+  StormResult, TerminalState, Weather,
+} from '@bloomshock/engine';
 import { deferEvent } from '../deferred-events.js';
 import type { AppDeps } from '../runtime.js';
 import { StoreError } from '../store/index.js';
 import type { AccountsRow, PlantsRow, Reader, RowPatch, Transaction, WeatherEpochsRow } from '../store/index.js';
 import { writeTelemetry } from '../telemetry.js';
+import { recordDare } from './challenges.js';
+import { collectDiscovery } from './discoveries.js';
 import { presenceLeaseMs, presenceSince, wasOnline } from './presence.js';
 import { progressAccountIds, recordVoluntaryHold } from './progress.js';
 import { advanceRaids, lockRaidScope, noteBeacon, noteTimedBeacons, raidDeadline, settleFruitTerminal } from './raid-state.js';
+import { reserveStormRack } from './storm-racks.js';
 import { ensureWeatherEpoch, weatherEpochId, weatherEpochMs } from './weather.js';
 
 const terminalStates = {
@@ -155,7 +163,7 @@ export async function saveOfflineState(tx: Transaction, accountId: string, state
   }
 }
 
-export function liveStormOptions(epoch: OfflineEpoch, accountId: string, nowMs: number): StormOptions {
+export function liveStormOptions(epoch: Pick<OfflineEpoch, 'seed' | 'season' | 'inversion'>, accountId: string, nowMs: number): StormOptions {
   const stream = (cell: number, plantId: string) => offlineStream(epoch.seed, accountId, cell, plantId);
   return {
     nowMs,
@@ -203,8 +211,11 @@ function replayEpoch(state: OfflineState, epoch: OfflineEpoch, accountId: string
   return { next: { ...state, board, queue, lastEpochId: epoch.id, lastEpochAtMs: epoch.atMs }, events };
 }
 
+type OnlineStorm = Pick<GardenStormPayload, 'weather' | 'wind' | 'source'> & { identity: readonly (string | number)[] };
+
 export async function persistStorm(tx: Transaction, deps: AppDeps, account: AccountsRow,
-  plants: Map<string, PlantsRow>, events: readonly StormEvent[], atMs: number, offline = false): Promise<void> {
+  plants: Map<string, PlantsRow>, { board, events }: StormResult, atMs: number, online?: OnlineStorm) {
+  const payouts = new Map<string, number>();
   if (events.some(event => event.kind === 'resolution')) await noteTimedBeacons(tx, account.id, plants.values(), atMs);
   const timedDeps = { ...deps, clock: { now: () => atMs } };
   for (const event of events) {
@@ -213,12 +224,13 @@ export async function persistStorm(tx: Transaction, deps: AppDeps, account: Acco
     const previous = plants.get(candidate.plant.id);
     if (!previous) throw new StoreError('constraint');
     let row = previous;
-    if (offline && previous.overnight_risk_hold && candidate.plan.depth >= RAID.beaconStacks) {
+    if (!online && previous.overnight_risk_hold && candidate.plan.depth >= RAID.beaconStacks) {
       await recordVoluntaryHold(tx, timedDeps, account.id, candidate.plan.depth);
     }
     if (result.outcome === 'shattered') {
       const settlement = await settleFruitTerminal(tx, timedDeps, { plantRow: previous, terminal: 'shatter', fee: 0 });
       row = settlement.plantRow;
+      payouts.set(row.id, settlement.suncoins);
       if (settlement.suncoins > 0) {
         await writeTelemetry(tx, deps.ids, 'app', {
           account_id: account.id, cohort_id: account.cohort_id, ts_ms: atMs, config_version: deps.config.configVersion,
@@ -234,6 +246,8 @@ export async function persistStorm(tx: Transaction, deps: AppDeps, account: Acco
         account.lantern_bed_id === row.bed_id ? { lantern_frame: true } : {}),
     });
     plants.set(row.id, saved);
+    collectDiscovery(tx, account, saved, atMs, result.outcome, candidate.plan.weather);
+    await recordDare(tx, deps, account, previous, event, atMs, payouts.get(row.id));
     const reaction = candidate.plan.reaction.id;
     if (result.outcome === 'accepted') {
       await noteBeacon(tx, timedDeps, saved);
@@ -249,9 +263,23 @@ export async function persistStorm(tx: Transaction, deps: AppDeps, account: Acco
       accountId: account.id, topic: 'garden.strike', payload: {
         plantId: row.id, weather: candidate.plan.weather, reaction, outcome: result.outcome,
         strikes: saved.strikes, checksUsed: saved.checks_used,
+        ...(saved.strikes.length >= 2 ? { weightGrams: saved.weight_grams } : {}),
       },
     });
   }
+  if (!online) return;
+  const { source, identity, weather, wind } = online;
+  const stormId = createHash('sha256').update(JSON.stringify([account.id, source, ...identity])).digest('hex');
+  const projected = buildGardenStormPayload({ stormId, resolvedAtMs: atMs, weather, wind, source }, { board, events }, id => {
+    const row = plants.get(id)!;
+    return canonicalArtIdV1(row.species_id, row.rarity);
+  });
+  // Only replace settlements the engine allowed through the reveal gate.
+  const payload: GardenStormPayload = { ...projected, settlements: projected.settlements.map(item => ({
+    ...item, netSuncoins: payouts.get(item.plantId)!,
+  })) };
+  deferEvent(tx, deps.clock, { accountId: account.id, topic: 'garden.storm', payload });
+  return payload;
 }
 
 /** Call before changing the board, renewing presence, or settling garden actions. */
@@ -296,8 +324,10 @@ export async function resolveDueWeather(tx: Transaction, deps: AppDeps, accountI
   if ((state.lastEpochId ?? -1) > currentId) {
     return { ...loaded, account, catchingUp: false, offline: state };
   }
+  const unseen = (state.lastEpochId ?? weatherEpochId(account.created_at) - 1) + 1;
+  const reserved = await reserveStormRack(tx, deps, account, now, unseen, Math.min(currentId, unseen + maxEpochs - 1));
   const firstReady = Math.min(...loaded.board.pieces.filter(isFlora).map(piece => piece.plant.readyAtMs ?? 0));
-  const start = Math.max((state.lastEpochId ?? weatherEpochId(account.created_at) - 1) + 1,
+  const start = Math.max(unseen,
     Math.min(currentId + 1, Math.ceil(firstReady / weatherEpochMs)));
   const armed = loaded.board.pieces.filter(isFlora)
     .filter(piece => loaded.plants.get(piece.plant.id)?.overnight_risk_hold).map(pieceCell);
@@ -341,6 +371,7 @@ export async function resolveDueWeather(tx: Transaction, deps: AppDeps, accountI
           if (row) loaded.plants.set(plantId, row);
         }
       }
+      if (reserved.has(epoch.id)) continue;
       const board = { ...state.board, pieces: state.board.pieces.map(piece => {
         if (!isFlora(piece) || piece.plant.terminal) return piece;
         const row = loaded.plants.get(piece.plant.id)!;
@@ -350,7 +381,9 @@ export async function resolveDueWeather(tx: Transaction, deps: AppDeps, accountI
       }) };
       const online = wasOnline(account, intervals, epoch.atMs);
       const { next, events } = replayEpoch({ ...state, board }, epoch, accountId, online, armed);
-      await persistStorm(tx, deps, account, loaded.plants, events, epoch.atMs, !online);
+      const { weather, wind } = epoch.storm;
+      await persistStorm(tx, deps, account, loaded.plants, { board: next.board, events }, epoch.atMs,
+        online && weather !== 'clear' ? { source: 'epoch', identity: [epoch.id], weather, wind } : undefined);
       state = next;
     }
   }

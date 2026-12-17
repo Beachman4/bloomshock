@@ -1,7 +1,6 @@
 import {
   craftMythic, GACHA, hatchRoster, resolveHatch, starsForCopies, type HatchBalances, type HatchPull, type HatchState,
 } from '@bloomshock/engine';
-import { artRecipes } from '@bloomshock/art-pipeline';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useRef, useState } from 'react';
@@ -21,12 +20,12 @@ import { TrophyCloche } from '../renderer/TrophyCloche';
 import { displayName } from '../renderer/species';
 import { colors } from '../theme';
 import { Body, Button, CurrencyGlyph, CurrencyText, Label, Notice, Screen, Sheet, Surface, Title } from '../ui';
+import { perchCompanion, petArchetypes, practiceCompanions, usePerchedCompanion } from './companion';
 import {
   copyCap, decodeBalances, decodeBanner, decodeCraftReceipt, decodeHatchReceipt, fundingLabel, petArt, petName,
   practiceBanner, previewFunding, pullCounts, rarities, refundLabel, rosterVersions, type Disclosure, type HatchBanner, type PullCount,
 } from './hatchery';
 
-const petArchetypes = artRecipes.filter(recipe => recipe.category === 'pets').map(recipe => recipe.id);
 const demoPracticeKey = 'hatchery.practice.v1';
 const emptyBalances = { tickets: 0, promo: 0, purchased: 0, dust: 0, essence: 0 };
 const initialPractice: HatchState = {
@@ -98,6 +97,8 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
   const starsKey = `hatchery.stars.v1:${accountId}`;
   const [pending, setPending] = useState(() => offline ? undefined : readPending(pendingKey));
   const [stars, setStars] = useState(() => offline ? {} : readStars(starsKey));
+  const perchAccount = offline ? practiceCompanions : accountId;
+  const perched = usePerchedCompanion(perchAccount);
   const inFlight = useRef(false);
   const sound = useScreenAudio();
   const audible = useAudioFocus();
@@ -324,6 +325,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
     {banner && <Button label={collection ? 'Hide collection' : 'Open collection'} variant="quiet" onPress={() => setCollection(value => !value)} />}
     {collection && banner && <>
       <Label>Companion collection</Label>
+      <Body muted>Pick one to sit on your garden arch. It’s only for looks.</Body>
       {!offline && <Body muted>Shows stars from hatches on this device, plus Mythics you’ve maxed.</Body>}
       <View style={styles.collection}>
         {displayedRoster.map(id => {
@@ -334,6 +336,9 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
             <SpecimenImage artId={petArt(id, petArchetypes)} size={58} />
             <Body>{petName(id)}</Body>
             <Body muted>{offline ? `★${confirmed} · ${count}/${copyCap}` : confirmed ? `★${confirmed}` : 'Not hatched here'}</Body>
+            {!!confirmed && perchAccount && <Button compact label={id === perched ? 'On the arch' : 'Perch'} variant={id === perched ? 'secondary' : 'quiet'}
+              accessibilityLabel={id === perched ? `Take ${petName(id)} off the arch` : `Perch ${petName(id)} on the arch`}
+              onPress={() => perchCompanion(perchAccount, id === perched ? undefined : id)} />}
           </View>;
         })}
       </View>

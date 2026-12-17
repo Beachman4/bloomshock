@@ -9,6 +9,7 @@ export interface AccountsRow {
   invite_code: string;
   link_group_id: string | null;
   cohort_id: string;
+  internal_test: boolean;
   active_days: number;
   last_active_day: number | null;
   harvests: number;
@@ -182,6 +183,7 @@ export const coreTables = {
     invite_code: { type: "s" },
     link_group_id: { type: "s", nullable: true },
     cohort_id: { type: "s", default: "organic" },
+    internal_test: { type: "b", default: false },
     active_days: { type: "i", default: 0 },
     last_active_day: { type: "n", nullable: true },
     harvests: { type: "i", default: 0 },

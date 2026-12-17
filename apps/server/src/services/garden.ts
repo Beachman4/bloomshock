@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import {
   bottleStorm, DAILY_STORM, ECONOMY, FIRST_FRONT, growthReadyAt, harvestPlant, isFlora, matchReaction, nextLoginPrompt,
-  plantAppraisal, RAID, raidHazardAppraisal, REACTIONS, resolveLoginChoice, rollWeightAtLeast, unleashBottle, utcDay, validateBoard,
+  plantAppraisal, RAID, raidHazardAppraisal, REACTIONS, resolveLoginChoice, rollWeightAtLeast, unleashBottle, unleashJar, utcDay, validateBoard,
   WEIGHT_TIERS,
 } from '@bloomshock/engine';
 import type { BoardPiece, BottleState, OfflineState, TerminalState, Wind } from '@bloomshock/engine';
@@ -16,7 +16,9 @@ import type { AccountsRow, BedsRow, Json, PlantsRow, Transaction } from '../stor
 import { writeTelemetry } from '../telemetry.js';
 import { addBed } from './accounts.js';
 import { reconcileMissedAdRewards, pendingAdCompensations } from './ads.js';
+import { collectDiscovery } from './discoveries.js';
 import { eventPageSize, readEvents } from './events.js';
+import { drawFirstFront, firstFrontActive, firstFrontView, type JarInput } from './first-front.js';
 import {
   bedCell, epochFromRow, liveStormOptions, loadBoard, persistStorm, plantFromRow, promptIdentity, replayPageSize, resolveDueWeather,
   saveOfflineState, savePlant,
@@ -24,6 +26,7 @@ import {
 import { renewPresence } from './presence.js';
 import { recordActiveDay, recordHarvest, recordVoluntaryHold } from './progress.js';
 import { noteBeacon, raidDeadline, raidFruit, settleFruitTerminal } from './raid-state.js';
+import { availableRacks, drawStormRack, type RackInput } from './storm-racks.js';
 import { ensureWeatherEpoch, weatherEpochId } from './weather.js';
 import { walletAccount } from './wallet.js';
 
@@ -42,6 +45,8 @@ type GardenAction =
   | { kind: 'move'; input: MoveAction }
   | { kind: 'graft'; input: GraftAction }
   | { kind: 'bottle-storm'; input: BottleAction }
+  | { kind: 'first-front'; input: JarInput }
+  | { kind: 'storm-rack'; input: RackInput }
   | { kind: 'black-lantern' | 'overnight-risk-hold'; input: BedToggle };
 
 const replayPending = {
@@ -63,6 +68,8 @@ async function unlockBeds(tx: Transaction, deps: AppDeps, garden: Garden): Promi
   const accountId = garden.account.id;
   if (!(await tx.get('ftue_entitlements', accountId))) return garden;
   const now = deps.clock.now();
+  // Keep the opening 2x2 intact. The starter occupies one bed until it is banked.
+  if (firstFrontActive(await tx.get('first_front', accountId), now)) return garden;
   const age = gardenAge(garden.account, now);
   const max = provisional.garden.expansion.filter(phase => age >= phase.day).at(-1)?.beds ??
     (age > 0 || garden.account.active_days > 0 ? provisional.garden.dayZeroBeds : 4);
@@ -111,22 +118,21 @@ function ownedPlant(garden: Garden, id: string, now: number): PlantsRow {
 }
 
 function weightView(row: PlantsRow, now: number) {
-  if (row.kind !== 'flora' && row.kind !== 'titan' || now < row.ready_at || row.strikes.length === 0) return null;
+  if (row.kind !== 'flora' && row.kind !== 'titan' || now < row.ready_at || row.strikes.length < 2) return null;
   const index = WEIGHT_TIERS.findIndex(tier => row.weight_grams < tier.upperKg * 1_000);
   const tierIndex = index < 0 ? WEIGHT_TIERS.length - 1 : index;
   const tier = WEIGHT_TIERS[tierIndex]!;
-  const coarse = WEIGHT_TIERS[Math.floor(tierIndex / 2) * 2]!;
-  const upper = WEIGHT_TIERS[Math.floor(tierIndex / 2) * 2 + 1]!;
-  return row.strikes.length === 1 ? { minKg: coarse.lowerKg, maxKg: upper.upperKg }
-    : { minKg: tier.lowerKg, maxKg: tier.upperKg };
+  return { minKg: tier.lowerKg, maxKg: tier.upperKg };
 }
 
 function plantView(row: PlantsRow, now: number) {
+  const weightRange = weightView(row, now);
   return {
     plantId: row.id, bedId: row.bed_id, speciesId: row.species_id, rarity: row.rarity,
     kind: row.kind, state: row.state, plantedAtMs: row.planted_at, readyAtMs: row.ready_at, redirect: row.redirect,
     strikes: row.strikes, checksUsed: row.checks_used, goodReactions: row.good_reactions, glassShell: row.glass_shell,
-    weightRange: weightView(row, now), overnightRiskHold: row.overnight_risk_hold,
+    provenance: row.provenance, weightRange, ...(weightRange ? { weightGrams: row.weight_grams } : {}),
+    overnightRiskHold: row.overnight_risk_hold,
   };
 }
 
@@ -202,6 +208,7 @@ async function plantSeed(tx: Transaction, deps: AppDeps, garden: Garden, input: 
   const bed = ownedBed(garden, input.bedId);
   const seed = await tx.get('seed_inventory', input.seedId, { forUpdate: true });
   if (!seed || seed.account_id !== account.id || seed.provenance === 'experiment' ||
+      (seed.provenance === 'first_front' && !firstFrontActive(await tx.get('first_front', account.id), now)) ||
       seed.revoked_at !== null || seed.redeemed_at !== null) {
     throw new HttpError(404, 'SEED_NOT_FOUND', 'This seed is unavailable.');
   }
@@ -308,6 +315,7 @@ async function finishPlant(tx: Transaction, deps: AppDeps, account: AccountsRow,
       });
       seedIds.push(item.id);
     }
+    collectDiscovery(tx, account, row, now, 'harvest');
     specimen = await trophy(tx, deps, account, row, harvested.appraisal, false);
     await recordHarvest(tx, deps, account.id, row.strikes.length);
   } else if (terminal === 'preserve') {
@@ -317,7 +325,7 @@ async function finishPlant(tx: Transaction, deps: AppDeps, account: AccountsRow,
   await terminalTelemetry(tx, deps, account, row, terminal, settlement.suncoins, fee);
   const payload = {
     plantId: row.id, terminal, suncoins: settlement.suncoins, trophy: specimen, fractureSeedIds: seedIds,
-    ...(flora ? { weightGrams: row.weight_grams } : {}),
+    ...(flora && row.strikes.length >= 2 ? { weightGrams: row.weight_grams } : {}),
   };
   deferEvent(tx, deps.clock, { accountId: account.id, topic: 'garden.terminal', payload });
   return payload;
@@ -349,10 +357,42 @@ async function graft(tx: Transaction, deps: AppDeps, garden: Garden, input: Graf
   return payload;
 }
 
+function guardQueued(garden: Garden) {
+  const pending = new Set(garden.offline.queue.map(strike => strike.plantId));
+  return ({ plant }: { plant: { id: string } }) => {
+    if (pending.has(plant.id)) {
+      throw new HttpError(409, 'QUEUED_STRIKE_PENDING', 'Resolve the waiting strike on this plant first.');
+    }
+    return 'apply' as const;
+  };
+}
+
+async function fireJar(tx: Transaction, deps: AppDeps, garden: Garden,
+  action: Extract<GardenAction, { kind: 'first-front' | 'storm-rack' }>): Promise<Json> {
+  const now = deps.clock.now();
+  const id = garden.account.id;
+  const draw = action.kind === 'first-front'
+    ? await drawFirstFront(tx, id, action.input, now)
+    : await drawStormRack(tx, id, action.input, now);
+  const { weather, provenance, identity } = draw;
+  const seed = createHmac('sha256', deps.config.serverSecret).update('garden-jar\0')
+    .update(JSON.stringify([id, ...identity])).digest('hex');
+  const storm = { weather, wind: action.input.wind };
+  const result = unleashJar(garden.board, storm, {
+    ...liveStormOptions({ seed }, id, now), provenance, strikeGate: guardQueued(garden),
+  });
+  const payload = await persistStorm(tx, deps, garden.account, garden.plants, result, now, {
+    ...storm, source: 'jar', identity,
+  });
+  return { ...draw.view, storm: payload! };
+}
+
 async function bottle(tx: Transaction, deps: AppDeps, garden: Garden, input: BottleAction): Promise<Json> {
   const now = deps.clock.now();
   const id = garden.account.id;
-  ensureUnlocked(garden.account, 'bottle', now);
+  const front = await tx.get('first_front', id);
+  if (firstFrontActive(front, now)) throw new HttpError(409, 'FIRST_FRONT_ACTIVE', 'Finish First Front to use bottles.');
+  if (!front) ensureUnlocked(garden.account, 'bottle', now);
   const current = await tx.get('bottle_state', id);
   const bottleState: BottleState = {
     ...(current?.last_bottled_day == null ? {} : { lastBottledDay: current.last_bottled_day }),
@@ -366,17 +406,12 @@ async function bottle(tx: Transaction, deps: AppDeps, garden: Garden, input: Bot
     next = bottleStorm(bottleState, epoch.storm, now, 'personal');
   } else {
     const seed = weatherEpochSeed(deps.config.serverSecret, -(bottleState.lastBottledDay ?? 0) - 1);
-    const pending = new Set(garden.offline.queue.map(strike => strike.plantId));
     const result = unleashBottle(bottleState, garden.board, input.wind, 'personal', {
-      ...liveStormOptions({ ...epoch, seed }, id, now),
-      strikeGate: ({ plant }) => {
-        if (pending.has(plant.id)) {
-          throw new HttpError(409, 'QUEUED_STRIKE_PENDING', 'A strike is waiting on this plant. Deal with it before you open the bottle.');
-        }
-        return 'apply';
-      },
+      ...liveStormOptions({ ...epoch, seed }, id, now), strikeGate: guardQueued(garden),
     });
-    await persistStorm(tx, deps, garden.account, garden.plants, result.events, now);
+    await persistStorm(tx, deps, garden.account, garden.plants, result, now, {
+      source: 'bottle', identity: [bottleState.jar!.expiresAtMs], weather: bottleState.jar!.weather, wind: input.wind,
+    });
     next = result.bottle;
   }
   const fields = {
@@ -427,6 +462,8 @@ export async function mutateGarden(deps: AppDeps, accountId: string, key: string
         case 'move': body = await movePlant(tx, deps, garden, action.input); break;
         case 'graft': body = await graft(tx, deps, garden, action.input); break;
         case 'bottle-storm': body = await bottle(tx, deps, garden, action.input); break;
+        case 'first-front':
+        case 'storm-rack': body = await fireJar(tx, deps, garden, action); break;
         case 'black-lantern':
         case 'overnight-risk-hold': body = await toggle(tx, deps, garden, action.input, action.kind === 'black-lantern'); break;
         default: {
@@ -492,7 +529,10 @@ export async function resolveQueuedStrike(deps: AppDeps, accountId: string, acti
       } else {
         await recordVoluntaryHold(tx, deps, accountId, prompt.plan.depth);
         const resolved = resolveLoginChoice(state, 'hold', { userId: accountId, nowMs: now });
-        await persistStorm(tx, deps, garden.account, garden.plants, resolved.events, now);
+        await persistStorm(tx, deps, garden.account, garden.plants,
+          { events: resolved.events, board: resolved.state.board }, now, {
+            source: 'queued', identity: [action.promptId], weather: prompt.strike.weather, wind: prompt.strike.epoch.storm.wind,
+          });
         const queue = [...new Set([...resolved.state.queue, ...frozenQueue(state)])];
         const position = new Map(state.queue.map((strike, index) => [strike, index]));
         queue.sort((a, b) => a.epoch.id - b.epoch.id ||
@@ -523,7 +563,7 @@ async function displayedTrophies(tx: Transaction, accountId: string) {
       return id === null ? [] : [id];
     });
     display.push({ trophyId: trophy.id, speciesId: trophy.species_id, rarity: plant?.rarity ?? null,
-      kind: plant?.kind ?? null, appraisal: trophy.appraisal, weightGrams: plant?.weight_grams ?? null,
+      kind: plant?.kind ?? null, appraisal: trophy.appraisal, weightGrams: strikes.length >= 2 ? plant!.weight_grams : null,
       strikes, reactions, goodReactions: plant?.good_reactions ?? null, provenance: trophy.provenance,
       frame: trophy.frame, tradeable: trophy.tradeable, createdAtMs: trophy.created_at });
   }
@@ -561,9 +601,12 @@ export async function syncDelta(deps: AppDeps, accountId: string, cursor: number
       tx.find('seed_inventory', { account_id: accountId, redeemed_at: null, revoked_at: null }),
       tx.find('item_inventory', { account_id: accountId, redeemed_at: null, revoked_at: null }, { gt: { quantity: 0 } }),
     ]);
+    const firstFront = firstFrontView(await tx.get('first_front', accountId), now);
+    const stormRacks = await availableRacks(tx, accountId, now);
     const inventory = {
-      seeds: seeds.map(seed => ({ seedId: seed.id, speciesId: seed.species_id, rarity: seed.rarity, kind: seed.kind,
-        source: seed.source, growthOverrideMs: seed.growth_override_ms, bound: seed.bound })),
+      seeds: seeds.filter(seed => seed.provenance !== 'first_front' || firstFront?.active)
+        .map(seed => ({ seedId: seed.id, speciesId: seed.species_id, rarity: seed.rarity, kind: seed.kind,
+          source: seed.source, provenance: seed.provenance, growthOverrideMs: seed.growth_override_ms, bound: seed.bound })),
       items: items.map(item => ({ inventoryId: item.id, itemId: item.item_id, quantity: item.quantity })),
     };
     await flushEvents(tx);
@@ -576,7 +619,7 @@ export async function syncDelta(deps: AppDeps, accountId: string, cursor: number
       cursor: events.at(-1)?.id ?? cursor, hasMore: events.length === eventPageSize, events, catchingUp: garden.catchingUp,
       pendingAdCompensations: compensations, bottledStorm, ownedTrophies: await displayedTrophies(tx, accountId),
       weatherEpochId: state.lastEpochId ?? null, nextPrompt: promptView(accountId, prompt),
-      garden: { rows: expanded.board.rows, columns: expanded.board.columns, plants,
+      garden: { rows: expanded.board.rows, columns: expanded.board.columns, plants, firstFront, stormRacks,
         beds: expanded.beds.filter(bed => bed.unlocked_at !== null).map(bed => ({
           bedId: bed.id, number: bed.number, cell: bedCell(bed.number, expanded.board.columns), overnightRiskHold: bed.overnight_risk_hold,
         })), lanternBedId: progress.lantern_bed_id },

@@ -56,7 +56,7 @@ export function StormBoard({ board, width, height, selected, onCell, onDrop, dro
   const feedback = useMemo(() => {
     if (!resolutionId) return undefined;
     const id = resolutionId;
-    const { pops, arc } = strikeFeedback(events ?? [], id);
+    const { pops, arc } = strikeFeedback(events ?? [], id, true);
     const harvestedCells = new Set(harvested);
     return { arc, pops: [...pops.filter(pop => !harvestedCells.has(pop.cell)),
       ...[...harvestedCells].map(cell => ({ id: id + ':harvest:' + cell, cell, text: 'Harvested', tone: 'gold' as const }))] };

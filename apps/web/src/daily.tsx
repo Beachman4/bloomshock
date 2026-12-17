@@ -1,19 +1,18 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import {
-  advanceDailyStorm, DAILY_STORM, dailyStormClientView, dailyStormTray, dailyStormWebDemo, dailyStormWebDemoDay,
+  advanceDailyStorm, DAILY_STORM, dailyStormClientView, dailyStormTray,
   decideDailyStorm, EngineError, isFlora, pieceCell, revealDailyStorm, submitDailyStormPlacement,
-  updateDailyStormPlacement, WEATHER, type DailyStormAttempt, type SeedKey, type StormDecision, type TrayPlacement, type Wind,
+  updateDailyStormPlacement, WEATHER, type DailyStormAttempt, type StormDecision, type TrayPlacement, type Wind,
 } from '@bloomshock/engine';
-import { getYesterdayStorm } from './api';
+import { GhostIntro, ghostSpeed, usePracticeStorm, type Opponent } from './ghost';
 import { art, label, pieceArt, pieceLabel, reactionLabel } from './art';
 import { dailyLink, today } from './links';
 import { BoardView, Forecast, windName } from './storm-board';
 import { bedName, StormEvents, StormResult } from './storm-results';
-import { Header, PageMessage, PlantPlate } from './ui';
+import { Header, PageMessage } from './ui';
 
 const config = DAILY_STORM;
 const ms = 1_000;
-const archiveWaitMs = 3_000;
 const tray = dailyStormTray();
 const reasons: Record<string, string> = {
   INVALID_CELL: 'Pick a free bed. Titan needs four.',
@@ -27,6 +26,14 @@ interface RunState {
   attempt: DailyStormAttempt;
   now: number;
   placements: readonly TrayPlacement[];
+  opponent?: Opponent;
+}
+
+// Keep engine deadlines, rolls and scoring identical. Only the presentation clock changes.
+function runTime(run: RunState) {
+  const start = run.attempt.revealedAtMs;
+  const now = run.opponent ? start + config.placementSeconds * ms + (Date.now() - start) * ghostSpeed : Date.now();
+  return Math.max(run.now, now);
 }
 
 function PracticeRun({ initial, dayNumber, referral, restart }: {
@@ -53,7 +60,7 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
     function tick() {
       const previous = latest.current;
       if (previous.attempt.finishedAtMs !== undefined) return;
-      const now = Math.max(Date.now(), previous.now);
+      const now = runTime(previous);
       const placementEnd = previous.attempt.revealedAtMs + config.placementSeconds * ms;
       const attempt = previous.attempt.submittedAtMs === undefined && now >= placementEnd
         ? submitDailyStormPlacement(previous.attempt, now) : advanceDailyStorm(previous.attempt, now);
@@ -81,7 +88,7 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
 
   function edit(next: readonly TrayPlacement[]) {
     const current = latest.current;
-    const timestamp = Math.max(Date.now(), current.now);
+    const timestamp = runTime(current);
     try {
       publish({ attempt: updateDailyStormPlacement(current.attempt, next, timestamp), placements: next, now: timestamp });
       setError('');
@@ -155,7 +162,7 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
 
   function decide(cell: number, choice: StormDecision) {
     const current = latest.current;
-    const timestamp = Math.max(Date.now(), current.now);
+    const timestamp = runTime(current);
     try {
       publish({ ...current, attempt: decideDailyStorm(current.attempt, cell, choice, timestamp), now: timestamp });
       setError('');
@@ -164,7 +171,8 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
     }
   }
 
-  if (view.phase === 'complete') return <StormResult attempt={attempt} dayNumber={dayNumber} referral={referral} restart={restart} />;
+  if (view.phase === 'complete') return <StormResult attempt={attempt} dayNumber={dayNumber} referral={referral}
+    opponent={run.opponent} restart={restart} />;
   const remaining = placing ? placementEnd - now : deciding ? view.remainingDecisionMs
     : config.stormSeconds * ms - elapsed % (config.stormSeconds * ms);
   const live = view.board.pieces.filter(isFlora);
@@ -177,7 +185,7 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
         'Storm ' + (index + 1) + ' · ' + (activeWeather ? label(activeWeather) : '')}</h2>
         <p>{placing ? 'Pick a piece, then a bed.' : deciding ? 'Plants hold unless you harvest' : 'Storm hitting…'}</p></div>
       <span role="timer" aria-label={placing ? 'Placement time' : deciding ? 'Decision time' : 'Storm time left'}>
-        {Math.ceil(remaining / ms)}<small>s</small>
+        {Math.ceil(remaining / ms / (run.opponent ? ghostSpeed : 1))}<small>s</small>
       </span>
     </div>
     <div className="play-surface">
@@ -240,52 +248,30 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
 
 export function Daily({ day, code }: { day: number; code: string | undefined }) {
   const currentDay = today();
-  if (!Number.isSafeInteger(day) || day < 2 || day > currentDay) return <PageMessage title="Storm unavailable">
+  if (!Number.isSafeInteger(day) || day < (code ? 1 : 2) || day > currentDay) return <PageMessage title="Storm unavailable">
     <p>{day > currentDay ? 'That storm hasn’t hit yet.' : 'This link doesn’t lead to a storm.'}</p>
     <a className="button primary" href={dailyLink()}>Play practice</a>
   </PageMessage>;
-  return <DailyPractice key={day} day={day} code={code} fetchArchive={day === currentDay} />;
+  return <DailyPractice key={day} day={day} code={code} />;
 }
 
-interface PracticeStorm {
-  day: number;
-  seed: SeedKey;
-  dayNumber: number;
-  source: 'archive' | 'offline' | 'local';
-}
-
-function localStorm(day: number, source: 'offline' | 'local'): PracticeStorm {
-  const demo = dailyStormWebDemo(day);
-  return { day: demo.day, seed: demo.seed, dayNumber: demo.day, source };
-}
-
-function DailyPractice({ day, code, fetchArchive }: { day: number; code: string | undefined; fetchArchive: boolean }) {
+function DailyPractice({ day, code }: { day: number; code: string | undefined }) {
   const [initial, setInitial] = useState<RunState>();
-  const [loadArchive] = useState(fetchArchive);
-  const [storm, setStorm] = useState<PracticeStorm | undefined>(() => loadArchive ? undefined : localStorm(day, 'local'));
-  useEffect(() => {
-    if (!loadArchive) return;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => {
-      controller.abort();
-      setStorm(localStorm(day, 'offline'));
-    }, archiveWaitMs);
-    void getYesterdayStorm(dailyStormWebDemoDay(day), controller.signal).then(answer => {
-      if (controller.signal.aborted) return;
-      clearTimeout(timeout);
-      if (answer.kind === 'ok') {
-        const archived = answer.data;
-        setStorm({ ...archived, dayNumber: archived.dayNumber ?? archived.day, source: 'archive' });
-      } else setStorm(localStorm(day, 'offline'));
-    });
-    return () => {
-      clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [day, loadArchive]);
-
+  const storm = usePracticeStorm(day, code);
   const practiceLabel = storm?.source === 'offline' ? 'Practice · Offline demo storm'
-    : storm?.source === 'local' ? 'Practice · Demo storm' : 'Practice · Yesterday’s storm';
+    : storm?.source === 'local' ? 'Practice · Demo storm' : storm?.source === 'friend' ? 'Practice · Archived storm'
+    : 'Practice · Yesterday’s storm';
+
+  function start(fast: boolean) {
+    if (!storm) return;
+    const now = Date.now();
+    const { attempt } = revealDailyStorm('practice', storm.day, storm.seed, now);
+    if (!fast) return setInitial({ attempt, placements: [], now });
+    const decisionStart = now + config.placementSeconds * ms;
+    const placed = { ...attempt, board: storm.placement, placement: storm.placement };
+    setInitial({ attempt: submitDailyStormPlacement(placed, decisionStart), now: decisionStart,
+      placements: [], opponent: storm.opponent });
+  }
 
   return <><Header /><main className={'wrap daily ' + (initial ? 'daily-active' : 'daily-intro')}>
     <div className="daily-heading">
@@ -293,22 +279,6 @@ function DailyPractice({ day, code, fetchArchive }: { day: number; code: string 
       <p className="practice-label">{practiceLabel}</p>
     </div>
     {initial && storm ? <PracticeRun initial={initial} dayNumber={storm.dayNumber} referral={code} restart={() => setInitial(undefined)} />
-      : <div className="daily-start">
-        <section>
-          <h2>Everyone gets the same storm.</h2>
-          <p>Place your plants in {config.placementSeconds} seconds. Then survive {config.stormCount} storms.</p>
-          <p className="subtle">Smart calls score, even when the weather turns on you.</p>
-          <button className="button primary" disabled={!storm} onClick={() => {
-            if (!storm) return;
-            const now = Date.now();
-            const { attempt } = revealDailyStorm('practice', storm.day, storm.seed, now);
-            setInitial({ attempt, placements: [], now });
-          }}>Start practice <span aria-hidden="true">↗</span></button>
-          {storm ? <small className="seed-note">
-            {storm.source === 'archive' ? 'Storm' : 'Demo storm'} #{storm.dayNumber} · {config.totalSeconds} seconds
-          </small> : <small className="seed-note" role="status">Loading yesterday’s storm…</small>}
-        </section>
-        <PlantPlate species="starfruit_titan" caption="Starfruit Titan · Fills 2×2 beds" />
-      </div>}
+      : <GhostIntro storm={storm} start={start} />}
   </main></>;
 }

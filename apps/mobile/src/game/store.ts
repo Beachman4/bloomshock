@@ -11,12 +11,14 @@ import { publicInviter } from '../links/routes';
 import {
   applyLocalAction, createLocalGarden, enterLocalSession, localPrompt, localPromptId, tickLocalGarden, type GardenAction,
 } from './local-garden';
+import { rememberFinds } from '../almanac/almanac';
 import type { BellJarReservation, GardenDeps, LocalGarden, Seed, ShopEpoch } from './model';
 import { loadDemo, saveDemo } from './persistence';
 import {
   decodeBellJar, decodeForecast, decodeFtueReceipt, decodeMe, decodeSeeds, decodeShop, decodeSync, sendGardenAction,
   type ServerProfile, type ServerSnapshot,
 } from './server-sync';
+import { localFirstFront, localStormRacks, type FirstFrontView, type StormRackView } from './racks';
 import { localShop } from './shop';
 import { localForecast } from './weather';
 
@@ -32,6 +34,8 @@ export interface ServerGarden {
   readonly bellJar: readonly BellJarReservation[] | null;
   readonly knownSeeds: readonly Seed[];
   readonly bottle?: BottleState;
+  /** Stock the player paid to see early by watching an ad. */
+  readonly restockPeek?: ShopEpoch;
   readonly ftueReceipt?: ReturnType<typeof decodeFtueReceipt>;
   readonly firstHarvestAtMs?: number;
 }
@@ -121,6 +125,15 @@ function syncBottle(events: ServerSnapshot['events'], previous: BottleState | un
     }
   }
   return state;
+}
+
+function syncRestockPeek(events: ServerSnapshot['events'], previous: ShopEpoch | undefined, nowMs: number) {
+  let peek = previous;
+  for (const event of events) {
+    if (event.topic !== 'shop.restock-peek') continue;
+    try { peek = decodeShop(event.payload); } catch { /* A newer payload shape only costs the preview. */ }
+  }
+  return peek && peek.expiresAtMs > nowMs ? peek : undefined;
 }
 
 export function createGardenStore({
@@ -255,12 +268,14 @@ export function createGardenStore({
           }
         }
       }
+      rememberFinds(storage, account, events, [...(prior?.accountId === account ? prior.snapshot.garden.plants : []), ...snapshot.garden.plants]);
       let bottle = syncBottle(events, prior?.accountId === session.accountId ? prior.bottle : undefined);
       if (snapshot.hasBottledStorm) {
         const jar = snapshot.bottledStorm;
         const lastBottledDay = jar ? utcDay(jar.expiresAtMs - WEATHER.bottle.expiryHours * 3_600_000) : bottle?.lastBottledDay;
         bottle = { ...(lastBottledDay === undefined ? {} : { lastBottledDay }), ...(jar ? { jar } : {}) };
       }
+      const restockPeek = syncRestockPeek(events, prior?.accountId === session.accountId ? prior.restockPeek : undefined, api.clock.now());
       const firstHarvestKey = `starter.first-harvest:${session.accountId}`;
       let firstHarvestAtMs = Number(storage.getString(firstHarvestKey));
       if (!Number.isSafeInteger(firstHarvestAtMs) && profile.harvests === 1) {
@@ -278,6 +293,7 @@ export function createGardenStore({
         bellJar: get().mode === 'server' && prior?.accountId === session.accountId ? prior.bellJar : null,
         knownSeeds: knownSeeds(storage, session.accountId),
         ...(bottle ? { bottle } : {}),
+        ...(restockPeek ? { restockPeek } : {}),
         ...(ftueReceipt ? { ftueReceipt } : {}),
         ...(Number.isSafeInteger(firstHarvestAtMs) ? { firstHarvestAtMs } : {}),
       };
@@ -451,6 +467,23 @@ export const selectShop = (state: GardenStore) => state.mode === 'server' ? stat
   : localShop(state.demo.userId, state.nowMs);
 export const selectBellJar = (state: GardenStore) => state.mode === 'server' ? state.server?.bellJar ?? null : state.demo.bellJar;
 
+export function selectFirstFront(state: GardenStore): FirstFrontView | null {
+  const front = state.mode === 'server' ? state.server?.snapshot.garden.firstFront ?? null : localFirstFront(state.demo, state.nowMs);
+  return front && front.active && state.nowMs < front.expiresAtMs ? front : null;
+}
+
+const noRacks: readonly StormRackView[] = [];
+export function selectStormRacks(state: GardenStore): readonly StormRackView[] {
+  if (state.mode === 'demo') return localStormRacks(state.demo, state.nowMs);
+  return state.server?.snapshot.garden.stormRacks.filter(rack => rack.day === utcDay(state.nowMs) && rack.jars.length > 0) ?? noRacks;
+}
+
+/** The purchase token that buys one Epic seed of the player's choice. */
+export function selectEpicSelector(state: GardenStore): string | undefined {
+  return state.mode === 'server'
+    ? state.server?.snapshot.items.find(item => item.itemId === 'epic_selector' && item.quantity > 0)?.inventoryId : undefined;
+}
+
 export function selectBottledStorm(state: GardenStore): NonNullable<BottleState['jar']> | null {
   const server = state.server;
   const jar = state.mode === 'demo' ? state.demo.bottle.jar
@@ -488,6 +521,7 @@ export function selectGarden(state: GardenStore) {
     beds: cells.map((cell, index) => ({ bedId: `demo:${index + 1}`, number: index + 1, cell,
       overnightRiskHold: state.demo.overnightBeds.includes(index + 1) })),
     lanternBedId: state.demo.lanternBed === null ? null : `demo:${state.demo.lanternBed}`,
+    firstFront: null, stormRacks: noRacks,
     plants: board.pieces.map(piece => {
       const cell = pieceCell(piece);
       const bed = cells.indexOf(cell) + 1;
@@ -500,7 +534,10 @@ export function selectGarden(state: GardenStore) {
         readyAtMs: plant?.readyAtMs ?? 0, redirect: piece.kind === 'copper_reed' ? piece.redirect : null,
         strikes: plant?.strikes ?? [], checksUsed: plant?.checksUsed ?? 0, goodReactions: plant?.goodReactions ?? 0,
         glassShell: plant?.glassShell ?? false, weightRange: null,
+        // The server also reveals weight on the second strike.
+        ...(plant && plant.strikes.length >= 2 ? { weightGrams: plant.weightGrams } : {}),
         ...(plant ? { releasedTransfers: plant.releasedTransfers } : {}),
+        ...(plant?.provenance ? { provenance: plant.provenance } : {}),
         overnightRiskHold: state.demo.overnightBeds.includes(bed),
       };
     }),

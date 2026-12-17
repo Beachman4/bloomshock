@@ -1,7 +1,7 @@
 import { requireAuth } from '../auth.js';
 import { HttpError } from '../errors.js';
 import { matchesSecret } from '../services/moderation.js';
-import { claimGreenhouseDewdrops, receiveRevenueCat } from '../services/webhooks.js';
+import { claimGreenhouseDewdrops, epicChoices, receiveRevenueCat, redeemEpicSelector } from '../services/webhooks.js';
 import type { RevenueCatEvent } from '../services/webhooks.js';
 import type { Json } from '../store/index.js';
 import type { RoutePlugin } from './types.js';
@@ -32,6 +32,10 @@ export const webhooksRoutes: RoutePlugin = async (app, { deps }) => {
     const payload: Json = JSON.parse(JSON.stringify(request.body));
     return receiveRevenueCat(deps, request.body.event, payload);
   });
+  app.post<{ Body: { inventoryId: string; speciesId: string } }>('/v1/commerce/epic-selector/redeem', {
+    schema: { body: { type: 'object', required: ['inventoryId', 'speciesId'], additionalProperties: false,
+      properties: { inventoryId: text, speciesId: { enum: epicChoices } } } },
+  }, request => redeemEpicSelector(deps, requireAuth(request).id, request.body));
   app.post('/v1/commerce/greenhouse-pass/claim', async (request, reply) => {
     const result = await claimGreenhouseDewdrops(deps, requireAuth(request).id);
     return reply.code(result.status).send(result.body);

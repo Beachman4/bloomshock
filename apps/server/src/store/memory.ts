@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { FIRST_FRONT, STORM_RACK } from '@bloomshock/engine';
+import { recipeIds } from '../services/discoveries.js';
 import { flushEvents } from '../deferred-events.js';
 import { StoreError } from './errors.js';
 import type { FindOptions, LockOptions, Reader, Store, Transaction } from './index.js';
@@ -133,6 +134,10 @@ function domainChecks(table: TableName, row: Data): boolean {
         Array.isArray(row.epoch_ids) && row.epoch_ids.length === row.jars.length && range(row.hand_revision, 0, row.jars.length);
     case 'recipe_discoveries':
       return Number(row.serial) > 0;
+    case 'dare_choices':
+      return row.choice === 'harvest' || row.choice === 'hold';
+    case 'dare_tallies':
+      return Number(row.survived_count) <= Number(row.held_count);
     case 'challenge_records': {
       const { preview, committed_result: result } = row;
       if (row.version !== 1 || !jsonObject(preview) || !jsonObject(result)) return false;
@@ -385,6 +390,13 @@ export class MemoryStore implements Store {
   private data: Database = new Map(names.map(table => [table, new Map()]));
   private sequences = new Map<TableName, number>();
   private queue = Promise.resolve();
+
+  constructor() {
+    for (const recipe_id of recipeIds) {
+      const row = { recipe_id, last_serial: 0 };
+      this.data.get('recipe_counters')!.set(primaryKey('recipe_counters', row), row);
+    }
+  }
 
   transaction<T>(fn: (tx: Transaction) => Promise<T>): Promise<T> {
     const execution = this.queue.then(async () => {

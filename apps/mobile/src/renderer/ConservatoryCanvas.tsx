@@ -4,11 +4,13 @@ import { Atlas, Canvas, ColorMatrix, Fill, FilterMode, Group, Image as SkiaImage
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { cancelAnimation, Easing, makeMutable, useAnimatedReaction, useDerivedValue, useFrameCallback, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
-import { AppraisalPop } from './AppraisalPop';
+import { AppraisalPop, CascadeTotal } from './AppraisalPop';
 import { appraisalPopLayout } from './appraisal-layout';
 import { ResolveBurst, ResolveStamp } from './ResolveFeedback';
 import { resolveMarks, stampPositions } from './resolve-feedback';
-import { AtmosphereBoundary, ElectricArc, FrostRime, Impact, LightningGlass, StormAtmosphere, ThreatEdge } from './storm';
+import { roofRain, type Breakage } from './breakage';
+import { AtmosphereBoundary, CascadeFlash, ElectricArc, FrostRime, FrozenCracks, Heartbeat, Impact, LightningGlass, RoofRain, StormAtmosphere,
+  ThreatEdge } from './storm';
 import { bedPoint, conduction, strikeCoordinates, strikePoint } from './storm-geometry';
 import { rasterBoard, STAGE_ART_TIMEOUT_MS, useArchitectureImage, useSkiaArchitecture, useStageArchitecture } from './board-image';
 import { conservatoryFallback, dailyBedImage, dailySpecimenImages } from './daily-art';
@@ -17,6 +19,7 @@ import { ArtCache, drawSpecimen, recordPicture, useCachedPicture } from './artwo
 import { loadArtPaths } from '../platform/art';
 import { startupCheckpoint } from '../platform/first-frame';
 import { AtlasBaker } from './atlas-baker';
+import { CompanionPerch } from './CompanionPerch';
 import { bakeComposite, copyAtlas } from './bake-native';
 import { useBenchmarkCanvas, useGpuBenchmark } from './gpu';
 import { boardCellAt, boardScene, displayBatch, spriteSources, spriteTransform, type SpriteSource } from './scene';
@@ -35,6 +38,7 @@ const bakedTint = { clear: 'transparent', rain: '#2689ab16', frost: '#94c5f423',
 const sampling = { filter: FilterMode.Linear, mipmap: MipmapMode.None };
 
 const plantRasters = new ArtCache<SkPicture>(3);
+const intact: readonly Breakage[] = [];
 
 type EffectSet = { readonly weather: SkRuntimeEffect; readonly pulse: SkRuntimeEffect };
 let effects: EffectSet | null | undefined;
@@ -107,6 +111,7 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
   boardSize, occupants, warmAtlas, onBoardPaint, weather = 'clear', wind = 'N', strikeEvents, selectedCell, unlockedCells, cellLabels, threat, arc, pops,
   onCellPress, onCellDrop, dropPoint, width, height, reducedMotion = false, bundledBoardArt = false, staticSpecimens = false,
   memoryArchitecture = false, foregroundFrost = false, paused = false,
+  cascade, onCascadeSkip, breakage = intact, companion,
 }: ConservatoryCanvasProps) {
   if (process.env.EXPO_PUBLIC_PROFILE_CANVAS === '1') console.info('Bloomshock canvas render ' + boardSize);
   const focused = useCanvasFocused();
@@ -122,7 +127,9 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
   const handledDrop = useRef<ConservatoryCanvasProps['dropPoint']>(undefined);
   const sources = useMemo(() => spriteSources(occupants), [occupants]);
   const layout = useMemo(() => boardScene(boardSize, width, height, occupants, sources, unlockedCells), [boardSize, width, height, occupants, sources, unlockedCells]);
-  const architectureLayout = useMemo(() => boardScene(boardSize, width, height, [], [], unlockedCells), [boardSize, width, height, unlockedCells]);
+  const architectureLayout = useMemo(() => boardScene(boardSize, width, height, [], [], unlockedCells, breakage),
+    [boardSize, width, height, unlockedCells, breakage]);
+  const openRoof = useMemo(() => roofRain(breakage, architectureLayout, width, height), [breakage, architectureLayout, width, height]);
   const [artPaths, setArtPaths] = useState<Awaited<ReturnType<typeof loadArtPaths>>>();
   const baker = useMemo(() => new AtlasBaker<SkImage>({ bake: bakeComposite, copy: copyAtlas,
     publish: (image, slots) => {
@@ -218,7 +225,7 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
 
   const latestStrike = strikeEvents?.at(-1);
   useEffect(() => {
-    if (!latestStrike || (!latestStrike.events.length && latestStrike.targetCell === undefined) ||
+    if (!latestStrike || (!latestStrike.events.length && !latestStrike.beats?.length && latestStrike.targetCell === undefined) ||
         !active || Date.now() - latestStrike.atMs > 1800) return;
     setFlash(latestStrike);
     const duration = reducedMotion ? 1500 : 880;
@@ -237,11 +244,13 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
     lastFrame.value = timestamp;
     clock.value = (clock.value + delta / 1000) % 480;
   }, false);
+  // Stopping the clock holds the rain, the arcs and the sway mid-air.
+  const frozen = !!cascade?.frozen.length;
   useEffect(() => {
-    motion.setActive(active && stage >= 1 && !reducedMotion);
+    motion.setActive(active && stage >= 1 && !reducedMotion && !frozen);
     if (reducedMotion) clock.value = 0;
     return () => motion.setActive(false);
-  }, [active, stage >= 1, reducedMotion, motion, clock]);
+  }, [active, stage >= 1, reducedMotion, motion, clock, frozen]);
   useBenchmarkCanvas(active && boardSize !== '2x2' && stage >= 3);
 
   const pulse = useDerivedValue(() => ({
@@ -376,16 +385,26 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
           {threat && <AtmosphereBoundary key={threat.weather}>
             <ThreatEdge layout={architectureLayout} weather={threat.weather} wind={threat.wind} />
           </AtmosphereBoundary>}
-          {flash && <StrikeFlash key={flash.atMs} strike={flash} layout={layout} wind={wind} width={width} height={height}
+          {flash?.beats && <CascadeFlash key={flash.atMs} strike={flash} layout={layout} width={width} height={height}
+            clock={clock} reducedMotion={reducedMotion} />}
+          {flash && !flash.beats && <StrikeFlash key={flash.atMs} strike={flash} layout={layout} wind={wind} width={width} height={height}
             clock={clock} reducedMotion={reducedMotion} persistent={!!from && !!to} />}
           {from && to && <ElectricArc from={from} to={to} clock={clock} reducedMotion={reducedMotion} bridge={bridge || undefined} />}
         </Group>}
+        {openRoof !== '' && stage >= 1 && <AtmosphereBoundary>
+          <RoofRain column={openRoof} wind={wind} width={width} height={height} clock={clock} reducedMotion={reducedMotion} />
+        </AtmosphereBoundary>}
+        {!!cascade?.heartbeat.length && <Heartbeat layout={layout} cells={cascade.heartbeat} width={width} height={height} />}
+        {cascade?.frozen.map(cell => <FrozenCracks key={cell} layout={layout} cell={cell} />)}
         {!reducedMotion && stamps.map(stamp => <ResolveBurst key={stamp.cell} stamp={stamp} time={feedbackTime}
           width={width} height={height} />)}
       </Canvas>
+      {companion && <CompanionPerch artId={companion.artId} mood={companion.mood} width={width} height={height} archScale={layout.archScale}
+        active={active} reducedMotion={reducedMotion} />}
       {positionedPops.map(({ pop, anchor, column }) => <AppraisalPop key={pop.id} pop={pop} anchor={anchor}
         width={width} height={height} column={column} reducedMotion={reducedMotion} />)}
       {stamps.map(stamp => <ResolveStamp key={stamp.cell} stamp={stamp} time={feedbackTime} />)}
+      {!!cascade?.total && <CascadeTotal total={cascade.total} />}
       {onCellPress && Array.from({ length: layout.rows * layout.columns }, (_, cell) => {
         if (!layout.active[cell]) return null;
         const occupant = layout.cells[cell];
@@ -401,6 +420,8 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
             if (hit !== undefined) onCellPress(hit);
           }} hitSlop={slop} style={{ position: 'absolute', left, top, width: hitWidth, height: hitHeight }} />;
       })}
+      {onCascadeSkip && <Pressable accessibilityRole="button" accessibilityLabel="Skip storm animation" onPress={onCascadeSkip}
+        style={StyleSheet.absoluteFill} />}
     </View>
   );
 });

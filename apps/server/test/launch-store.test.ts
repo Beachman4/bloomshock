@@ -10,10 +10,8 @@ import { createHarness } from './support.js';
 async function verifyLaunch(h: Awaited<ReturnType<typeof createHarness>>) {
   const guest = await h.guest();
   const account_id = guest.accountId;
-  for (const placement of ['restock_peek', 'shatter_seed', 'extra_replay']) {
-    const response = await h.authed(guest, { method: 'POST', url: '/v1/ads/start', payload: { placement } });
-    expect(response.statusCode).toBe(400);
-  }
+  const retired = await h.authed(guest, { method: 'POST', url: '/v1/ads/start', payload: { placement: 'extra_replay' } });
+  expect(retired.statusCode).toBe(400);
   const now = h.clock.now();
   const { store } = h;
   const [ordinary] = await store.read(tx => tx.find('plants', { account_id }));
@@ -53,7 +51,7 @@ async function verifyLaunch(h: Awaited<ReturnType<typeof createHarness>>) {
   expect(await store.read(tx => tx.get('accounts', account_id))).toMatchObject({
     immunity_until: null, onboarding_immunity_until: now + FIRST_FRONT.expiryMs,
   });
-  expect(await store.read(tx => tx.get('challenge_records', record.code))).toEqual({ ...record, version: 1 });
+  expect(await store.read(tx => tx.get('challenge_records', record.code))).toEqual({ ...record, version: 1, appraisal: null });
   await expect(store.transaction(tx => tx.insert('storm_racks', { ...rack, rack_number: 4 }))).rejects.toMatchObject({ code: 'constraint' });
   const large = { ...rack, rack_number: 2, jars: FIRST_FRONT.deck.slice(0, 5), epoch_ids: [104, 105, 106, 107, 108] };
   await expect(store.transaction(tx => tx.insert('storm_racks', large))).rejects.toMatchObject({ code: 'constraint' });
@@ -95,7 +93,7 @@ it.skipIf(!connectionString)('rolls back a failed 009, then migrates and round-t
     })).rejects.toThrow('fail before commit');
     expect((await pool.query("SELECT to_regclass('first_front') AS table_name, to_regtype('ad_placement') AS ad")).rows)
       .toEqual([{ table_name: null, ad: null }]);
-    expect((await migrate(pool)).at(-1)).toBe('009_wave0_launch_contracts.sql');
+    expect((await migrate(pool)).at(-1)).toBe('010_wave2a.sql');
     expect(await migrate(pool)).toEqual([]);
     const h = await createHarness({ overrides: { store: new PostgresStore(pool) } });
     try { await verifyLaunch(h); } finally { await h.close(); }

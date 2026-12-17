@@ -29,6 +29,7 @@ const rime = renderer('frost-rime');
 const storm = renderer('storm-geometry');
 const feedback = renderer('resolve-feedback');
 const appraisal = renderer('appraisal-layout');
+const breakages = renderer('breakage');
 const { decodeArtBin } = require('@bloomshock/art-pipeline');
 const { planStrike, applyStrike } = require('@bloomshock/engine');
 Module._load = originalLoad;
@@ -180,15 +181,23 @@ const scenes = [
   { name: 'resolve-stamps-3x4', size: '3x4', width: 385, height: 464, plants: dailyPlants, resolve: true },
   { name: 'resolve-ftue-reduced-motion', size: '2x2', width: 360, height: 590, unlocked: [0, 1], plants: closePlants, resolve: true, reducedMotion: true },
   { name: 'locked-beds-3x4', size: '3x4', width: 390, height: 493, unlocked: [0, 1, 2, 4, 5, 6, 7, 8, 9], plants: dailyPlants.slice(0, 3) },
+  { name: 'breakage-ftue-250kg', size: '2x2', width: 360, height: 590, unlocked: [0, 1], weather: 'rain',
+    plants: [{ ...closePlants[0], weightBucket: 'kg250' }, closePlants[1]], breakage: [{ cell: 0, bucket: 'kg250', mended: false }] },
+  { name: 'breakage-ftue-open', size: '2x2', width: 360, height: 590, unlocked: [0, 1], breakage: [{ cell: 0, bucket: 'kg250', mended: false }] },
+  { name: 'breakage-ftue-gold', size: '2x2', width: 360, height: 590, unlocked: [0, 1], breakage: [{ cell: 0, bucket: 'kg250', mended: true }] },
+  { name: 'breakage-bands-3x4', size: '3x4', width: 385, height: 464,
+    plants: [{ ...plant(8, 'ferric_lantern'), weightBucket: 'kg10' }, { ...plant(5, 'pearlstorm'), weightBucket: 'kg250' }],
+    breakage: [{ cell: 8, bucket: 'kg10', mended: false }, { cell: 9, bucket: 'kg50', mended: false }, { cell: 10, bucket: 'kg50', mended: true },
+      { cell: 5, bucket: 'kg250', mended: false }, { cell: 2, bucket: 'kg250', mended: true }] },
 ];
 
-for (const { name, size, width, height, weather, unlocked, plants = [], resolve, reducedMotion } of scenes) {
+for (const { name, size, width, height, weather, unlocked, plants = [], resolve, reducedMotion, breakage } of scenes) {
   const surface = kit.MakeSurface(width * 2, height * 2);
   const native = surface.getCanvas();
   native.scale(2, 2);
   const canvas = new JsiSkCanvas(kit, native);
   const sources = scene.spriteSources(plants);
-  const layout = scene.boardScene(size, width, height, plants, sources, unlocked);
+  const layout = scene.boardScene(size, width, height, plants, sources, unlocked, breakage);
   architecture.drawArchitecture(canvas, width, height, layout, paths);
   for (const plant of [...layout.occupants].reverse()) {
     const box = plant.spriteRect;
@@ -209,6 +218,15 @@ for (const { name, size, width, height, weather, unlocked, plants = [], resolve,
     weatherFrame(native, layout, width, height, weather, 'W', 0.59);
     canvas.restore();
     clip.dispose();
+  }
+  const column = breakage && breakages.roofRain(breakage, layout, width, height);
+  if (column) {
+    const open = kit.Path.MakeFromSVGString(column);
+    native.save();
+    native.clipPath(open, kit.ClipOp.Intersect, true);
+    weatherFrame(native, layout, width, height, 'rain', 'W', 0.59);
+    native.restore();
+    open.delete();
   }
   if (resolve) drawResolve(native, layout, width, height, reducedMotion);
   const image = surface.makeImageSnapshot();

@@ -1,4 +1,4 @@
-import { isFlora, WEATHER, type BoardPiece } from '@bloomshock/engine';
+import { FIRST_FRONT, isFlora, WEATHER, type BoardPiece } from '@bloomshock/engine';
 import { describe, expect, it, vi } from 'vitest';
 import { newPlant, tutorialRaidView } from '../src/game/ftue';
 import { applyLocalAction, createLocalGarden, enterLocalSession, localPrompt, tickLocalGarden, type GardenAction } from '../src/game/local-garden';
@@ -145,8 +145,14 @@ describe('offline garden', () => {
     dispatch({ type: 'harvest', plantId: sprout!.plant.id });
     expect(garden.suncoins).toBeGreaterThan(600);
     expect(garden.offline.board.columns).toBe(2);
+    // First Front keeps the opening 2×2. The session beds wait for it to end.
     garden = enterLocalSession(garden);
+    expect(garden).toMatchObject({ pendingSessionExpansion: true, offline: { board: { columns: 2 } } });
+    expect(garden.seeds.filter(seed => seed.provenance === 'first_front')).toHaveLength(FIRST_FRONT.seeds.length);
+    garden = { ...garden, firstFront: { ...garden.firstFront!, completedAtMs: deps.now() } };
+    garden = tickLocalGarden(garden, deps.now(), deps.now());
     expect(garden.offline.board.columns).toBe(4);
+    expect(garden.seeds).toEqual([]);
     expect(garden.demoTickets).toBe(1);
     forward(8 * DAY_MS);
     garden = tickLocalGarden(garden, deps.now(), null);

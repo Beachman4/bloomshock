@@ -35,7 +35,7 @@ function bonusRarity(draw: number): ShopSlotsRow['rarity'] {
   return 'common';
 }
 
-function stock(secret: string, id: number): ShopSlotsRow[] {
+function epochStockV1(secret: string, id: number): ShopSlotsRow[] {
   const rng = shopRandom(secret, id);
   const bonus = bonusRarity(rng.nextDouble());
   return provisional.shop.slots.map((slot, slot_id) => {
@@ -51,6 +51,23 @@ function stock(secret: string, id: number): ShopSlotsRow[] {
   });
 }
 
+const epochsPerHour = hourMs / shopEpochMs;
+const eligibleRarities: ReadonlySet<ShopSlotsRow['rarity']> = new Set(BELL_JAR.eligibleRarities);
+
+// A UTC hour owns all twelve restocks. Keep V1's per-epoch HMAC stream stable across migration.
+export function resolveStockHourV1(secret: string, hour: number) {
+  const first = hour * epochsPerHour;
+  return Array.from({ length: epochsPerHour }, (_, offset) => epochStockV1(secret, first + offset));
+}
+
+function eligibleBonus(slots: readonly ShopSlotsRow[]) {
+  return slots.find(slot => slot.slot_id === bonusSlot && eligibleRarities.has(slot.rarity));
+}
+
+function stock(secret: string, id: number) {
+  return resolveStockHourV1(secret, Math.floor(id / epochsPerHour))[id % epochsPerHour]!;
+}
+
 function epochRow(id: number): ShopEpochsRow {
   return { id, starts_at: id * shopEpochMs, expires_at: (id + 1) * shopEpochMs };
 }
@@ -62,12 +79,17 @@ function stockView(epoch: ShopEpochsRow, slots: readonly ShopSlotsRow[]) {
   };
 }
 
-async function ensureShopEpoch(tx: Transaction, secret: string, id: number) {
+async function ensureShopEpoch(tx: Transaction, secret: string, id: number, resolved?: ShopSlotsRow[]) {
   const epoch = epochRow(id);
   if (await tx.insertIfAbsent('shop_epochs', epoch)) {
-    for (const slot of stock(secret, id)) await tx.insert('shop_slots', slot);
+    for (const slot of resolved ?? stock(secret, id)) await tx.insert('shop_slots', slot);
   }
   return { epoch, slots: await tx.find('shop_slots', { shop_epoch_id: id }) };
+}
+
+export async function restockPeek(tx: Transaction, deps: AppDeps, now: number) {
+  const { epoch, slots } = await ensureShopEpoch(tx, deps.config.serverSecret, currentShopEpoch(now) + 1);
+  return stockView(epoch, slots);
 }
 
 export async function getShop(deps: AppDeps) {
@@ -143,6 +165,7 @@ export async function reconcileBellJar(tx: Transaction, deps: AppDeps, account: 
     gt: { expires_at: earliest }, lte: { granted_at: now },
   });
   const firstEpoch = Math.ceil(Math.max(earliest, season?.starts_at ?? 0) / shopEpochMs);
+  let hour: ShopSlotsRow[][] | undefined;
   for (let id = firstEpoch; id <= currentShopEpoch(now); id++) {
     const startsAt = id * shopEpochMs;
     const hasPass = entitlements.length > 0
@@ -153,10 +176,13 @@ export async function reconcileBellJar(tx: Transaction, deps: AppDeps, account: 
     const expiresAt = Math.min(season?.resets_at ?? Infinity, startsAt + policy.expiryHours * hourMs);
     const schedule = schedules.find(prior => prior.replaced_at > startsAt);
     if (wasOnline(account, intervals, startsAt) && quietWindow(account, startsAt, schedule) === null) continue;
-    if (bonusRarity(shopRandom(deps.config.serverSecret, id).nextDouble()) === 'common') continue;
-    const { slots } = await ensureShopEpoch(tx, deps.config.serverSecret, id);
-    const slot = slots.find(candidate => candidate.slot_id === bonusSlot)!;
-    await pushReservation(tx, deps, account, slot, policy, startsAt, expiresAt);
+    const offset = id % epochsPerHour;
+    if (hour?.[offset]?.[0]?.shop_epoch_id !== id) hour = resolveStockHourV1(deps.config.serverSecret, Math.floor(id / epochsPerHour));
+    const resolved = hour[offset]!;
+    if (!eligibleBonus(resolved)) continue;
+    const { slots } = await ensureShopEpoch(tx, deps.config.serverSecret, id, resolved);
+    const slot = eligibleBonus(slots);
+    if (slot) await pushReservation(tx, deps, account, slot, policy, startsAt, expiresAt);
   }
   return true;
 }
@@ -272,6 +298,7 @@ export async function buyBellJar(deps: AppDeps, accountId: string, id: string, u
     }
     const slot = await tx.get('shop_slots', { shop_epoch_id: row.shop_epoch_id, slot_id: row.slot_id });
     if (!slot) throw new StoreError('constraint');
+    if (!eligibleBonus([slot])) throw new HttpError(409, 'RESERVATION_EXPIRED', 'That saved seed is gone.');
     return buy(tx, deps, account, slot, bellJarPrice(row.locked_base_price, useVoucher), useVoucher, row);
   });
 }
@@ -302,9 +329,12 @@ export const shopJobs: readonly PeriodicJob[] = [
     async run(deps) {
       const id = currentShopEpoch(deps.clock.now() - graceMs);
       const sweep = await deps.store.transaction(async tx => {
-        if (id >= 0 && bonusRarity(shopRandom(deps.config.serverSecret, id).nextDouble()) !== 'common') {
-          await ensureShopEpoch(tx, deps.config.serverSecret, id);
-          await tx.insertIfAbsent('bell_jar_sweeps', { epoch_id: id });
+        const resolved = id >= 0 ? stock(deps.config.serverSecret, id) : undefined;
+        if (resolved && eligibleBonus(resolved)) {
+          const { slots } = await ensureShopEpoch(tx, deps.config.serverSecret, id, resolved);
+          if (eligibleBonus(slots)) {
+            await tx.insertIfAbsent('bell_jar_sweeps', { epoch_id: id });
+          }
         }
         const earliest = currentShopEpoch(deps.clock.now() - BELL_JAR.pass.expiryHours * hourMs);
         return (await tx.find('bell_jar_sweeps', { finished: false }, { gt: { epoch_id: earliest }, limit: 1 }))[0];

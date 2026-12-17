@@ -1,27 +1,31 @@
 ﻿import { useQuery } from '@tanstack/react-query';
 import { Redirect, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { WEATHER, type Wind } from '@bloomshock/engine';
-import { stormCues, strikeCues, weatherCue } from '../audio/events';
+import { utcDay, WEATHER, type GardenStormPayload, type StrikeWeather, type Wind } from '@bloomshock/engine';
+import { strikeCues, weatherCue } from '../audio/events';
 import { playCue } from '../audio/manager';
 import { useAmbience, useAudioFocus, useScreenAudio } from '../audio/useAudio';
 import { api, gardenStore, useGarden } from '../game/native-store';
 import type { Seed } from '../game/model';
 import type { GardenAction } from '../game/local-garden';
 import {
-  selectBellJar, selectBottledStorm, selectForecast, selectFtueComplete, selectGarden, selectOffline, selectPrompt, selectSeeds, selectSuncoins,
+  selectBellJar, selectBottledStorm, selectFirstFront, selectForecast, selectFtueComplete, selectGarden, selectOffline, selectPrompt, selectSeeds,
+  selectStormRacks, selectSuncoins,
 } from '../game/store';
-import { EPOCH_MS } from '../game/weather';
-import { record } from '../net/api';
+import { DAY_MS, EPOCH_MS } from '../game/weather';
+import { companionArt, practiceCompanions, usePerchedCompanion } from '../hatchery/companion';
+import { ApiError, record } from '../net/api';
 import { haptic } from '../platform/haptics';
 import { decodeInbox } from '../raid/service';
+import { companionMood } from '../renderer/companion';
 import { ConservatoryCanvas } from '../renderer/ConservatoryCanvas';
 import { SpecimenImage, warmSpecimenSnapshot } from '../renderer/SpecimenImage';
 import { spriteKey, visibleGridLabel } from '../renderer/scene';
+import { serialName } from '../renderer/serial';
 import { displayName, speciesArtId } from '../renderer/species';
 import type { CanvasDropPoint, CanvasPop, CanvasStrike } from '../renderer/types';
 import { ReplayPlayer } from '../replay/ReplayPlayer';
@@ -30,11 +34,22 @@ import { storage } from '../platform/native-storage';
 import { Body, Button, Countdown, CurrencyGlyph, Icon, Label, Notice, Screen, Sheet, Surface, SurfaceBackdrop, Title } from '../ui';
 import { colors, space } from '../theme';
 import { BottleDetails, ForecastDetails, inspectSpecimenArt, inspectSpecimenSize, LoginDecision, RewardedButton, SpecimenDetails } from './Details';
+import { decodeGardenStorm, isLocalStormFresh, localStorm, localStormId, takeStorm, withWaitingPlants } from './cascade';
 import { HarvestHold } from './HarvestHold';
+import { jarOdds, oddsPops, oddsSummary } from './jar-odds';
 import { useReducedMotion } from './preferences';
-import { amount, compass, latestStrike, occupiedBeds, openBedsLabel, specimenOccupants, strikeFeedback } from './view';
+import { dareCodes, replantSeed, shatterLosses, type ShatterLoss } from './shatter';
+import { ShatterCard } from './ShatterCard';
+import { StormRack } from './StormRack';
+import { useBreakage } from './useBreakage';
+import { useCascade } from './useCascade';
+import { amount, boardView, compass, latestStrike, occupiedBeds, openBedsLabel, specimenOccupants, type PlantView } from './view';
 
 const emptyEvents: readonly Record<string, unknown>[] = [];
+const noBeds: readonly { number: number; cell: number }[] = [];
+// Any of these means the hand on screen is out of date.
+const staleJars = new Set(['STALE_HAND', 'JAR_UNAVAILABLE', 'JAR_COOLDOWN', 'FIRST_FRONT_ENDED', 'RACK_UNAVAILABLE', 'QUEUED_STRIKE_PENDING']);
+const discoveryFreshMs = 60_000;
 type Page = 'forecast' | 'inspect' | 'bottle' | 'bellJar' | 'replay' | 'trophy' | 'reed';
 
 function seedArt(seed: Seed) {
@@ -86,6 +101,10 @@ export function ConservatoryScreen() {
   const [page, setPage] = useState<Page>();
   const [error, setError] = useState('');
   const [shattered, setShattered] = useState(false);
+  const [losses, setLosses] = useState<readonly ShatterLoss[]>([]);
+  const [jarWind, setJarWind] = useState<Wind>('N');
+  const [armedJar, setArmedJar] = useState<StrikeWeather>();
+  const [discovery, setDiscovery] = useState<number>();
   const [seedId, setSeedId] = useState<string>();
   const [selection, setSelection] = useState<{ plantId?: string; cell: number }>();
   const [declinedPrompt, setDeclinedPrompt] = useState<string>();
@@ -99,19 +118,40 @@ export function ConservatoryScreen() {
   const [extrasHeight, setExtrasHeight] = useState(0);
   const radius = Math.max(1, windowWidth - space.md * 2);
   const availableHeight = viewport - headerHeight - footerHeight - extrasHeight;
-  const canvasHeight = Math.floor(Math.max(152, viewport ? availableHeight : windowHeight * 0.46));
+  const firstFront = selectFirstFront(state);
+  const racks = selectStormRacks(state);
+  // With jars out, the seed tray scrolls below the fold before the board gets too small to read.
+  const canvasHeight = Math.floor(Math.max(firstFront || racks.length ? 250 : 152, viewport ? availableHeight : windowHeight * 0.46));
   const demo = state.demo;
   const snapshotGarden = state.server?.snapshot.garden;
   const serverEvents = state.server?.snapshot.events ?? emptyEvents;
   const offline = selectOffline(state);
   const garden = useMemo(() => selectGarden(state),
     [offline, snapshotGarden, demo.offline.board, demo.unlockedBeds, demo.overnightBeds, demo.lanternBed, demo.species]);
-  const occupants = useMemo(() => garden ? specimenOccupants(garden.plants, garden.beds, offline ? emptyEvents : serverEvents) : [],
+  const living = useMemo(() => garden ? specimenOccupants(garden.plants, garden.beds, offline ? emptyEvents : serverEvents) : [],
     [garden, offline, serverEvents]);
+  const cascade = useCascade({ reducedMotion, audible, sound });
+  const { start: startCascade, frame } = cascade;
+  const waiting = frame?.waiting;
+  const occupants = useMemo(() => waiting && garden ? withWaitingPlants(living, waiting, garden.columns) : living,
+    [living, waiting, garden]);
+  const currentBreakage = useBreakage(offline ? demo.userId : state.server?.accountId, living, garden?.beds ?? noBeds,
+    offline ? undefined : demo.userId);
+  // The roof gives way after the storm has played, not while the player is still watching for it.
+  const heldBreakage = useRef(currentBreakage);
+  const seenStorms = useRef(new Set<string>());
+  const serverStorms = useMemo(() => serverEvents.flatMap(event =>
+    event.topic === 'garden.storm' ? decodeGardenStorm(event.payload)?.stormId ?? [] : []), [serverEvents]);
+  const hasStorm = serverStorms.length > 0;
+  const demoStrike = demo.events.at(-1);
+  // The garden updates one render before its cascade starts.
+  const stormPending = offline ? !!demoStrike && isLocalStormFresh(demoStrike, Date.now()) && !seenStorms.current.has(localStormId(demoStrike))
+    : serverStorms.some(id => !seenStorms.current.has(id));
+  if (!frame?.playing && !stormPending) heldBreakage.current = currentBreakage;
   useEffect(() => {
     const requests = garden?.plants.map(plant => {
-      const { artId, reactions } = inspectSpecimenArt(plant);
-      return warmSpecimenSnapshot({ id: plant.plantId, artId, reactions, key: spriteKey(artId, reactions) }, inspectSpecimenSize);
+      const { artId, reactions, weightBucket } = inspectSpecimenArt(plant);
+      return warmSpecimenSnapshot({ id: plant.plantId, artId, reactions, weightBucket, key: spriteKey(artId, reactions, weightBucket) }, inspectSpecimenSize);
     });
     return () => requests?.forEach(cancel => cancel());
   }, [garden]);
@@ -137,7 +177,7 @@ export function ConservatoryScreen() {
   const plant = garden?.plants.find(item => item.plantId === selection?.plantId);
   const [onlineStrike, setOnlineStrike] = useState<readonly CanvasStrike[]>();
   const [onlinePop, setOnlinePop] = useState<readonly CanvasPop[]>();
-  const priorOccupants = useRef(occupants);
+  const priorOccupants = useRef(living);
   const seen = useRef<number | undefined>(undefined);
   const online = state.mode === 'server' && state.connection === 'online';
   const [starterAccount, setStarterAccount] = useState<string>();
@@ -165,10 +205,39 @@ export function ConservatoryScreen() {
     return () => { active = false; };
   }, [online, state.notificationRefresh, inbox.refetch]);
 
+  // A shattered plant is already gone from the garden that reports it, so keep the last look at each one.
+  const lastSeen = useRef(new Map<string, PlantView>());
+  const beginStorm = useCallback((storm: GardenStormPayload) => {
+    const latest = gardenStore.getState();
+    const { profile, snapshot } = latest.mode === 'server' && latest.server ? latest.server : {};
+    // Friends can't open a dare from a private profile, so the card shares without a link to one.
+    const broken = shatterLosses(storm, lastSeen.current, snapshot && !profile?.privacyEnabled ? dareCodes(snapshot.events) : undefined);
+    if (broken.length) setLosses(broken);
+    setOnlineStrike(undefined);
+    setOnlinePop(undefined);
+    startCascade(storm, new Set(selectGarden(latest)?.plants.flatMap(plant => plant.glassShell ? [Math.min(...plant.cells)] : [])));
+  }, [startCascade]);
+  // Run before paint, or a shattered plant would vanish for a frame and then come back for its cascade.
+  useLayoutEffect(() => {
+    if (offline) return;
+    const storm = takeStorm(serverEvents, seenStorms.current, gardenStore.getState().nowMs);
+    if (storm) beginStorm(storm);
+  }, [offline, serverEvents, beginStorm]);
   useEffect(() => {
     if (offline) return;
-    const targets = [...occupants, ...priorOccupants.current];
-    priorOccupants.current = occupants;
+    for (const { topic, payload, createdAtMs } of serverEvents) {
+      const serial = topic === 'garden.discovery' ? record(payload)?.serial : undefined;
+      if (typeof serial !== 'number' || typeof createdAtMs !== 'number' ||
+          gardenStore.getState().nowMs - createdAtMs > discoveryFreshMs) continue;
+      setDiscovery(serial);
+    }
+  }, [offline, serverEvents]);
+
+  // Every storm also arrives as one garden.strike per plant. Those only play for servers without garden.storm.
+  useEffect(() => {
+    if (offline || hasStorm) return;
+    const targets = [...living, ...priorOccupants.current];
+    priorOccupants.current = living;
     const hit = latestStrike(serverEvents, targets, gardenStore.getState().nowMs);
     if (!hit || seen.current === hit.id) return;
     seen.current = hit.id;
@@ -176,22 +245,17 @@ export function ConservatoryScreen() {
     setOnlinePop(hit.pop ? [hit.pop] : undefined);
     setShattered(hit.shattered);
     haptic(hit.shattered ? 'warning' : 'strike');
-  }, [offline, serverEvents, occupants]);
+  }, [offline, hasStorm, serverEvents, living]);
 
-  const demoEvents = demo.events;
-  const demoStrike = demoEvents.at(-1);
   const serverCursor = state.server?.snapshot.cursor;
   const liveSource = offline ? 'demo:' + demo.userId
     : online && !state.server?.snapshot.catchingUp ? state.server?.accountId : undefined;
-  const strikeAudio = useRef<{ source: typeof liveSource; cursor: typeof serverCursor; log: typeof demoStrike; audible: boolean }>(undefined);
+  const strikeAudio = useRef<{ source: typeof liveSource; cursor: typeof serverCursor; audible: boolean }>(undefined);
   useEffect(() => {
     const prior = strikeAudio.current;
-    strikeAudio.current = { source: liveSource, cursor: serverCursor, log: demoStrike, audible };
+    strikeAudio.current = { source: liveSource, cursor: serverCursor, audible };
     if (!audible || !liveSource || !prior?.audible || prior.source !== liveSource) return;
-    if (offline) {
-      if (demoStrike && demoStrike !== prior.log && Date.now() - demoStrike.atMs <= 2200) sound(stormCues(demoStrike.events));
-      return;
-    }
+    if (offline || hasStorm) return;
     const previousCursor = prior.cursor;
     if (previousCursor === undefined || serverCursor === undefined || previousCursor >= serverCursor) return;
     const now = gardenStore.getState().nowMs;
@@ -203,14 +267,19 @@ export function ConservatoryScreen() {
         depth: Array.isArray(data.strikes) ? data.strikes.length : 0 }] : [];
     });
     sound(strikeCues(strikes));
-  }, [audible, liveSource, offline, demoStrike, serverCursor, serverEvents, sound]);
-  const feedback = useMemo(() => demoStrike ? strikeFeedback(demoStrike.events, String(demoStrike.atMs)) : undefined, [demoStrike]);
-  useEffect(() => {
-    if (!offline || !demoStrike || Date.now() - demoStrike.atMs > 2200) return;
-    const shatteredNow = demoStrike.events.some(event => event.kind === 'resolution' && event.result.outcome === 'shattered');
-    setShattered(shatteredNow);
-    if (demoStrike.events.some(event => event.kind === 'resolution')) haptic(shatteredNow ? 'warning' : 'strike');
-  }, [offline, demoStrike]);
+  }, [audible, liveSource, offline, hasStorm, serverCursor, serverEvents, sound]);
+  useLayoutEffect(() => {
+    if (!offline || !demoStrike || !isLocalStormFresh(demoStrike, Date.now()) ||
+        seenStorms.current.has(localStormId(demoStrike))) return;
+    seenStorms.current.add(localStormId(demoStrike));
+    beginStorm(localStorm(demoStrike, demo, demoStrike.wind ?? current?.wind ?? 'N'));
+  }, [offline, demoStrike, beginStorm]);
+  // Runs after both storm effects above, which still need the plants as they were.
+  useLayoutEffect(() => {
+    for (const plant of garden?.plants ?? []) {
+      if (plant.state === 'GROWING' || plant.state === 'LOCKED' || plant.state === 'COMMITTED') lastSeen.current.set(plant.plantId, plant);
+    }
+  }, [garden]);
   useEffect(() => {
     if (!shattered) return;
     const feedback = setTimeout(() => setShattered(false), 6400);
@@ -230,6 +299,16 @@ export function ConservatoryScreen() {
       if (action.type === 'plant') { setSeedId(undefined); sound(['garden_plant']); }
       if (action.type === 'move') sound(['garden_move']);
       if (action.type === 'unleashBottle') playCue('jar_uncork');
+      if (action.type === 'fireFirstFront' || action.type === 'fireStormRack') {
+        playCue('jar_uncork');
+        // Normally the sync has already delivered this storm. If it hasn't, play it from the receipt.
+        const storm = decodeGardenStorm(receipt?.storm);
+        const delivered = gardenStore.getState().server?.snapshot.events.some(event => record(event.payload)?.stormId === storm?.stormId);
+        if (storm && !delivered && !seenStorms.current.has(storm.stormId)) {
+          seenStorms.current.add(storm.stormId);
+          beginStorm(storm);
+        }
+      }
       if (action.type === 'captureBottle') sound(['cloche_place']);
       if (action.type === 'buyBellJar') sound(['shop_buy']);
       if (action.type === 'harvest' || action.type === 'preserve' || (action.type === 'resolvePrompt' && action.choice === 'harvest')) {
@@ -246,9 +325,12 @@ export function ConservatoryScreen() {
           : [action.type === 'preserve' ? 'cloche_place' : 'harvest_coins']);
         if (feedback) { setTrophy(feedback); setPage('trophy'); }
       } else if (action.type === 'plant' || action.type === 'move') haptic('select');
-    }).catch(value => setError(value instanceof Error ? value.message : 'That didn’t work. Try again.'))
+    }).catch(value => {
+      setError(value instanceof Error ? value.message : 'That didn’t work. Try again.');
+      if (value instanceof ApiError && staleJars.has(value.code)) void gardenStore.getState().sync();
+    })
       .finally(() => { inFlight.current = false; });
-  }, [sound]);
+  }, [sound, beginStorm]);
 
   const plantAt = useCallback((seed: Seed, cell: number) => {
     const liveGarden = selectGarden(gardenStore.getState());
@@ -289,16 +371,34 @@ export function ConservatoryScreen() {
     if (reed) perform({ type: 'plant', bed: reed.bed, seedId: reed.seed.id, redirect: wind }, close);
   };
 
+  const jarBoard = useMemo(() => offline ? demo.offline.board : garden && boardView(garden), [offline, demo.offline.board, garden]);
+  const readJar = (weather: StrikeWeather) => jarBoard
+    ? jarOdds(jarBoard, weather, jarWind, state.nowMs, firstFront ? 'first_front' : 'ordinary') : [];
+  const bedName = (cell: number) => `Bed ${garden?.beds.find(bed => bed.cell === cell)?.number ?? cell + 1}`;
+  const pet = usePerchedCompanion(offline ? practiceCompanions : state.server?.accountId);
+  const mood = companionMood(frame);
+  const companion = useMemo(() => pet ? { artId: companionArt(pet), mood } : undefined, [pet, mood]);
+
   if (!ftueComplete) return <Redirect href="/ftue" />;
+  const [loss] = losses;
+  const lostBed = loss && garden?.beds.find(bed => bed.cell === loss.cell);
+  const replacement = loss && lostBed && garden && !occupiedBeds(garden.beds, garden.plants).has(loss.cell)
+    ? replantSeed(loss, seeds ?? []) : undefined;
+  const replant = () => {
+    setLosses([]);
+    if (replacement && lostBed) perform({ type: 'plant', bed: lostBed.number, seedId: replacement.id });
+  };
   const threat = current && current.weather !== 'clear' ? current : forecast?.exact.find(epoch => epoch.weather !== 'clear');
   const now = state.nowMs;
-  const livePrompt = !page && prompt && declinedPrompt !== prompt.promptId ? prompt : null;
+  // The next waiting strike holds until this cascade has landed.
+  const livePrompt = !page && !loss && !frame?.playing && prompt && declinedPrompt !== prompt.promptId ? prompt : null;
   const name = plant ? displayName(plant.kind === 'titan' ? 'starfruit_titan' : speciesArtId(plant.speciesId, plant.rarity)) : 'Plant';
   const layout = garden?.rows === 4 ? '4x4' : garden?.rows === 3 ? '3x4' : '2x2';
   const summary = garden ? visibleGridLabel(layout, unlocked, occupiedBeds(garden.beds, garden.plants)) : undefined;
   const title = { forecast: 'Storm forecast', inspect: name, bottle: 'Storm Bottling', bellJar: 'Bell Jar',
     replay: 'Strike replay', trophy: trophy?.preserved ? 'Plant preserved' : 'Harvest trophy', reed: 'Aim the Copper Reed' };
   const showPage = page && (page !== 'inspect' || !!plant);
+  const showCard = loss && !frame && !stormPending && !showPage;
   return <Screen scroll={false} compact gutter={space.md}>
     <ScrollView style={styles.fill} keyboardShouldPersistTaps="handled"
       onLayout={event => setViewport(event.nativeEvent.layout.height)}>
@@ -318,14 +418,24 @@ export function ConservatoryScreen() {
           {current && <Countdown label="Current weather ends in" endsAtMs={current.startsAtMs + EPOCH_MS} nowMs={now} />}
           <Icon name="chevron" size={14} />
         </Pressable>
+        <Pressable accessibilityRole="button" accessibilityHint="Opens the Daily Storm" onPress={() => router.push('/(tabs)/daily-storm')}
+          style={styles.weatherBar}>
+          <SurfaceBackdrop tone="risk" />
+          <Icon name="daily" size={18} />
+          <Label numberOfLines={1} adjustsFontSizeToFit style={[styles.weatherLabel, styles.fill]}>Daily Storm</Label>
+          <Countdown label="Next Daily Storm in" endsAtMs={(utcDay(now) + 1) * DAY_MS} nowMs={now} />
+          <Icon name="chevron" size={14} />
+        </Pressable>
       </View>
       <View style={styles.hero}>
         {page === 'replay' ? <View style={{ width: radius, height: canvasHeight }} /> :
         <ConservatoryCanvas width={radius} height={canvasHeight} boardSize={layout} occupants={occupants} unlockedCells={unlocked}
-          weather={current?.weather} wind={current?.wind} threat={threat}
-          arc={offline ? feedback?.arc : undefined} pops={offline ? (demoStrike && now - demoStrike.atMs < 4500 ? feedback?.pops : undefined) : onlinePop} strikeEvents={offline ? demoEvents : onlineStrike}
+          weather={current?.weather} wind={current?.wind} threat={armedJar ? { weather: armedJar, wind: jarWind } : threat}
+          companion={companion}
+          pops={(armedJar && !frame?.playing ? oddsPops(readJar(armedJar)) : undefined) ?? frame?.pops ?? (offline ? undefined : onlinePop)} strikeEvents={frame ? cascade.strikes : offline ? undefined : onlineStrike}
+          cascade={frame} onCascadeSkip={frame?.playing ? cascade.skip : undefined} breakage={heldBreakage.current}
           selectedCell={selection?.cell} onCellPress={onCell} onCellDrop={onDrop} dropPoint={drop?.point}
-          paused={Boolean(showPage || livePrompt)} reducedMotion={reducedMotion} />}
+          paused={Boolean(showPage || livePrompt || showCard)} reducedMotion={reducedMotion} />}
       </View>
       <View onLayout={event => setFooterHeight(event.nativeEvent.layout.height)} style={styles.chrome}>
         <Surface style={styles.footer}>
@@ -334,6 +444,10 @@ export function ConservatoryScreen() {
             <CurrencyGlyph kind="suncoins" /> {amount(selectSuncoins(state))}
           </Body>
         </Surface>
+        <StormRack firstFront={firstFront} racks={racks} nowMs={now} wind={jarWind} onWind={setJarWind} reducedMotion={reducedMotion}
+          disabled={state.pending || !!frame?.playing || stormPending || !!loss || !!prompt} perform={perform}
+          note={prompt ? 'Answer the waiting strike first.' : undefined} onArm={setArmedJar}
+          describe={weather => oddsSummary(readJar(weather), bedName)} />
         {seeds?.length ? <View style={styles.tray}>
           <View style={styles.header}>
             <Label>Seed tray</Label>
@@ -358,6 +472,10 @@ export function ConservatoryScreen() {
           <Button fill compact stacked icon="replay" label="Replay" accessibilityLabel="Strike replay"
             variant="secondary" onPress={pick('replay')} />
         </View>
+        <View style={styles.actionRow}>
+          <Button fill compact icon="star" label="Almanac" variant="secondary" onPress={() => router.push('/almanac')} />
+          <Button fill compact icon="bolt" label="Gauntlet" variant="secondary" onPress={() => router.push('/gauntlet')} />
+        </View>
       </View>
       <View style={styles.extras} onLayout={event => setExtrasHeight(event.nativeEvent.layout.height)}>
         {incoming && <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/raid/[id]', params: { id: incoming.id } })}
@@ -368,6 +486,8 @@ export function ConservatoryScreen() {
           {incoming.status === 'COMMITTED' && <Body>Under attack</Body>}
         </Pressable>}
         {shattered && <Notice tone="danger">A plant shattered.</Notice>}
+        {discovery !== undefined && <Button label={`New recipe: ${serialName(discovery)}`} icon="star" variant="secondary"
+          onPress={() => { setDiscovery(undefined); router.push('/almanac'); }} />}
         {state.error && state.mode === 'server' && <Notice>{state.error}<Body onPress={state.clearError}> Dismiss</Body></Notice>}
         {!!account && starterAccount === account && starterOffer(storage, account, firstHarvest, now).visible &&
           <Button label="View Starter offer" variant="quiet" onPress={() => router.push({ pathname: '/store', params: { offer: 'starter' } })} />}
@@ -377,12 +497,14 @@ export function ConservatoryScreen() {
       </View>
     </ScrollView>
 
+    {showCard && <ShatterCard key={loss.plantId} losses={losses} accountId={account} onReplant={replant} onClose={() => setLosses([])}
+      replant={replacement && displayName(seedArt(replacement))} />}
     {livePrompt && <Sheet visible title={(() => {
       const bedId = garden?.plants.find(plant => plant.plantId === livePrompt.plantId)?.bedId;
       const bed = garden?.beds.find(item => item.bedId === bedId);
       return bed ? `Strike waiting · Bed ${bed.number}` : 'Strike waiting';
     })()} onClose={() => { setDeclinedPrompt(livePrompt.promptId); setError(''); }}
-      footer={<HarvestHold harvestDisabled={state.pending} holdDisabled={state.pending}
+      footer={<HarvestHold harvestDisabled={state.pending} holdDisabled={state.pending} shatterPercent={livePrompt.shatterPercent}
         onHarvest={() => perform({ type: 'resolvePrompt', promptId: livePrompt.promptId, choice: 'harvest' })}
         onHold={() => perform({ type: 'resolvePrompt', promptId: livePrompt.promptId, choice: 'hold' })} />}>
       <LoginDecision prompt={livePrompt} />

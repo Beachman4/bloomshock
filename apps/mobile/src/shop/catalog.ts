@@ -24,6 +24,17 @@ export const catalog = Object.freeze((Object.keys(SKU_REGISTRY) as SkuId[]).map(
   Object.freeze({ id, sku: SKU_REGISTRY[id], group: catalogGroup(id) })));
 export type CatalogEntry = typeof catalog[number];
 
+/** Nothing in the game draws these yet, so nobody should be able to pay for them. */
+const unrendered: ReadonlySet<SkuId> = new Set<SkuId>([
+  'bs_season_1499', 'bs_petset_1999', 'bs_gallery_4999', 'bs_arch_9999', 'bs_gal_4999', 'bs_petevo_4999', 'bs_wx_9999', 'bs_set_4999',
+]);
+export const isSold = (id: SkuId) => !unrendered.has(id);
+/** What the Store may show, price or ask the app store about. */
+export const storefront = catalog.filter(entry => isSold(entry.id));
+
+export const starterIds = ['bs_starter_099', 'bs_starter_299'] as const satisfies readonly SkuId[];
+export const hatcheryBundleId = 'bs_hatch_499' satisfies SkuId;
+
 export function catalogName({ id, sku }: CatalogEntry) {
   if (id in names) return names[id as keyof typeof names];
   return 'dewdrops' in sku.entitlements && 'amount' in sku.entitlements.dewdrops

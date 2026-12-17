@@ -11,7 +11,7 @@ RUN pnpm install --frozen-lockfile
 COPY packages/engine/src/ packages/engine/src/
 COPY packages/telemetry/src/ packages/telemetry/src/
 COPY packages/art-pipeline/assets/svg/ packages/art-pipeline/assets/svg/
-COPY apps/web/index.html apps/web/sos.html apps/web/replay.html apps/web/daily.html apps/web/vite.config.ts apps/web/tsconfig.json apps/web/nginx.conf apps/web/
+COPY apps/web/index.html apps/web/sos.html apps/web/replay.html apps/web/daily.html apps/web/dare.html apps/web/vite.config.ts apps/web/tsconfig.json apps/web/nginx.conf apps/web/
 COPY apps/web/src/ apps/web/src/
 COPY apps/web/public/og/ apps/web/public/og/
 

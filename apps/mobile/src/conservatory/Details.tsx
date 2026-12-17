@@ -12,13 +12,16 @@ import { colors } from '../theme';
 import { amount, compass, inspectValues, occupiedBeds, rangeLabel, sunGlyph, type PlantView } from './view';
 import { HarvestHold } from './HarvestHold';
 import { reactionsFromStrikes } from './occupants';
+import { actualShatterPercent } from './risk';
+import { revealedBucket } from '../renderer/breakage';
 
 export const inspectSpecimenSize = 140;
 
-export function inspectSpecimenArt({ kind, speciesId, rarity, strikes }: PlantView) {
+export function inspectSpecimenArt({ kind, speciesId, rarity, strikes, weightGrams }: PlantView) {
   return {
     artId: kind === 'titan' ? 'starfruit_titan' : speciesArtId(speciesId, rarity),
     reactions: artReactions(reactionsFromStrikes(strikes)),
+    weightBucket: revealedBucket(strikes.length, weightGrams),
   };
 }
 
@@ -88,11 +91,16 @@ export function BottleDetails({ bottle, jar, forecast, now, pending, perform, cl
   </>;
 }
 
-export function RewardedButton({ placement, plantId }: { placement: 'incubator_boost' | 'harvest_bonus'; plantId?: string }) {
+const rewardLabels = {
+  incubator_boost: 'Watch ad to boost growth', harvest_bonus: 'Watch ad for harvest bonus',
+  shatter_seed: 'Watch ad for a replacement seed', restock_peek: 'Watch ad to see the next restock',
+} as const;
+
+export function RewardedButton({ placement, plantId }: { placement: keyof typeof rewardLabels; plantId?: string }) {
   const ad = useRewardedAd(placement, plantId);
   if (!ad.available) return null;
   return <>
-    <Button icon="gift" variant="secondary" label={placement === 'incubator_boost' ? 'Watch ad to boost growth' : 'Watch ad for harvest bonus'}
+    <Button icon="gift" variant="secondary" label={rewardLabels[placement]}
       disabled={ad.status === 'loading' || ad.status === 'showing'} onPress={() => { void ad.show(); }} />
     {ad.error && <Notice tone="danger">{ad.error}</Notice>}
     {ad.status === 'pending' && !ad.error && <Body muted>Checking your reward…</Body>}
@@ -107,7 +115,7 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
   const { kind, strikes, rarity, readyAtMs, plantId } = plant;
   const { width, fontScale } = useWindowDimensions();
   const stackComparison = width / fontScale < 300;
-  const { artId, reactions } = useMemo(() => inspectSpecimenArt(plant), [plant]);
+  const { artId, reactions, weightBucket } = useMemo(() => inspectSpecimenArt(plant), [plant]);
   const [graft, setGraft] = useState(false);
   const [graftPartner, setGraftPartner] = useState<string>();
   const [preserve, setPreserve] = useState(false);
@@ -126,7 +134,7 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
   const ratios = (value: number) => value.toFixed(2) + '×';
   const sun = ' ' + sunGlyph;
   const star = ' ✦';
-  const shatterRisk = (plant.glassShell ? 0 : model?.plan?.shatterProbability ?? 0) * 100;
+  const shatterRisk = actualShatterPercent((model?.plan?.shatterProbability ?? 0) * 100, plant.glassShell);
   const occupied = occupiedBeds(garden.beds, garden.plants);
   const otherOccupied = occupiedBeds(garden.beds, garden.plants.filter(item => item.plantId !== plantId));
   const unlocked = new Set(garden.beds.map(target => target.cell));
@@ -137,7 +145,8 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
     return [target.cell + 1, target.cell + garden.columns, target.cell + garden.columns + 1]
       .every(cell => unlocked.has(cell) && !otherOccupied.has(cell));
   });
-  return <Sheet visible title={title} onClose={close} scrollCue={isPlant} footer={isPlant ? <HarvestHold bed={bed?.number}
+  return <Sheet visible title={title} onClose={close} scrollCue={isPlant} footer={isPlant ? <HarvestHold bed={bed?.number} shatterPercent={shatterRisk}
+    {...(live ? { holdLabel: 'Riding it out' } : {})}
     harvestDisabled={locked} holdDisabled={state.pending || committed}
     onHarvest={() => perform({ type: 'harvest', plantId }, close)}
     onHold={() => live ? close() : perform({ type: 'hold', plantId }, close)} /> : undefined}>
@@ -145,7 +154,7 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
     <View style={styles.inspection}>
       <Surface tone="raised" style={[styles.specimenHero, { borderColor: colors.rarity[rarity] }]}>
         <View style={[styles.halo, { backgroundColor: colors.rarity[rarity] }]} />
-        <SpecimenImage artId={artId} reactions={reactions} size={inspectSpecimenSize} placeholder />
+        <SpecimenImage artId={artId} reactions={reactions} weightBucket={weightBucket} size={inspectSpecimenSize} placeholder />
       </Surface>
       <View style={styles.identity}>
         <Badge label={displayName(rarity)} tone={rarity} />
@@ -159,13 +168,13 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
       {model && <>
         <View style={[styles.comparison, stackComparison && styles.stackedComparison]}>
           <Surface style={[styles.value, stackComparison && styles.stackedValue]}>
-            <Label>Harvest now</Label>
+            <Label>BANK</Label>
             <Title style={styles.heroValue}><CurrencyText>{rangeLabel(model.nowAppraisal, star)}</CurrencyText></Title>
             <Body muted><CurrencyText>{rangeLabel(model.nowSuncoins, sun)}</CurrencyText>
               {model.estimateBeforeDeductions && !model.authoritativeHarvest ? ' before raiders take their cut' : ' on harvest'}</Body>
           </Surface>
           <Surface style={[styles.value, stackComparison && styles.stackedValue]}>
-            <Label>If you hold</Label>
+            <Label>RISK</Label>
             {model.plan && model.next ? <>
               <Title style={styles.holdValue}><CurrencyText>{rangeLabel(eventOptions.map(item => item.expectedAppraisal), star)}</CurrencyText></Title>
               <Body muted>{displayName(model.next.weather)} · {localDate(model.next.atMs)} · Average value</Body>

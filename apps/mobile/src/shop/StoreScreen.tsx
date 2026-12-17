@@ -13,23 +13,27 @@ import { integer, object } from '../net/decode-fields';
 import { track } from '../net/track';
 import { displayName } from '../renderer/species';
 import { colors } from '../theme';
-import { Badge, Body, Button, CurrencyGlyph, CurrencyText, Footnote, Label, Notice, Countdown, Icon, Screen, Sheet, Surface, Title, type IconName } from '../ui';
-import { catalog, catalogGroups, catalogName, isTotem, referencePrice, selectableProductIds, type CatalogEntry } from './catalog';
-import { decodeCommerceProfile, decodeTotemActivation, decodeTotemReservation, seasonPassOfferEligible } from './commerce';
+import { Badge, Body, Button, CurrencyGlyph, CurrencyText, Footnote, Label, Notice, Icon, Screen, Sheet, Surface, Title, type IconName } from '../ui';
+import { catalog, catalogGroups, catalogName, hatcheryBundleId, isTotem, referencePrice, selectableProductIds, starterIds, storefront as soldHere,
+  type CatalogEntry } from './catalog';
+import { decodeCommerceProfile, decodeTotemActivation, decodeTotemReservation } from './commerce';
+import { EpicSelector } from './EpicSelector';
 import { starterOffer } from './starter-offer';
 import { storage } from '../platform/native-storage';
 
 import { useScreenAudio } from '../audio/useAudio';
 import { useRewardedAd } from '../ads/useRewardedAd';
-import { bestValue, bundleBonus, dewdropPacks, featuredPackId, prestigeFootnote, totemFootnote } from './merchandising';
+import { bestValue, bundleBonus, dewdropPacks, featuredPackId, totemFootnote } from './merchandising';
 import { StoreArtwork, type StoreArtworkTier } from './StoreArtwork';
 import { StoreOfferVisit } from './offer-visit';
 
 const starter = catalog.find(entry => entry.id === 'bs_starter_099')!;
-const productIds = catalog.filter(entry => entry.group !== 'Contextual offers' || entry.id === starter.id)
-  .flatMap(entry => selectableProductIds(entry));
+const productIds = soldHere.flatMap(entry => selectableProductIds(entry));
+const isStarter = (id: string) => starterIds.some(starterId => starterId === id);
+const oneTimeOffers = soldHere.filter(entry => entry.id === 'bs_starter_299' || entry.id === hatcheryBundleId);
+const storeGroups = catalogGroups.filter(group => group !== 'Contextual offers' && group !== 'Dewdrops' &&
+  soldHere.some(entry => entry.group === group));
 const greenhouse = SKU_REGISTRY.bs_gh_pass_999;
-const season = SKU_REGISTRY.bs_season_1499;
 const monumentCopy = 'Each purchase raises your guild’s permanent Monument one tier, up to Tier X, and engraves your name on it. At Tier X the Monument is complete. Later purchases are sponsorship only: a Prismatic Storm and a dated Honor Roll engraving, with no further upgrade.';
 const packRows = Array.from({ length: Math.ceil(dewdropPacks.length / 2) }, (_, index) =>
   dewdropPacks.slice(index * 2, index * 2 + 2));
@@ -41,6 +45,7 @@ function recoveredReservation(accountId: string | undefined) {
   catch { return; }
 }
 
+const starterRule = 'One starter offer per account. Buying the Welcome Crate or the Starter Collection closes the other.';
 const renewalCopy = `Auto-renews every ${greenhouse.renewalDays} days at the price shown until you cancel. Manage or cancel anytime in your app store account.`;
 const greenhousePerks: readonly { icon: IconName; text: string }[] = [
   { icon: 'dome', text: `${greenhouse.entitlements.exhibitionRows.count} extra shelves for your trophies. No extra growing beds. If your pass ends, shelved trophies go back to your Vault.` },
@@ -51,13 +56,17 @@ const greenhousePerks: readonly { icon: IconName; text: string }[] = [
 
 function benefits({ id, sku }: CatalogEntry): string {
   if (id === 'bs_gh_pass_999') return greenhousePerks.map(perk => perk.text).join(' ');
-  if (id === 'bs_season_1499') {
-    const perks = season.entitlements;
-    return `${perks.trackTiers}-tier premium track · ${perks.dewdrops.amount} bonus 💧 · ${perks.hatchTickets} hatch tickets · exclusive architecture and seasonal skins. When the season ends, rewards you earned but didn’t claim wait in your mailbox for ${season.rollover.mailboxDays} days.`;
-  }
   if (id === 'bs_starter_099') {
     const perks = SKU_REGISTRY.bs_starter_099.entitlements;
     return `One pick-your-Epic token, ${perks.dewdrops.amount} Dewdrops that never expire and ${perks.rareSeeds.count} Rare Seeds.`;
+  }
+  if (id === 'bs_starter_299') {
+    const perks = SKU_REGISTRY.bs_starter_299.entitlements;
+    return `One pick-your-Epic token, ${perks.dewdrops.amount} Dewdrops that never expire and ${perks.hatchTickets} hatch tickets. The Starter Plaque is saved to your account, but the game doesn’t show it yet.`;
+  }
+  if (id === hatcheryBundleId) {
+    const perks = SKU_REGISTRY.bs_hatch_499.entitlements;
+    return `${perks.hatchTickets.count} hatch tickets that never expire and count toward your Mythic guarantee, plus ${perks.dewdrops.amount} Dewdrops. The Incubator skin is saved to your account, but the game doesn’t show it yet.`;
   }
   if (isTotem(id)) {
     const item = SKU_REGISTRY[id];
@@ -77,7 +86,6 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
   const navigation = useNavigation();
   const [visit] = useState(() => new StoreOfferVisit(starter.id, (event, sku_id) => track(event, { sku_id })));
   const contractAd = useRewardedAd('contract_fragment');
-  const now = useGarden(state => state.nowMs);
   const params = useLocalSearchParams<{ offer?: string }>();
   const online = useGarden(state => state.mode === 'server' && state.connection === 'online');
   const firstHarvestAtMs = useGarden(state => state.server?.firstHarvestAtMs);
@@ -102,7 +110,9 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
     queryFn: async () => {
       const adapter = await revenueCatBilling(accountId);
       const products = await adapter.products(productIds);
-      return { adapter, products: new Map(products.map(product => [product.id, product])) };
+      // Once-per-account offers charge again if we show them twice. Without an answer, don't sell them.
+      const owned = await adapter.owned().catch(() => undefined);
+      return { adapter, owned, products: new Map(products.map(product => [product.id, product])) };
     } });
   const storefront = billing.data;
   const contextualStarter = online && accountId ? starterOffer(storage, accountId, firstHarvestAtMs, serverClock.now()) : undefined;
@@ -161,7 +171,7 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
   }
 
   async function refreshAccount() {
-    await Promise.all([profile.refetch(), gardenStore.getState().sync()]);
+    await Promise.all([profile.refetch(), billing.refetch(), gardenStore.getState().sync()]);
   }
 
   function reserve(id: Reservation['sku']) {
@@ -221,7 +231,7 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
         await checkTotem(payment);
       } else {
         confirmPurchase(receipt.transactionId);
-        if (entry.id === starter.id) contextualStarter?.purchase();
+        if (isStarter(entry.id)) contextualStarter?.purchase();
         if (entry.sku.cap !== 'repeatable') setSubmitted(value => ({ ...value, [productId]: true }));
         closeOffer();
         setMessage('Purchase complete. Your items will arrive shortly.');
@@ -235,13 +245,14 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
   }
 
   function unavailable(entry: CatalogEntry) {
-    if (entry.id === 'bs_season_1499') {
-      if (profile.data?.seasonPassId) return 'Season Pass active';
-      if (!seasonPassOfferEligible(profile.data, now)) return 'Season Pass isn’t available right now.';
+    if (entry.group === 'Contextual offers') {
+      if (storefront && !storefront.owned) return 'Can’t check your past purchases right now. Try again later.';
+      if (isStarter(entry.id) && (contextualStarter?.purchased || starterIds.some(id => storefront?.owned?.has(id)))) return 'You already have your one starter offer.';
+      if (entry.id === starter.id && !contextualStarter?.visible) return 'This offer isn’t available.';
+      if (storefront?.owned?.has(entry.id)) return 'You already own this.';
     }
-    if (entry.group === 'Contextual offers' && (entry.id !== starter.id || !contextualStarter?.visible)) return 'This offer isn’t available.';
     if (entry.id === 'bs_gh_pass_999' && passActive) return 'Greenhouse Pass active';
-    if (entry.id === 'bs_gh_pass_999' && !profile.data?.contractSetComplete) return 'Finish all your daily contracts to unlock.';
+    if (entry.id === 'bs_gh_pass_999' && !profile.data?.contractComplete) return 'Finish 1 daily contract to unlock.';
     if (isTotem(entry.id) && !profile.data?.guildId) return 'Join a guild to reserve a storm slot.';
     return undefined;
   }
@@ -259,7 +270,8 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
     {profile.data && <Body>{profile.data.purchased.toLocaleString()} purchased <CurrencyGlyph kind="dewdrops" /> · {profile.data.promo.toLocaleString()} bonus <CurrencyGlyph kind="dewdrops" /></Body>}
     {reason && <Notice>{reason} USD prices are estimates. You’ll see your local price before you pay.</Notice>}
     {message && <Notice><CurrencyText>{message}</CurrencyText></Notice>}
-    {contextualStarter?.visible && <View onLayout={offerLayout(starter.id)}>
+    <EpicSelector />
+    {contextualStarter?.visible && !unavailable(starter) && <View onLayout={offerLayout(starter.id)}>
       <Surface tone="raised" style={styles.hero}>
         <Label>{catalogName(starter)}</Label>
         <Body>{benefits(starter)}</Body>
@@ -297,9 +309,23 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
         </Surface>;
       })}
     </View>)}
-    {catalogGroups.filter(group => group !== 'Contextual offers' && group !== 'Dewdrops').map(group => <Fragment key={group}>
+    <Label style={styles.sectionHeading}>One-time offers</Label>
+    {oneTimeOffers.map(entry => {
+      const product = storefront?.products.get(entry.id);
+      const price = product?.localizedPrice ?? `${referencePrice(entry.sku.priceCents)} USD`;
+      const restriction = unavailable(entry);
+      return <View key={entry.id} onLayout={offerLayout(entry.id)}><Surface style={styles.hero}>
+        <Title style={styles.heroTitle}>{catalogName(entry)}</Title>
+        <Body>{benefits(entry)}</Body>
+        {isStarter(entry.id) && !restriction && <Footnote>{starterRule}</Footnote>}
+        {online && restriction && <Body muted>{restriction}</Body>}
+        <Button label={price} variant="secondary" accessibilityLabel={`Buy ${catalogName(entry)} for ${price}`}
+          disabled={!online || !product || !!restriction || busy} onPress={() => showOffer(entry)} />
+      </Surface></View>;
+    })}
+    {storeGroups.map(group => <Fragment key={group}>
       <Label style={styles.sectionHeading}>{group}</Label>
-      {catalog.filter(entry => entry.group === group).map(entry => {
+      {soldHere.filter(entry => entry.group === group).map(entry => {
         const { id, sku } = entry;
         const product = storefront?.products.get(id);
         const price = product?.localizedPrice ?? `${referencePrice(sku.priceCents)} USD`;
@@ -318,16 +344,6 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
             onPress={() => { void contractAd.show().catch(() => undefined); }} />}
           {contractAd.error && <Notice>{contractAd.error}</Notice>}
           <Footnote>{renewalCopy}</Footnote>
-        </Surface></View>;
-        if (id === 'bs_season_1499') return <View key={id} onLayout={offerLayout(id)}><Surface style={styles.hero}>
-          <View style={styles.perk}><Icon name="star" /><Title style={styles.heroTitle}>{catalogName(entry)}</Title></View>
-          <Body><CurrencyText>{benefits(entry)}</CurrencyText></Body>
-          {profile.data?.seasonEndMs != null && profile.data.seasonEndMs > now &&
-            <Countdown endsAtMs={profile.data.seasonEndMs} nowMs={now} label="Season ends in" />}
-          {profile.data?.freeTrackTier != null && <Body muted>Free track tier {profile.data.freeTrackTier} · Unlocks at tier {season.trigger.freeTier}</Body>}
-          {online && restriction && <Body muted>{restriction}</Body>}
-          <Button label={`View Season Pass · ${price}`} variant="secondary" disabled={!online || !product || !!restriction || busy}
-            onPress={() => showOffer(entry)} />
         </Surface></View>;
         return <View key={id} onLayout={offerLayout(id)}>
           <Surface style={styles.catalogCard}>
@@ -348,7 +364,6 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
         </View>;
       })}
       {group === 'Guild Storm Totems' && <Footnote>{totemFootnote}</Footnote>}
-      {group === 'Permanent Collection' && <Footnote>{prestigeFootnote}</Footnote>}
     </Fragment>)}
     <Label>Purchase help</Label>
     <Button label="Restore purchases" variant="secondary" disabled={!online || busy || storefront?.adapter.availability !== 'available'}
@@ -368,8 +383,7 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
       {selected && <>
         <Body><CurrencyText>{benefits(selected)}</CurrencyText></Body>
         {selected.id === 'bs_gh_pass_999' && <Body muted>{renewalCopy}</Body>}
-        {selected.id === 'bs_season_1499' && <Body muted>Reach free tier {season.trigger.freeTier} to unlock. {profile.data?.seasonEndMs == null
-          ? 'Season end date isn’t available right now.' : `Season ends ${new Date(profile.data.seasonEndMs).toLocaleString()}.`}</Body>}
+        {isStarter(selected.id) && <Footnote>{starterRule}</Footnote>}
         {selected.id === starter.id && <Button label="No thanks" variant="quiet" onPress={() => { contextualStarter?.decline(); closeOffer(); }} />}
         {selected.id === 'bs_totem_9999' && <Body>{monumentCopy}</Body>}
         {isTotem(selected.id) && <Footnote>Every Totem gives the same limited cosmetic crafting reward. If your storm can’t be delivered after you pay, you’ll get exactly {SKU_REGISTRY[selected.id].fulfillmentFailure.dewdrops.amount.toLocaleString()} purchased Dewdrops.</Footnote>}

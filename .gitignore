@@ -16,3 +16,5 @@ apps/mobile/google-services.json
 *.aab
 *.keystore
 *.jks
+
+apps/mobile/modules/*/android/build/

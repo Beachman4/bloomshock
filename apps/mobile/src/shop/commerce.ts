@@ -9,6 +9,8 @@ export function decodeCommerceProfile(value: unknown) {
   const data = object(value);
   const contracts = data.dailyContracts === undefined ? undefined : object(data.dailyContracts);
   const balances = object(data.balances);
+  const activity = data.activity === undefined ? undefined : object(data.activity);
+  const contractsToday = contracts === undefined ? 0 : integer(contracts.completedToday);
   const season = decodeSeasonOffer(data);
   const lastSeasonPassId = data.seasonPassId == null ? null : text(data.seasonPassId);
   const serverOffer = season.offerEligibility?.seasonPass;
@@ -21,7 +23,9 @@ export function decodeCommerceProfile(value: unknown) {
     ...season,
     seasonEndAtMs: season.seasonEndMs,
     seasonFreeTier: season.offerEligibility?.seasonPass === true ? season.freeTrackTier : null,
-    contractSetComplete: contracts !== undefined && integer(contracts.completedToday) >= integer(contracts.totalToday, 1),
+    contractSetComplete: contracts !== undefined && contractsToday >= integer(contracts.totalToday, 1),
+    /** Opens the Greenhouse Pass. The lifetime count keeps it open after the daily reset. */
+    contractComplete: contractsToday > 0 || (activity?.contracts !== undefined && integer(activity.contracts) > 0),
     promo: integer(balances.promoDewdrops), purchased: integer(balances.purchasedDewdrops),
   };
 }

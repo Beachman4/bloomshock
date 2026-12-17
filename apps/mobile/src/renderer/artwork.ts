@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 } from '@shopify/react-native-skia';
 import { composeBedRecipe, type ArtRecipe, type DrawOp, type PathDescriptor, type RecipeLayer } from '@bloomshock/art-pipeline';
 import { loadArtPaths } from '../platform/art';
+import { bucketGirth } from './breakage';
 import { artRecipe } from './species';
 import type { SpriteSource } from './scene';
 
@@ -95,7 +96,7 @@ export function drawRecipe(canvas: SkCanvas, recipe: ArtRecipe, descriptors: rea
   for (const layer of recipe.layers) canvas.drawPicture(layerPicture(layer, descriptors));
 }
 
-export async function specimenPicture(source: Pick<SpriteSource, 'artId' | 'reactions'>, size: number): Promise<SkPicture> {
+export async function specimenPicture(source: Pick<SpriteSource, 'artId' | 'reactions' | 'weightBucket'>, size: number): Promise<SkPicture> {
   const started = performance.now();
   const descriptors = await loadArtPaths();
   const decoded = performance.now();
@@ -109,11 +110,15 @@ export async function specimenPicture(source: Pick<SpriteSource, 'artId' | 'reac
   return picture;
 }
 
-export function drawSpecimen(canvas: SkCanvas, source: Pick<SpriteSource, 'artId' | 'reactions'>,
+export function drawSpecimen(canvas: SkCanvas, source: Pick<SpriteSource, 'artId' | 'reactions' | 'weightBucket'>,
   descriptors: readonly PathDescriptor[]) {
   const subject = artRecipe(source.artId);
   if (!subject) return;
   const overlays = subject.anchors ? source.reactions.map(id => artRecipe(id)!) : [];
+  const { sx, sy } = bucketGirth(subject.layers.map(layer => layer.bounds), source.weightBucket);
+  canvas.save();
+  canvas.translate((1 - sx) / 2, 1 - sy);
+  canvas.scale(sx, sy);
   for (const { layer, transform } of composeBedRecipe(subject, overlays)) {
     canvas.save();
     canvas.translate(transform.tx, transform.ty);
@@ -121,6 +126,7 @@ export function drawSpecimen(canvas: SkCanvas, source: Pick<SpriteSource, 'artId
     canvas.drawPicture(layerPicture(layer, descriptors));
     canvas.restore();
   }
+  canvas.restore();
 }
 
 // Mounted Skia nodes retain their own references after a cache entry is evicted.

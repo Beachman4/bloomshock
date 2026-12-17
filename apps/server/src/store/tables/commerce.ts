@@ -1,6 +1,6 @@
 import type { AdPlacement, AdRewardStatus } from '@bloomshock/telemetry';
 import { table } from './definition.js';
-import type { AuctionStatus, DisputeDecision, Json, PetRarity, PurchaseStatus, PurchaseStore, Roster } from './definition.js';
+import type { AuctionStatus, DisputeDecision, Json, PetRarity, PurchaseStatus, PurchaseStore, Piece, Rarity, Roster } from './definition.js';
 
 export interface PetsRow {
   account_id: string;
@@ -144,12 +144,21 @@ export interface MailboxRow {
   claimed_at: number | null;
 }
 
+type RestockView = {
+  shopEpochId: number; startsAtMs: number; expiresAtMs: number;
+  slots: { slot: number; speciesId: string; rarity: Rarity; kind: Piece; price: number }[];
+};
+
 export type AdReward = { kind: 'suncoins'; amount: number; plant_id?: string }
   | { kind: 'growth_boost'; plant_id: string; reduction_ms: number }
   | { kind: 'item'; item_id: string; quantity: number }
+  | { kind: 'restock_peek' }
+  | { kind: 'shatter_seed'; plant_id: string }
   | { kind: 'raid_shield'; extension_ms: number };
 
-export type AdRewardOutcome = Exclude<AdReward, { kind: 'growth_boost' | 'raid_shield' }>
+export type AdRewardOutcome = Exclude<AdReward, { kind: 'growth_boost' | 'raid_shield' | 'restock_peek' | 'shatter_seed' }>
+  | { kind: 'restock_peek'; stock: RestockView }
+  | { kind: 'shatter_seed'; plant_id: string; seed_id: string; species_id: string }
   | { kind: 'growth_boost'; plant_id: string; previous_ready_at: number; ready_at: number }
   | { kind: 'raid_shield'; immunity_until: number };
 

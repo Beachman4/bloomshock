@@ -79,11 +79,11 @@ afterEach(() => {
 });
 
 describe('audio assets and cue mapping', () => {
-  it('has 33 cues backed by exactly 31 valid PCM WAVs within the asset budget', () => {
+  it('has 41 cues backed by exactly 39 valid PCM WAVs within the asset budget', () => {
     const folder = new URL('../assets/audio/', import.meta.url);
     const specs = Object.entries(cues);
     const files = readdirSync(folder);
-    expect(specs).toHaveLength(33);
+    expect(specs).toHaveLength(41);
     expect(new Set(specs.map(([, spec]) => spec.file))).toEqual(new Set(files.filter(file => file.endsWith('.wav'))));
     expect(files.reduce((size, file) => size + statSync(new URL(file, folder)).size, 0)).toBeLessThanOrEqual(10_000_000);
     expect(cues.garden_move.file).toBe(cues.cloche_place.file);

@@ -21,7 +21,7 @@ if (storeBuild) {
       invalidIds.push(`EXPO_PUBLIC_ADMOB_${platform}_APP_ID`);
     }
     const seen = new Set<string>();
-    for (const placement of ['HARVEST_BONUS', 'INCUBATOR_BOOST', 'CONTRACT_FRAGMENT', 'POST_RAID_SHIELD']) {
+    for (const placement of ['HARVEST_BONUS', 'INCUBATOR_BOOST', 'CONTRACT_FRAGMENT', 'POST_RAID_SHIELD', 'RESTOCK_PEEK', 'SHATTER_SEED']) {
       const name = `EXPO_PUBLIC_ADMOB_${platform}_${placement}_AD_UNIT_ID`;
       const id = process.env[name]?.trim();
       if (!id || !/^ca-app-pub-(?!0{16})\d{16}\/(?!0{10})\d{10}$/.test(id) || id.startsWith('ca-app-pub-3940256099942544/') || seen.has(id)) {

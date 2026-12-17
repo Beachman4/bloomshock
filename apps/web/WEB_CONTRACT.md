@@ -33,6 +33,11 @@ interface SosView {
 
 // GET  /v1/daily-storm/yesterday -> { day: number; seed: string | number; dayNumber?: number; ... }
 // day is the archived UTC epoch day. dayNumber is the season's display number when positive.
+// GET  /v1/public/daily/:code -> { day, dayNumber, ranked: false, seed, placement, score, handle?, ... }
+// 409 ARCHIVE_PENDING means the archived layout and seed cannot yet be played.
+// GET  /v1/public/dare/:code -> DarePreview with kind 'hold'
+// POST /v1/public/dare/:code { choice: 'harvest' | 'hold', anonWebId? }
+//   -> { code, choice, outcome, netSuncoins, choiceSuncoins, heldCount?, cashedCount? }
 
 interface ReplayView {
   code: string; speciesId: string; speciesName: string; ownerName?: string;
@@ -43,21 +48,21 @@ interface ReplayView {
 }
 // GET  /v1/replays/:code     -> ReplayView
 // POST /v1/telemetry/web     AnonymousWebEvent (sendBeacon, fetch keepalive fallback)
-// GET  /media/replays/:code.mp4  H.264/AAC 720x1280 (used by og:video)
 ```
 
 A `saved` view with a commit time is an extended raid awaiting its new deadline. A `saved` view without a commit time represents a cancelled raid.
 
-Today's Daily Storm page checks that `day` is yesterday's UTC epoch day and that the seed is a string or a safe integer. The engine derives the forecast from the archived seed. The page offers practice on a labelled offline demo seed after a three-second timeout or on a network, HTTP or response validation failure. Older links use the local engine demo. A response after the timeout is ignored.
+The engine derives the forecast from the archived seed. A shared ghost must have a past UTC day, match the link's UTC or season day, and supply a valid tray layout and decision score. When the ghost is unavailable, the page requests yesterday's archive and checks its UTC day. The Par Ghost uses the engine reference board and Par score. An unavailable archive or a three-second loading timeout starts a labelled offline demo. Late responses are ignored.
 
 ## 3. Interpretations
 - **W-01 The server verifies the hold.** The browser starts a hold on press and counts two seconds of continued holding from receipt of the start response. Releasing early discards the attempt. The server measures the interval using its own clock, checks the cookie, distinct IP/ASN and rate limits, and determines verification.
 - **W-02 Local demo is always labelled.** When the API is unreachable (network error, 5xx, non-JSON) the page offers the demo with a persistent notice that no real raid has changed, plus Retry. A 4xx is a real answer and is shown as an error, never as a demo. Demo taps emit `web_reinforce_tap` with `verified: false`. Tokens `demo-armed`, `demo-live`, `demo-saved`, `demo-raided`, `demo-expired` always use the demo.
-- **W-03 Day numbers** are UTC epoch days, as in the engine. `/d/N` plays `N − 1`. `N` later than today is refused, so no unreleased seed can be played. `N < 2` is refused because the played day must be shareable.
+- **W-03 Day numbers.** `/d/N` uses UTC epoch days and plays `N − 1`. Older uncoded links use the local engine demo. `/d/N/code` also accepts season numbers starting at 1. Future UTC days are refused.
 - **W-04 Share number.** Results and the copied string name the storm actually played. A server-supplied season day number names the archived storm when available. Local practice uses its played UTC epoch day (`N − 1`).
-- **W-05 Timing.** The demo runs the engine's real 30 s + 5 × 12 s clock. No skip.
+- **W-05 Timing.** Ghost Dare begins with the layout placed and runs the engine clock at double speed for five rounds of 4 seconds to choose and 2 seconds to resolve. Full practice uses 30 seconds for placement and five 12-second rounds.
 - **W-06 Projected odds.** From second 0 all five storms show their shatter % per bed, assuming that bed is held and survives until then.
 - **W-07 OneLink.** `VITE_ONELINK_URL` sets the AppsFlyer template. There is no template yet, so when unset the CTA opens `/get`, which says the store links are not live. No domain is invented.
 - **W-08 `install_from_share`** fires when a visitor follows the install CTA. The web cannot observe the install itself; AppsFlyer attributes it.
-- **W-09 Link previews.** Crawlers do not run JavaScript, so the build emits a separate HTML entry per route family with its own OpenGraph tags, and nginx fills in the path and code.
+- **W-09 Link previews.** The build emits a separate HTML entry per route family and nginx fills in the path and code. Hold dares use a spoiler-free SVG card from the public API. Replays use a static PNG card.
 - **W-10 No install reward** is ever promised on SOS pages (§8.2). The `/r` page may state the paired cosmetic frame for the first voluntary 3-stack harvest.
+- **W-11 Hold dare.** The five-second window expires without voting. An explicit choice locks the buttons, plays a heartbeat and requests the sender's outcome. A retry submits the same choice. Show the crowd split only for at least 50 combined votes. Demo and offline examples resolve locally and never vote.

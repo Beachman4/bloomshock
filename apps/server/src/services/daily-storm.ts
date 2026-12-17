@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import {
-  advanceDailyStorm, completeDailyStorm, DAILY_STORM, dailyStormClientView, dailyStormForecast, dailyStormMedal,
+  advanceDailyStorm, completeDailyStorm, DAILY_STORM, dailyStormClientView, dailyStormDecisionScore, dailyStormForecast, dailyStormMedal,
   dailyStormPar, dailyStormPercentile, dailyStormShare, dailyStormTray, dailyStormWebDemo, dailyStormWebDemoDay,
   decideDailyStorm, EngineError, revealDailyStorm, submitDailyStormPlacement, updateDailyStormPlacement, utcDay,
 } from '@bloomshock/engine';
@@ -13,6 +13,7 @@ import type { AppDeps } from '../runtime.js';
 import type { AccountsRow, DailyStormAttemptsRow, DailyStormDaysRow, DailyStormLedgerRow, Json, Reader, Transaction } from '../store/index.js';
 import { enumValues } from '../store/tables/definition.js';
 import { writeTelemetry } from '../telemetry.js';
+import { firstFrontActive } from './first-front.js';
 import { matchesSecret, publicHandle } from './moderation.js';
 import { seasonOneId } from './seasons.js';
 import { lockAccounts } from './wallet.js';
@@ -43,6 +44,8 @@ function entryTicket(deps: AppDeps, day: number): string {
 async function requireStormUnlock(tx: Reader, deps: AppDeps, accountId: string, now: number, ticket?: string) {
   const tutorial = await tx.get('ftue_entitlements', accountId);
   if (tutorial) {
+    const front = await tx.get('first_front', accountId);
+    if (front && !firstFrontActive(front, now)) return;
     const day = utcDay(now);
     if ((ticket && (matchesSecret(ticket, entryTicket(deps, day)) || matchesSecret(ticket, entryTicket(deps, day - 1)))) ||
       await tx.get('referrals', accountId)) return;
@@ -51,7 +54,7 @@ async function requireStormUnlock(tx: Reader, deps: AppDeps, accountId: string, 
     });
     if (sessions.length === 2 && sessions[0]!.starts_at > tutorial.claimed_at) return;
   }
-  throw new HttpError(409, 'DAILY_STORM_LOCKED', 'Finish the tutorial, then come back later to unlock Daily Storm.');
+  throw new HttpError(409, 'DAILY_STORM_LOCKED', 'Finish First Front to unlock Daily Storm.');
 }
 
 export async function rankedDevice(deps: AppDeps, accountId: string, proof: string | undefined): Promise<string | null> {
@@ -145,6 +148,10 @@ async function saveAttempt(tx: Transaction, deps: AppDeps, account: AccountsRow,
     const code = deps.ids.next();
     await tx.insert('share_replays', {
       code, account_id: account.id, kind: 'daily_storm', created_at: state.finishedAtMs, event_log: { day: state.day },
+    });
+    await tx.insert('challenge_records', {
+      code, account_id: account.id, created_at: state.finishedAtMs, preview: { kind: 'ghost', archivedDay: state.day },
+      committed_result: { score: completed.score, replayId: row.id },
     });
     patch.share_code = code;
     await writeTelemetry(tx, deps.ids, 'app', {
@@ -294,6 +301,16 @@ export async function stormAttempt(deps: AppDeps, accountId: string, attemptId: 
   });
   if (result.failure) throw result.failure;
   return result.view!;
+}
+
+export async function archivedGhost(tx: Transaction, deps: AppDeps, row: DailyStormAttemptsRow) {
+  const day = await archivedDay(tx, deps, row.day, deps.clock.now());
+  const state = engineState(row, day.seed);
+  const decisions = state.storms.map(storm => storm.presented);
+  const score = dailyStormDecisionScore(state.placement, state.forecast, decisions);
+  return { ...await stormCalendarDay(tx, row.day), day: row.day, ranked: false, seed: day.seed,
+    forecast: state.forecast, tray: dailyStormTray(), placement: state.placement, decisions,
+    score, par: day.par ?? dailyStormPar(state.forecast) };
 }
 
 export async function yesterdayStorm(deps: AppDeps) {

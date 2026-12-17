@@ -36,5 +36,13 @@ The rain loop joins with a 20 and 20 count sample jump in the left and right cha
 | hatch_mythic.wav | hatch_mythic | points_ticker_bonus_score_reward_jingle_02.wav | Collectibles_Items_Powerup | Gamemaster Audio Pro v1.3 | 663446 | 3.455 | 2 / 48000 | -0.5 | -17.6 | Exact copy |
 | ftue_reveal.wav | ftue_reveal | special_item_popup_01.wav | Magic_Spells | Gamemaster Audio Pro v1.3 | 247280 | 1.200 | 2 / 48000 | -0.5 | -14.3 | Exact copy |
 | reward_comp.wav | reward_comp | chime_bell_positive_ring_02.wav | Collectibles_Items_Powerup | Gamemaster Audio Pro v1.3 | 192078 | 1.000 | 2 / 48000 | -1.0 | -16.9 | Exact copy |
+| cascade_01.wav | cascade_01 | — | — | Original synthesis | 15920 | 0.360 | 1 / 22050 | -3.1 | -15.2 | Baked by `tools/generate-cascade-audio.mjs`, C5 +0 semitones |
+| cascade_02.wav | cascade_02 | — | — | Original synthesis | 15920 | 0.360 | 1 / 22050 | -3.1 | -15.2 | Baked by `tools/generate-cascade-audio.mjs`, C5 +2 semitones |
+| cascade_03.wav | cascade_03 | — | — | Original synthesis | 15920 | 0.360 | 1 / 22050 | -3.1 | -15.3 | Baked by `tools/generate-cascade-audio.mjs`, C5 +4 semitones |
+| cascade_04.wav | cascade_04 | — | — | Original synthesis | 15920 | 0.360 | 1 / 22050 | -3.1 | -15.4 | Baked by `tools/generate-cascade-audio.mjs`, C5 +7 semitones |
+| cascade_05.wav | cascade_05 | — | — | Original synthesis | 15920 | 0.360 | 1 / 22050 | -3.1 | -15.3 | Baked by `tools/generate-cascade-audio.mjs`, C5 +9 semitones |
+| cascade_06.wav | cascade_06 | — | — | Original synthesis | 15920 | 0.360 | 1 / 22050 | -3.1 | -15.6 | Baked by `tools/generate-cascade-audio.mjs`, C5 +12 semitones |
+| cascade_07.wav | cascade_07 | — | — | Original synthesis | 15920 | 0.360 | 1 / 22050 | -3.1 | -15.5 | Baked by `tools/generate-cascade-audio.mjs`, C5 +14 semitones |
+| cascade_08.wav | cascade_08 | — | — | Original synthesis | 15920 | 0.360 | 1 / 22050 | -3.1 | -15.5 | Baked by `tools/generate-cascade-audio.mjs`, C5 +16 semitones |
 
-**Total: 31 WAV files (21 exact copies, 10 processed), 8078766 bytes, 8.079 MB.**
+**Total: 39 WAV files (21 exact copies, 10 processed, 8 synthesized), 8206126 bytes, 8.206 MB.**

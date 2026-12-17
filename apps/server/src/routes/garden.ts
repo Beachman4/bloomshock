@@ -1,13 +1,19 @@
-import { WEATHER } from '@bloomshock/engine';
+import { FIRST_FRONT, STORM_RACK, WEATHER } from '@bloomshock/engine';
 import type { Wind } from '@bloomshock/engine';
 import { requireAuth } from '../auth.js';
 import { idempotencyKey } from '../idempotency.js';
+import { senderDares } from '../services/challenges.js';
+import { almanac } from '../services/discoveries.js';
 import { eventCursor } from '../services/events.js';
+import { firstFrontView, type JarInput } from '../services/first-front.js';
 import { mutateGarden, resolveQueuedStrike, syncDelta } from '../services/garden.js';
+import type { RackInput } from '../services/storm-racks.js';
 import type { RoutePlugin } from './types.js';
 
 const id = { type: 'string', minLength: 1, maxLength: 512 };
 const wind = { type: 'string', enum: WEATHER.winds };
+const natural = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
+const jar = { jarIndex: { ...natural, maximum: FIRST_FRONT.handSize - 1 }, wind, handRevision: natural };
 const keySchema = { type: 'string', minLength: 1, maxLength: 128 };
 type WithKey = { idempotencyKey?: string };
 
@@ -20,8 +26,32 @@ function economicalBody(properties: object, required: readonly string[]) {
 }
 
 export const gardenRoutes: RoutePlugin = async (app, { deps }) => {
+  app.get('/v1/almanac', async request => deps.store.read(tx => almanac(tx, requireAuth(request))));
+  app.get('/v1/garden/dares', async request => deps.store.read(tx => senderDares(tx, requireAuth(request).id)));
   app.get<{ Querystring: { cursor?: string } }>('/v1/sync/delta', async request =>
     syncDelta(deps, requireAuth(request).id, eventCursor(request.query.cursor)));
+  app.get('/v1/garden/first-front', async request => {
+    const accountId = requireAuth(request).id;
+    const row = await deps.store.read(tx => tx.get('first_front', accountId));
+    return { firstFront: firstFrontView(row, deps.clock.now()) };
+  });
+  app.post<{ Body: WithKey & JarInput }>('/v1/garden/first-front/fire', {
+    schema: economicalBody(jar, Object.keys(jar)),
+  }, async (request, reply) => {
+    const { idempotencyKey: key, ...input } = request.body;
+    const result = await mutateGarden(deps, requireAuth(request).id, idempotencyKey(request, key), { kind: 'first-front', input });
+    return reply.code(result.status).send(result.body);
+  });
+  app.post<{ Body: WithKey & RackInput }>('/v1/garden/storm-rack/fire', {
+    schema: economicalBody({
+      ...jar, jarIndex: { ...natural, maximum: STORM_RACK.maxJars - 1 }, day: natural,
+      rackNumber: { type: 'integer', minimum: 1, maximum: STORM_RACK.racksPerUtcDay },
+    }, [...Object.keys(jar), 'day', 'rackNumber']),
+  }, async (request, reply) => {
+    const { idempotencyKey: key, ...input } = request.body;
+    const result = await mutateGarden(deps, requireAuth(request).id, idempotencyKey(request, key), { kind: 'storm-rack', input });
+    return reply.code(result.status).send(result.body);
+  });
   app.post<{ Body: { promptId: string; choice: 'harvest' | 'hold' } }>('/v1/garden/queued-strike/resolve', {
     schema: body({ promptId: id, choice: { type: 'string', enum: ['harvest', 'hold'] } }, ['promptId', 'choice']),
   }, async (request, reply) => {

@@ -52,6 +52,37 @@ export function impactStar({ x, y }: Point) {
   return `M${x} ${y - 9}l1.3 7.7 5.7 1.3-5.7 1.3-1.3 7.7-1.3-7.7-5.7-1.3 5.7-1.3Z`;
 }
 
+/** A star of cracks around the heart of a plant that is about to break. */
+export function fractureStar({ x, y }: Point, radius: number, seed: number) {
+  let path = '';
+  for (let i = 0; i < 7; i++) {
+    const angle = (i + noise(seed + i) * 0.7) / 7 * Math.PI * 2;
+    const bend = angle + (noise(seed + i + 9) - 0.5) * 0.8;
+    const mid = radius * (0.35 + noise(seed + i + 17) * 0.2);
+    const reach = radius * (0.75 + noise(seed + i + 29) * 0.35);
+    path += `M${x} ${y}L${x + Math.cos(bend) * mid} ${y + Math.sin(bend) * mid}L${x + Math.cos(angle) * reach} ${y + Math.sin(angle) * reach}`;
+  }
+  return path;
+}
+
+/** Triangular shards flying out from a broken plant or shell. */
+export function shardPath({ x, y }: Point, radius: number, seed: number, time: number) {
+  'worklet';
+  let path = '';
+  for (let i = 0; i < 14; i++) {
+    const angle = (i + noise(seed + i)) / 14 * Math.PI * 2;
+    const distance = radius * (0.25 + time * (0.7 + noise(seed + i + 31) * 0.9));
+    const size = radius * (0.09 + noise(seed + i + 53) * 0.11);
+    const spin = angle + time * (noise(seed + i + 71) - 0.5) * 7;
+    const cx = x + Math.cos(angle) * distance;
+    const cy = y + Math.sin(angle) * distance + radius * 0.55 * time * time;
+    path += 'M' + (cx + Math.cos(spin) * size) + ' ' + (cy + Math.sin(spin) * size) +
+      'L' + (cx + Math.cos(spin + 2.2) * size) + ' ' + (cy + Math.sin(spin + 2.2) * size) +
+      'L' + (cx + Math.cos(spin + 3.9) * size * 0.8) + ' ' + (cy + Math.sin(spin + 3.9) * size * 0.8) + 'Z';
+  }
+  return path;
+}
+
 export const arcInk = [
   ['main', '#565fff', 17, 7],
   ['main', '#71cfff', 6, 2.5],

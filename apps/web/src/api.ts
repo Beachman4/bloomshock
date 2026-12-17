@@ -1,4 +1,7 @@
-import { REACTIONS, WEATHER, type RaidSosPage, type ReactionId, type SeedKey, type StrikeWeather } from '@bloomshock/engine';
+import {
+  DAILY_STORM, dailyStormBoard, dailyStormTray, REACTIONS, WEATHER,
+  type RaidSosPage, type ReactionId, type SeedKey, type StormDecision, type StrikeWeather, type TrayPlacement, type Wind,
+} from '@bloomshock/engine';
 
 export interface SosView {
   page: RaidSosPage;
@@ -105,6 +108,82 @@ export const tapSos = (token: string, nonce: string, signal: AbortSignal) =>
 
 const seedKey = (v: unknown): v is Extract<SeedKey, string | number> =>
   typeof v === 'string' || (typeof v === 'number' && Number.isSafeInteger(v));
+
+export interface DarePreview {
+  code: string;
+  artId: string;
+  plantName: string;
+  weather: StrikeWeather;
+  appraisal: number;
+  bankSuncoins: number;
+  shatterPercent: number;
+}
+
+export interface DareResult {
+  outcome: 'accepted' | 'shattered';
+  netSuncoins: number;
+  choiceSuncoins: number;
+  crowd?: { heldCount: number; cashedCount: number };
+}
+
+const darePath = (code: string) => '/v1/public/dare/' + encodeURIComponent(code);
+export const getDare = (code: string, signal: AbortSignal) =>
+  request<DarePreview>(darePath(code), v => {
+    if (!record(v) || v.code !== code || v.kind !== 'hold' || !string(v.artId) || !string(v.plantName) ||
+        !string(v.weather) || v.weather === 'clear' || !Object.hasOwn(WEATHER.odds, v.weather) ||
+        !number(v.appraisal) || !number(v.bankSuncoins) || !number(v.shatterPercent) || v.shatterPercent > 100) return;
+    // Whitelist preview fields. Even a malformed GET containing results must never reveal the strike.
+    return { code, artId: v.artId, plantName: v.plantName, weather: v.weather as StrikeWeather,
+      appraisal: v.appraisal, bankSuncoins: v.bankSuncoins, shatterPercent: v.shatterPercent };
+  }, { signal });
+
+export const chooseDare = (code: string, choice: StormDecision, anonWebId: string | undefined, signal: AbortSignal) =>
+  request<DareResult>(darePath(code), v => {
+    if (!record(v) || v.code !== code || v.choice !== choice || (v.outcome !== 'shattered' && v.outcome !== 'accepted') ||
+        !number(v.netSuncoins) || !number(v.choiceSuncoins)) return;
+    const result: DareResult = { outcome: v.outcome, netSuncoins: v.netSuncoins, choiceSuncoins: v.choiceSuncoins };
+    const { heldCount, cashedCount } = record(v.crowd) ? v.crowd : v;
+    if (number(heldCount) && Number.isSafeInteger(heldCount) && number(cashedCount) && Number.isSafeInteger(cashedCount) &&
+        heldCount + cashedCount >= 50) result.crowd = { heldCount, cashedCount };
+    return result;
+  }, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ choice, anonWebId }), signal });
+
+// Rebuild the shared layout from the standard tray. Never import a remote plant's stats into scoring.
+function ghostBoard(value: unknown) {
+  if (!record(value) || value.rows !== DAILY_STORM.rows || value.columns !== DAILY_STORM.columns ||
+      !Array.isArray(value.pieces) || value.pieces.length > value.rows * value.columns) return;
+  const tray = [...dailyStormTray()];
+  const placements: TrayPlacement[] = [];
+  for (const piece of value.pieces) {
+    if (!record(piece)) return;
+    const index = tray.findIndex(item => item.kind === piece.kind);
+    const item = tray[index];
+    if (!item) return;
+    tray.splice(index, 1);
+    let cell = piece.cell;
+    if (item.kind === 'flora' || item.kind === 'titan') {
+      if (!Array.isArray(piece.cells) || piece.cells.length !== (item.kind === 'titan' ? 4 : 1) ||
+          !piece.cells.every(number)) return;
+      cell = Math.min(...piece.cells);
+    }
+    if (!number(cell)) return;
+    placements.push({ pieceId: item.id, cell, ...(item.kind === 'copper_reed' ? { redirect: piece.redirect as Wind } : {}) });
+  }
+  return dailyStormBoard(placements);
+}
+
+export const getDailyGhost = (code: string, linkDay: number, today: number, signal: AbortSignal) =>
+  request('/v1/public/daily/' + encodeURIComponent(code), v => {
+    if (!record(v) || v.ranked !== false || !number(v.day) || !Number.isSafeInteger(v.day) || v.day < 1 || v.day >= today ||
+        (v.utcDay !== undefined && v.utcDay !== v.day) || (v.code !== undefined && v.code !== code) ||
+        (v.day !== linkDay && v.dayNumber !== linkDay) || !seedKey(v.seed) || !number(v.score)) return;
+    const placement = ghostBoard(v.placement);
+    if (!placement) return;
+    const handle = v.handle ?? v.ownerName;
+    const name = string(handle) ? '@' + handle.replace(/^@/, '') : 'your friend';
+    const dayNumber = number(v.dayNumber) && Number.isSafeInteger(v.dayNumber) && v.dayNumber > 0 ? v.dayNumber : v.day;
+    return { day: v.day, seed: v.seed, dayNumber, placement, name, score: v.score };
+  }, { signal });
 
 export const getYesterdayStorm = (expectedDay: number, signal: AbortSignal) =>
   request('/v1/daily-storm/yesterday', v => {

@@ -5,6 +5,7 @@ import {
 import type { LocalGarden, StormLog } from './model';
 import { bedCell } from './beds';
 import { recordStrike } from '../replay/record';
+import { reserveStormRack } from './racks';
 
 export const MINUTE_MS = 60_000;
 export const HOUR_MS = 60 * MINUTE_MS;
@@ -71,13 +72,13 @@ export function localForecast(userId: string, nowMs: number, utcOffsetMinutes = 
   };
 }
 
-export function stormOptions(userId: string, epoch: OfflineEpoch, nowMs: number): StormOptions {
+export function stormOptions(userId: string, seed: OfflineEpoch['seed'], nowMs: number): StormOptions {
   return {
     nowMs,
     account: userId,
-    decideShatter: ({ cell, plant, plan }) => offlineStream(epoch.seed, userId, cell, plant.id).nextDouble() < plan.shatterProbability,
+    decideShatter: ({ cell, plant, plan }) => offlineStream(seed, userId, cell, plant.id).nextDouble() < plan.shatterProbability,
     weightRandom: ({ cell, plant }) => {
-      const stream = offlineStream(epoch.seed, userId, cell, plant.id);
+      const stream = offlineStream(seed, userId, cell, plant.id);
       stream.nextDouble();
       return stream.nextDouble;
     },
@@ -111,8 +112,14 @@ export function advanceWeather(initial: LocalGarden, nowMs: number, foregroundSi
   if (startingAt === undefined) return garden;
   const last = Math.floor(nowMs / EPOCH_MS);
   const first = (garden.offline.lastEpochId ?? Math.floor(startingAt / EPOCH_MS)) + 1;
+  const claim = reserveStormRack(garden, first, last, nowMs, foregroundSinceMs);
+  garden = claim.garden;
   const riskCells = garden.overnightBeds.map(bed => bedCell(bed, garden.offline.board.columns));
   for (let id = first; id <= last; id++) {
+    if (claim.reserved.has(id)) {
+      garden = { ...garden, offline: { ...garden.offline, lastEpochId: id, lastEpochAtMs: id * EPOCH_MS } };
+      continue;
+    }
     const board = garden.offline.board;
     if (!board.pieces.some(piece => isFlora(piece) && !piece.plant.terminal &&
         piece.plant.checksUsed < WEATHER.maxChecks && piece.plant.strikes.length < WEATHER.maxStrikes)) {
@@ -133,7 +140,7 @@ export function advanceWeather(initial: LocalGarden, nowMs: number, foregroundSi
         atMs: epoch.atMs, weather: epoch.storm.weather, events: events.map(entry => entry.event),
       });
     } else {
-      const result = resolveStorm(board, epoch.storm, stormOptions(garden.userId, epoch, epoch.atMs));
+      const result = resolveStorm(board, epoch.storm, stormOptions(garden.userId, epoch.seed, epoch.atMs));
       const replayLog = typeof epoch.seed === 'string' && result.events.some(event => event.kind === 'resolution')
         ? recordStrike(garden, { kind: 'live', ...epoch.storm, seed: epoch.seed, atMs: epoch.atMs }) : undefined;
       garden = applyStormLog({ ...garden, offline: {

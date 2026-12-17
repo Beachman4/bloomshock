@@ -5,6 +5,7 @@ import { Canvas, FitBox, ImageFormat, Picture, rect } from '@shopify/react-nativ
 import { ArtCache, specimenPicture, useCachedPicture, warmPicture } from './artwork';
 import { rasterSnapshot } from './bake-native';
 import { spriteKey, type SpriteSource } from './scene';
+import type { WeightBucket } from './breakage';
 import { artReactions } from './species';
 import { dailySpecimenImages } from './daily-art';
 import { Icon } from '../ui/icons';
@@ -20,17 +21,18 @@ export interface SpecimenImageProps {
   readonly label?: string;
   readonly style?: StyleProp<ViewStyle>;
   readonly placeholder?: boolean;
+  readonly weightBucket?: WeightBucket;
 }
 
 export const SpecimenImage = memo(function SpecimenImage({
-  artId, reactions, size = 72, width = size, height = size, label, style, placeholder = false,
+  artId, reactions, size = 72, width = size, height = size, label, style, placeholder = false, weightBucket = 'under10',
 }: SpecimenImageProps) {
   const source = useMemo(() => {
     const overlays = artReactions(reactions);
-    return { id: artId, artId, reactions: overlays, key: spriteKey(artId, overlays) };
-  }, [artId, reactions]);
+    return { id: artId, artId, reactions: overlays, weightBucket, key: spriteKey(artId, overlays, weightBucket) };
+  }, [artId, reactions, weightBucket]);
   const bundled = placeholder ? dailySpecimenImages[artId] : undefined;
-  const staticPortrait = bundled !== undefined && source.reactions.length === 0;
+  const staticPortrait = bundled !== undefined && source.reactions.length === 0 && weightBucket === 'under10';
   const request = useCallback(() => specimenPicture(source, 1), [source]);
   const picture = useCachedPicture(staticPortrait ? '' : 'specimen:' + source.key, request);
   const pixels = snapshotPixels(Math.min(width, height));

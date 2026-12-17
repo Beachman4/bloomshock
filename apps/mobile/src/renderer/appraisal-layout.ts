@@ -13,10 +13,10 @@ export function appraisalPopLayout(text: string, anchor: Point, width: number, h
   const available = Math.max(1, span - 2 * paddingHorizontal - 2);
   // Budget for the compact pill's maximum supported font scaling.
   const estimate = (label: string) => Array.from(label).length * 0.7 * 1.3;
-  const amount = /^✦\s*([\d,.\s\u202f]+)$/.exec(text);
-  const value = amount ? Number(amount[1]!.replace(/[^\d]/g, '')) : 0;
+  const amount = /^✦\s*(\+?)([\d,.\s\u202f]+)$/.exec(text);
+  const value = amount ? Number(amount[2]!.replace(/[^\d]/g, '')) : 0;
   const label = value >= 10_000 && estimate(text) * 16 > available
-    ? '✦ ' + Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
+    ? '✦ ' + amount![1] + Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
     : text;
   const fontSize = Math.min(17, available / Math.max(1, estimate(label)));
   const pillHeight = Math.ceil(fontSize * 1.3 * 1.2) + 6;

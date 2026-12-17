@@ -1,5 +1,5 @@
 ﻿import {
-  DAILY_STORM, ECONOMY, isFlora, matchReaction, pieceCell, plantAppraisal, planStrike,
+  DAILY_STORM, ECONOMY, FIRST_FRONT, isFlora, matchReaction, pieceCell, plantAppraisal, planStrike,
   previewStrike, resolveStorm, spendableSuncoins, WEATHER, WEIGHT_TIERS,
   type Board, type Plant, type ReactionId, type StormEvent, type StrikeWeather, type Weather,
 } from '@bloomshock/engine';
@@ -7,6 +7,7 @@ import type { GardenStore } from '../game/store';
 import type { localForecast } from '../game/weather';
 import type { ServerSnapshot } from '../game/server-sync';
 import { record } from '../net/api';
+import { revealedBucket } from '../renderer/breakage';
 import type { CanvasPop, CanvasStrike, ConservatoryOccupant } from '../renderer/types';
 import { reactionsFromStrikes } from './occupants';
 
@@ -43,7 +44,8 @@ export function openBedsLabel(count: number) {
   return count === 1 ? '1 bed open' : count + ' beds open';
 }
 
-export function strikeFeedback(events: readonly StormEvent[], id: string): {
+/** `fixedWeight` marks boards like the Daily Storm, where every plant has the same published weight. */
+export function strikeFeedback(events: readonly StormEvent[], id: string, fixedWeight = false): {
   arc?: { fromCell: number; toCell: number }; pops: CanvasPop[];
 } {
   const pops: CanvasPop[] = [];
@@ -56,9 +58,10 @@ export function strikeFeedback(events: readonly StormEvent[], id: string): {
     }
     const shatter = result.outcome === 'shattered';
     const accepted = result.outcome === 'accepted';
+    const value = fixedWeight || result.plant.strikes.length >= 2 ? '✦ ' + amount(plantAppraisal(result.plant)) : 'Struck';
     pops.push({
       id: id + ':' + pops.length, cell: candidate.cell,
-      text: shatter ? 'Shattered' : accepted ? '✦ ' + amount(plantAppraisal(result.plant)) : 'Saved by shell',
+      text: shatter ? 'Shattered' : accepted ? value : 'Saved by shell',
       tone: shatter ? 'crimson' : accepted ? 'gold' : 'teal',
     });
   }
@@ -78,7 +81,7 @@ export function specimenOccupants(
     });
     const reactions = [...new Set([...reactionsFromStrikes(plant.strikes), ...counted])];
     return [{ id: plant.plantId, cellId, speciesId: plant.speciesId, kind: plant.kind, rarity: plant.rarity, strikes: plant.strikes,
-      reactions, footprint: plant.kind === 'titan' ? 2 : 1 }];
+      reactions, footprint: plant.kind === 'titan' ? 2 : 1, weightBucket: revealedBucket(plant.strikes.length, plant.weightGrams) }];
   });
 }
 
@@ -105,19 +108,20 @@ export function latestStrike(
   }
 }
 
-function boardPlant(plant: PlantView, weightGrams: number): Plant {
-  const base = ECONOMY.seedClasses[plant.rarity === 'prismatic' ? 'mythic' : plant.rarity].baseValue;
+export function boardPlant(plant: PlantView, weightGrams: number): Plant {
+  const base = plant.provenance === 'first_front' ? FIRST_FRONT.baseValue : ECONOMY.seedClasses[plant.rarity === 'prismatic' ? 'mythic' : plant.rarity].baseValue;
   return {
     id: plant.plantId, rarity: plant.rarity, baseValue: base * (plant.kind === 'titan' ? DAILY_STORM.titanMultiplier : 1),
     weightGrams, strikes: plant.strikes, checksUsed: plant.checksUsed, goodReactions: plant.goodReactions,
     readyAtMs: plant.readyAtMs, glassShell: plant.glassShell, releasedTransfers: plant.releasedTransfers ?? 0,
     ...(plant.escrowClaim === undefined ? {} : { escrowClaim: plant.escrowClaim }),
+    ...(plant.provenance === undefined ? {} : { provenance: plant.provenance }),
     overloadUsed: plant.strikes.some((weather, index) => matchReaction(plant.strikes[index - 1], weather, 0).id === 'overload'),
     harvestDisabled: plant.state === 'COMMITTED',
   };
 }
 
-function boardView(garden: ServerSnapshot['garden']): Board {
+export function boardView(garden: Pick<ServerSnapshot['garden'], 'rows' | 'columns' | 'beds'> & { readonly plants: readonly PlantView[] }): Board {
   return { rows: garden.rows, columns: garden.columns, pieces: garden.plants.flatMap((plant): Board['pieces'][number][] => {
     if (!isLiving(plant.state)) return [];
     const cell = plant.cells[0] ?? garden.beds.find(bed => bed.bedId === plant.bedId)?.cell;

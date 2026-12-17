@@ -2,6 +2,7 @@ import { Skia, type SkCanvas } from '@shopify/react-native-skia';
 import { colors } from '../theme';
 import { loadArtPaths } from '../platform/art';
 import { drawRecipe } from './artwork';
+import { breakageArt } from './breakage';
 import { archTransform, archViewBox } from './glass-mask';
 import { drawClosedBed, drawIvy, drawShelf, drawTierSupports, scenery } from './scenery';
 import { benchApron, type BoardScene } from './scene';
@@ -81,7 +82,40 @@ export function drawArchitecture(canvas: SkCanvas, width: number, height: number
       }
     }
   });
+  drawBreakage(canvas, width, height, layout);
   const { left, sx, sy } = archTransform(width, height, layout.archScale);
   drawAt('conservatory_arch', left, 0, sx * archViewBox.height, sy * archViewBox.height);
 }
 
+/** Baked into the board image, so damage and gold seams cost nothing per frame. */
+function drawBreakage(canvas: SkCanvas, width: number, height: number, layout: BoardScene) {
+  if (!layout.breakage.length) return;
+  scenery(canvas, ({ path }) => {
+    const line = (data: string, mended: boolean, scale: number, open = '#070908') => {
+      if (mended) {
+        path(data, '#ffd98a66', scale * 3.4, undefined, scale * 1.4);
+        path(data, '#e2ab48', scale * 1.5);
+        path(data, '#fff0bd', scale * 0.5);
+      } else {
+        path(data, open, scale * 1.8);
+        path(data, '#e8dcc070', scale * 0.45);
+      }
+    };
+    for (const item of layout.breakage) {
+      const art = breakageArt(item, layout, width, height);
+      if (!art) continue;
+      const scale = Math.max(1, layout.trays[item.cell]!.width * 0.013);
+      line(art.tray, item.mended, scale);
+      if (art.bench) {
+        if (!item.mended) path(art.bench.gap, '#050706');
+        line(art.bench.cracks, item.mended, scale * 1.25);
+      }
+      if (art.roof) {
+        path(art.roof.hole, item.mended ? '#8fb9b41f' : '#04070bf2');
+        line(art.roof.cracks, item.mended, scale, '#c9e3ea9c');
+        if (item.mended) line(art.roof.hole, true, scale);
+        else path(art.roof.hole, '#def3f8c8', scale);
+      }
+    }
+  });
+}

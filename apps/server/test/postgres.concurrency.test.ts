@@ -210,6 +210,32 @@ describe.skipIf(!connectionString)('Postgres multi-connection locking', () => {
       expect(await store.read(tx => tx.find('auction_escrow', { auction_id: auctionId, released_at: null }))).toHaveLength(1);
     } finally { await h.close(); }
   }, 20_000);
+  it('serializes competing install claims and simultaneous draws from one First Front hand', async () => {
+    const h = await createHarness({ clock: raidClock(), overrides: { store, ids: { next: randomUUID } } });
+    try {
+      const who = await h.guest();
+      const account_id = who.accountId;
+      const post = (path: string, payload: object) => h.authed(who, {
+        method: 'POST', url: '/v1/' + path, payload, headers: idKey(randomUUID()),
+      });
+      const claims = await Promise.all(['red', 'blue', 'green'].map(cohortId => post('attribution/install', { cohortId })));
+      expect(claims.filter(claim => claim.json().attributed)).toHaveLength(1);
+      expect(new Set(claims.map(claim => claim.json().cohortId)).size).toBe(1);
+      expect(await store.read(tx => tx.find('telemetry_events', { account_id, event: 'install_attributed' }))).toHaveLength(1);
+      const tutorial = await post('ftue/claim', {});
+      expect(tutorial.statusCode, tutorial.body).toBe(200);
+      const [seed] = await store.read(tx => tx.find('seed_inventory', { account_id, provenance: 'first_front' }));
+      const planted = await post('garden/plant', { bedId: account_id + ':bed:01', seedId: seed!.id });
+      expect(planted.statusCode, planted.body).toBe(200);
+      h.clock.advance(60_000);
+      const draws = await Promise.all([0, 1, 2].map(jarIndex =>
+        post('garden/first-front/fire', { jarIndex, handRevision: 0, wind: 'N' })));
+      expect(draws.map(draw => draw.statusCode).sort()).toEqual([200, 409, 409]);
+      expect(await store.read(tx => tx.get('first_front', account_id))).toMatchObject({ hand_revision: 1, draw_index: 4 });
+      expect(await store.read(tx => tx.find('event_outbox', { account_id, topic: 'garden.storm' }))).toHaveLength(1);
+    } finally { await h.close(); }
+  }, 20_000);
+
   it('serializes the final Championship slot across real PostgreSQL connections', async () => {
     const h = await createHarness({ clock: raidClock(), overrides: { store, ids: { next: randomUUID } } });
     try {

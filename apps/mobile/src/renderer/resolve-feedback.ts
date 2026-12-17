@@ -1,4 +1,4 @@
-import { REACTION_CLASSES, STRIKE_MATH } from '@bloomshock/engine';
+import { REACTIONS, REACTION_CLASSES, STRIKE_MATH } from '@bloomshock/engine';
 import type { BoardScene } from './scene';
 import { noise } from './storm-geometry';
 import type { CanvasPop, CanvasStrike } from './types';
@@ -14,6 +14,12 @@ export function resolveMarks(strike: CanvasStrike, layout: BoardScene, pops: rea
     const reaction = plan.reaction.class === 'good';
     const multiplier = reaction ? REACTION_CLASSES[plan.reaction.class].appraisalMultiplier : STRIKE_MATH.g[plan.depth];
     if (multiplier !== undefined && (!marks.get(cell)?.reaction || reaction)) marks.set(cell, { cell, multiplier, reaction });
+  }
+  for (const beat of strike.beats ?? []) {
+    if (beat.kind !== 'resolution' || beat.outcome !== 'accepted') continue;
+    const reaction = beat.reaction !== null && REACTIONS[beat.reaction].class === 'good';
+    const multiplier = reaction ? REACTION_CLASSES.good.appraisalMultiplier : STRIKE_MATH.g[beat.depth];
+    if (multiplier !== undefined) marks.set(beat.cell, { cell: beat.cell, multiplier, reaction });
   }
   // The live event can arrive just before the updated specimen. Weather is unique in a plant's strike history.
   if (!strike.events.length && strike.targetCell !== undefined) {

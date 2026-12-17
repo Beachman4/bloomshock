@@ -1,3 +1,4 @@
+import { FIRST_FRONT } from '@bloomshock/engine';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
@@ -65,6 +66,7 @@ describe.each(['memory', 'pglite'] as const)('%s foundation routes', store => {
       expect(await reader.find('seed_inventory', { account_id: accountId })).toEqual([
         expect.objectContaining({ rarity: 'mythic', purchased_entitlement: false }),
         expect.objectContaining({ rarity: 'common', growth_override_ms: 180_000 }),
+        ...FIRST_FRONT.seeds.map(seed => expect.objectContaining({ ...seed, source: 'first_front' })),
       ]);
       const claim = await reader.get('ftue_entitlements', accountId);
       expect(claim).toBeDefined();

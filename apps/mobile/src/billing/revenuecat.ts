@@ -48,6 +48,8 @@ export function revenueCatBilling(accountId: string | undefined) {
         return { transactionId: transaction.transactionIdentifier };
       }),
       restore: () => withIdentity(async () => { await Purchases.restorePurchases(); }),
+      owned: () => withIdentity(async () => new Set((await Purchases.getCustomerInfo()).allPurchasedProductIdentifiers
+        .map(id => id.split(':')[0]!))),
     };
   });
 }

@@ -7,6 +7,7 @@ import type { AppDeps } from '../runtime.js';
 import type { AccountsRow, RowsRow, Transaction } from '../store/index.js';
 import { writeTelemetry } from '../telemetry.js';
 import { addBed, linkedAccounts } from './accounts.js';
+import { grantFirstFront } from './first-front.js';
 import { applyPostings, lockEconomyAccounts, suncoinGrant } from './wallet.js';
 
 export interface FtueResult {
@@ -132,6 +133,7 @@ export async function claimFtue(deps: AppDeps, accountId: string, inviterCode?: 
       id: deps.ids.next(), account_id: accountId, species_id: 'sp_common_01', rarity: 'common',
       kind: 'flora', source: 'ftue_accelerated_sprout', growth_override_ms: ftue.acceleratedGrowthMs, acquired_at: now,
     });
+    await grantFirstFront(tx, deps, accountId, now);
     await applyPostings(tx, { txId, nowMs: now, reason: 'ftue' }, [
       ...suncoinGrant(accountId, 'issuance:ftue-harvest', ftue.harvestSuncoins),
       ...suncoinGrant(accountId, 'issuance:ftue-raid', ftue.raidSuncoins),

@@ -7,6 +7,6 @@ export default defineConfig({
   resolve: { dedupe: ['react', 'react-dom'] },
   build: {
     assetsInlineLimit: 0,
-    rollupOptions: { input: [entry('index'), entry('sos'), entry('replay'), entry('daily')] },
+    rollupOptions: { input: [entry('index'), entry('sos'), entry('replay'), entry('daily'), entry('dare')] },
   },
 });

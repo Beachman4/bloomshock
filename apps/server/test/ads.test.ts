@@ -212,7 +212,7 @@ describe.each(['memory', 'pglite'] as const)('%s rewarded ads', store => {
       await deliver(await started(h, who));
       const final = await start(h, who);
       expect(final.json()).toMatchObject({ remaining_caps: { global: 0, placement: 0 } });
-      for (const placement of [harvest, 'incubator_boost', 'contract_fragment', 'post_raid_shield']) {
+      for (const placement of [harvest, 'incubator_boost', 'contract_fragment', 'post_raid_shield', 'restock_peek', 'shatter_seed']) {
         expect((await start(h, who, placement, plant!.id)).statusCode).toBe(429);
       }
       const shieldEnd = now + RAID.postRaidShieldHours * 3_600_000;
@@ -460,7 +460,7 @@ it('fails closed in production without valid rewarded ad bindings and signature 
     expect(() => loadConfig({ ...production, ADMOB_SSV_VERIFY_SIGNATURE })).toThrow('ADMOB_SSV_VERIFY_SIGNATURE');
   }
   expect(loadConfig({ ADMOB_AD_UNIT_MAP: '   ' }).admobAdUnitMap).toBeUndefined();
-  expect(loadConfig(production).admobAdUnitMap?.size).toBe(4);
+  expect(loadConfig(production).admobAdUnitMap?.size).toBe(6);
   expect(() => loadConfig({ ...production, ADMIN_API_KEY: 'short' })).toThrow('requires at least 32');
   expect(() => loadConfig({ ...production, ADMIN_API_KEY: production.JWT_SECRET })).toThrow('must be distinct');
   expect(() => loadConfig({ ...production, ADMIN_API_KEY: 'a'.repeat(32), ADMOB_SSV_SECRET: 'a'.repeat(32) })).toThrow('must be distinct');
@@ -475,7 +475,7 @@ it('fails closed in production without valid rewarded ad bindings and signature 
 describe.each(['memory', 'pglite'] as const)('ad launch eligibility (%s)', store => {
   it('binds AdMob units before storing or admitting a receipt', async () => {
     const units = { harvest_bonus: ['ca-app-pub-123/100', '101'], incubator_boost: '200',
-      contract_fragment: '300', post_raid_shield: '400' };
+      contract_fragment: '300', post_raid_shield: '400', restock_peek: '500', shatter_seed: '600' };
     const config = loadConfig({ NODE_ENV: 'test', ADMOB_AD_UNIT_MAP: JSON.stringify(units) });
     const h = await createHarness({ store, overrides: { config } });
     try {

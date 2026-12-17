@@ -3,7 +3,7 @@ import type { AdEventName, AdPlacement, BalanceDelta, InAppEnvelope } from '@blo
 import { assertAccountActive } from '../auth.js';
 import { adUnitId } from '../config.js';
 import { HttpError } from '../errors.js';
-import { appendEvent } from '../events.js';
+import { deferEvent } from '../deferred-events.js';
 import { provisional } from '../game-config.js';
 import { withIdempotency } from '../idempotency.js';
 import type { PeriodicJob } from '../jobs.js';
@@ -12,6 +12,7 @@ import { StoreError } from '../store/index.js';
 import type { AccountsRow, AdReward, AdRewardAttemptsRow, AdRewardOutcome, AdSsvReceipt, PlantsRow,
   Reader, Transaction } from '../store/index.js';
 import { writeTelemetry } from '../telemetry.js';
+import { restockPeek } from './shop.js';
 import { applyPostings, suncoinGrant } from './wallet.js';
 
 const ads = provisional.rewardedAds;
@@ -52,31 +53,47 @@ function ordinaryHarvest(plant: PlantsRow | undefined, userId: string): plant is
     (plant.kind === 'flora' || plant.kind === 'titan') && plant.strikes.length < WEATHER.maxStrikes;
 }
 
-function boundHarvest(attempt: Attempt) {
+function realShatter(plant: PlantsRow | undefined, userId: string): plant is PlantsRow {
+  return plant?.account_id === userId && plant.provenance === 'ordinary' && plant.state === 'SHATTER' &&
+    plant.terminal_at !== null && !plant.exhibition_only && !plant.glass_shell &&
+    (plant.kind === 'flora' || plant.kind === 'titan') && ['common', 'rare', 'epic'].includes(plant.rarity);
+}
+
+function boundPlant(attempt: Attempt) {
   const reward = attempt.reward_payload.intended;
-  return reward.kind === 'suncoins' ? reward.plant_id : undefined;
+  return reward.kind === 'suncoins' || reward.kind === 'shatter_seed' ? reward.plant_id : undefined;
 }
 
-async function heldHarvests(tx: Reader, userId: string, now: number, except?: string) {
-  const attempts = await tx.find('ad_reward_attempts', { user_id: userId, placement: 'harvest_bonus' });
+async function heldPlants(tx: Reader, userId: string, now: number, placement: AdPlacement, except?: string) {
+  const attempts = await tx.find('ad_reward_attempts', { user_id: userId, placement });
   return new Set(attempts.filter(attempt => attempt.attempt_id !== except &&
-    attempt.status !== 'expired' && !stale(attempt, now)).map(boundHarvest));
+    attempt.status !== 'expired' && !stale(attempt, now)).map(boundPlant));
 }
 
-async function validHarvestGrant(tx: Reader, attempt: Attempt, now: number) {
-  if (attempt.placement !== 'harvest_bonus') return true;
-  const id = boundHarvest(attempt);
-  return id !== undefined && ordinaryHarvest(await tx.get('plants', id), attempt.user_id) &&
-    !(await heldHarvests(tx, attempt.user_id, now, attempt.attempt_id)).has(id);
+async function validPlantGrant(tx: Reader, attempt: Attempt, now: number) {
+  if (attempt.placement !== 'harvest_bonus' && attempt.placement !== 'shatter_seed') return true;
+  const eligible = attempt.placement === 'harvest_bonus' ? ordinaryHarvest : realShatter;
+  const id = boundPlant(attempt);
+  return id !== undefined && eligible(await tx.get('plants', id), attempt.user_id) &&
+    !(await heldPlants(tx, attempt.user_id, now, attempt.placement, attempt.attempt_id)).has(id);
 }
 
 async function intendedReward(tx: Transaction, userId: string, input: StartRequest, now: number): Promise<AdReward> {
   switch (input.placement) {
     case 'restock_peek':
-    case 'shatter_seed':
-      throw new HttpError(409, 'AD_REWARD_UNAVAILABLE', 'This reward is unavailable.');
+      return { kind: 'restock_peek' };
+    case 'shatter_seed': {
+      const held = await heldPlants(tx, userId, now, input.placement);
+      const plants = await tx.find('plants', { account_id: userId, state: 'SHATTER',
+        ...(input.plantId === undefined ? {} : { id: input.plantId }),
+      }, { gt: { terminal_at: now - ads.harvestStartWindowMs - 1 }, lte: { terminal_at: now },
+        orderBy: [['terminal_at', 'desc'], ['id', 'asc']] });
+      const plant = plants.find(row => realShatter(row, userId) && !held.has(row.id));
+      if (!plant) throw new HttpError(409, 'AD_SHATTER_UNAVAILABLE', 'No eligible shattered plant.');
+      return { kind: 'shatter_seed', plant_id: plant.id };
+    }
     case 'harvest_bonus': {
-      const held = await heldHarvests(tx, userId, now);
+      const held = await heldPlants(tx, userId, now, input.placement);
       const plants = await tx.find('plants', { account_id: userId, state: 'HARVEST',
         ...(input.plantId === undefined ? {} : { id: input.plantId }),
       }, { gt: { terminal_at: now - ads.harvestStartWindowMs - 1 }, lte: { terminal_at: now },
@@ -174,6 +191,20 @@ async function award(tx: Transaction, deps: AppDeps, account: AccountsRow, attem
   const reward = attempt.reward_payload.intended;
   let item: Extract<AdReward, { kind: 'item' }>;
   switch (reward.kind) {
+    case 'restock_peek': {
+      const stock = await restockPeek(tx, deps, now);
+      deferEvent(tx, deps.clock, { accountId: account.id, topic: 'shop.restock-peek', payload: stock });
+      return { kind: reward.kind, stock };
+    }
+    case 'shatter_seed': {
+      const plant = await tx.get('plants', reward.plant_id);
+      if (!realShatter(plant, account.id)) throw new StoreError('constraint');
+      const seed = await tx.insert('seed_inventory', {
+        id: deps.ids.next(), account_id: account.id, species_id: plant.species_id, rarity: plant.rarity,
+        kind: plant.kind, source, acquired_at: now, bound: true, no_fracture_drop: true,
+      });
+      return { kind: reward.kind, plant_id: plant.id, seed_id: seed.id, species_id: seed.species_id };
+    }
     case 'suncoins':
       await applyPostings(tx, { txId, nowMs: now, reason: source }, suncoinGrant(account.id, 'issuance:' + source, reward.amount));
       return { kind: reward.kind, amount: reward.amount };
@@ -204,7 +235,7 @@ async function award(tx: Transaction, deps: AppDeps, account: AccountsRow, attem
 
 async function deliver(tx: Transaction, deps: AppDeps, account: AccountsRow, attempt: Attempt, now: number,
   compensated: boolean): Promise<Attempt> {
-  if (!await validHarvestGrant(tx, attempt, now)) {
+  if (!await validPlantGrant(tx, attempt, now)) {
     return tx.update('ad_reward_attempts', attempt.attempt_id, { status: 'expired' });
   }
   const txId = deps.ids.next();
@@ -219,7 +250,7 @@ async function deliver(tx: Transaction, deps: AppDeps, account: AccountsRow, att
     ...base, event: 'rewarded_ad_completed', properties: { placement: attempt.placement },
   });
   if (compensated) {
-    await appendEvent(tx, deps.clock, { accountId: account.id, topic: compensationType, payload: notification(delivered) });
+    deferEvent(tx, deps.clock, { accountId: account.id, topic: compensationType, payload: notification(delivered) });
   }
   return delivered;
 }
@@ -277,7 +308,7 @@ export async function receiveAdSsv(deps: AppDeps, receipt: AdSsvReceipt) {
       let admitted = true;
       if (live.status === 'expired') {
         const caps = await remainingCaps(tx, user_id, live.placement, live.created_at, now);
-        admitted = caps.global > 0 && caps.placement > 0 && await validHarvestGrant(tx, live, now);
+        admitted = caps.global > 0 && caps.placement > 0 && await validPlantGrant(tx, live, now);
       }
       const attempt = await tx.update('ad_reward_attempts', attempt_id, {
         status: admitted ? status : 'expired', ssv_transaction_id: receipt.transaction_id, ssv_verified_at: now, ssv_receipt: receipt,

@@ -24,8 +24,8 @@ const initial: StrikeEventLog = {
     ({ kind: 'scripted', atMs: atMs + index, cell: 0, weather, wind: 'N' })),
 };
 // Load the reference codec in Vitest without adding mobile to the server's NodeNext TypeScript project.
-const mobileLogPath = '../../mobile/src/replay/log';
-const mobileTimelinePath = '../../mobile/src/replay/timeline';
+const mobileLogPath = new URL('../../mobile/src/replay/log.ts', import.meta.url).href;
+const mobileTimelinePath = new URL('../../mobile/src/replay/timeline.ts', import.meta.url).href;
 const { encodeStrikeLog } = await import(/* @vite-ignore */ mobileLogPath) as { encodeStrikeLog(log: StrikeEventLog): string };
 const { replayTimeline: mobileTimeline } = await import(/* @vite-ignore */ mobileTimelinePath) as {
   replayTimeline(log: StrikeEventLog): Pick<ReturnType<typeof replayTimeline>, 'durationMs' | 'frames' | 'cues'>;

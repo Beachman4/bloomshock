@@ -1,3 +1,4 @@
+import { flushDiscoveries } from './services/discoveries.js';
 import { appendEvent } from './events.js';
 import type { Clock } from './runtime.js';
 import type { Transaction } from './store/index.js';
@@ -13,8 +14,8 @@ export function deferEvent(tx: Transaction, clock: Clock, event: Event): void {
 }
 
 export async function flushEvents(tx: Transaction): Promise<void> {
-  const events = pending.get(tx);
-  if (!events) return;
+  const discoveries = await flushDiscoveries(tx);
+  const events = [...pending.get(tx) ?? [], ...discoveries];
   pending.delete(tx);
   for (const { at, event } of events) await appendEvent(tx, { now: () => at }, event);
 }

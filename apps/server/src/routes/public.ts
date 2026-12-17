@@ -1,10 +1,34 @@
-import { publicReplay, publicSos, recordAccountDeletionRequest, recordWebTelemetry } from '../services/public.js';
+import { chooseDare } from '../services/challenges.js';
+import { dareImage, publicDaily, publicDare, publicReplay, publicSos, recordAccountDeletionRequest, recordWebTelemetry } from '../services/public.js';
 import type { AccountDeletionRequest } from '../services/public.js';
 import type { RoutePlugin } from './types.js';
 
 const code = { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' };
 
 export const publicRoutes: RoutePlugin = async (app, { deps }) => {
+  type Params = { code: string };
+  const params = { type: 'object', required: ['code'], properties: { code } };
+  app.get<{ Params: Params }>('/v1/public/dare/:code', { schema: { params } }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    return publicDare(deps, request.params.code, request.account?.id);
+  });
+  app.post<{ Params: Params; Body: { choice: 'hold' | 'harvest'; anonWebId?: string } }>('/v1/public/dare/:code', {
+    schema: { params, body: { type: 'object', additionalProperties: false, required: ['choice'],
+      properties: { choice: { enum: ['harvest', 'hold'] }, anonWebId: code } } },
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    return chooseDare(deps, request.params.code, request.body.choice,
+      request.body.anonWebId ?? JSON.stringify([request.ip, request.headers['user-agent']]), request.account?.id);
+  });
+  app.get<{ Params: Params }>('/v1/public/daily/:code', { schema: { params } }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    return publicDaily(deps, request.params.code, request.account?.id);
+  });
+  app.get<{ Params: Params }>('/v1/public/og/dare/:code.svg', { schema: { params } }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store').header('Content-Security-Policy', "default-src 'none'")
+      .type('image/svg+xml');
+    return dareImage(await publicDare(deps, request.params.code, request.account?.id));
+  });
   app.post<{ Body: AccountDeletionRequest }>('/v1/public/account-deletion-request', {
     config: { externalAuthorization: true, strictRateLimit: 'account-deletion' },
     schema: { body: { type: 'object', additionalProperties: false, required: ['email'], properties: {

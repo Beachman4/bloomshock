@@ -1,14 +1,15 @@
 import type { ReactionId } from '@bloomshock/art-pipeline';
 import { Canvas, Group, ImageFormat, Picture, type SkCanvas, type SkPicture } from '@shopify/react-native-skia';
 import { memo, useCallback } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { colors } from '../theme';
+import { StyleSheet, Text, View } from 'react-native';
+import { colors, fonts } from '../theme';
 import { ArtCache, drawSpecimen, recordPicture, useCachedPicture, warmPicture } from './artwork';
 import { rasterSnapshot } from './bake-native';
 import { loadArtPaths } from '../platform/art';
 import { artReactions } from './species';
 import { spriteKey } from './scene';
 import { scenery } from './scenery';
+import { serialLabel, serialName } from './serial';
 
 export function drawCloche(canvas: SkCanvas, size: number, lit: boolean, face: boolean) {
   canvas.save();
@@ -87,8 +88,10 @@ export function warmTrophyCloche(artId: string): Promise<string> {
   return request;
 }
 
-export const TrophyCloche = memo(function TrophyCloche({ artId, reactions, size, lit = true }: {
+export const TrophyCloche = memo(function TrophyCloche({ artId, reactions, size, lit = true, serial }: {
   artId: string; reactions?: readonly ReactionId[] | undefined; size: number; lit?: boolean;
+  /** The recipe's world discovery number. */
+  serial?: number | undefined;
 }) {
   const key = clocheKey(artId, reactions, lit);
   const request = useCallback(() => recordCloche(artId, reactions, lit), [artId, reactions, lit]);
@@ -99,5 +102,15 @@ export const TrophyCloche = memo(function TrophyCloche({ artId, reactions, size,
     <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
       <Group transform={[{ scale: size / 100 }]}><Picture picture={display} /></Group>
     </Canvas>
+    {serial !== undefined && <Text accessibilityLabel={serialName(serial)} numberOfLines={1} maxFontSizeMultiplier={1.2}
+      style={[styles.serial, serial === 1 && styles.first, { fontSize: Math.max(11, Math.min(18, size * 0.13)) }]}>
+      {size >= 160 ? serialName(serial) : serialLabel(serial)}
+    </Text>}
   </View>;
+});
+
+const styles = StyleSheet.create({
+  serial: { position: 'absolute', bottom: 0, alignSelf: 'center', paddingHorizontal: 6, paddingVertical: 1, color: colors.brass,
+    fontFamily: fonts.label, fontVariant: ['tabular-nums'], backgroundColor: '#100e0aeb', borderWidth: 1, borderColor: colors.brass, borderRadius: 4 },
+  first: { color: '#100e0a', backgroundColor: colors.gold, borderColor: colors.gold },
 });

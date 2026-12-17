@@ -2,7 +2,7 @@ import { AUCTION, SKU_REGISTRY } from '@bloomshock/engine';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { useRouter } from 'expo-router';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FlatList, Linking, Share, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { GuildCup } from '../competition/Competition';
@@ -19,6 +19,7 @@ import { suncoin } from '../shop/exchange';
 import { colors, fonts } from '../theme';
 import { Body, Button, Countdown, Currency, CurrencyGlyph, CurrencyText, Label, Notice, OddsRow, NpcName, OfflineLabel, Screen, ScrollFade, SegmentedTabs, Sheet, Surface, SurfaceBackdrop, Title, useScrollEdges } from '../ui';
 import { TrophyCloche } from '../renderer/TrophyCloche';
+import { readFinds, trophySerials } from '../almanac/almanac';
 import { AlertPreferences } from './AlertPreferences';
 import {
   decodeAuction, decodeAuctionBrowse, decodePublicAuction, decodeReferral, decodeSocialProfile, eligibility,
@@ -77,6 +78,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
   const snapshot = useGarden(state => state.server?.snapshot);
   const wallet = useGarden(state => state.server?.snapshot.suncoins ?? 0);
   const queryClient = useQueryClient();
+  const serials = useMemo(() => trophySerials(accountId && !offline ? readFinds(storage, accountId) : []), [accountId, offline, snapshot?.cursor]);
   const [pane, setPane] = useState<Pane>('Trophy Dome');
   const [guildPane, setGuildPane] = useState<'membership' | 'cup'>('membership');
   const { edges: domeEdges, scrollProps: domeScrollProps } = useScrollEdges();
@@ -386,7 +388,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
   function trophyCard(item: Card, featured = false) {
     const art = item.speciesId ? speciesArtId(item.speciesId, item.rarity ?? speciesRarity(item.speciesId)) : undefined;
     return <Surface tone="raised" style={[styles.specimen, featured && styles.featuredSpecimen]}>
-      <TrophyCloche artId={art ?? ''} size={featured ? 288 : 80} lit={item.mark !== 'empty'} />
+      <TrophyCloche artId={art ?? ''} size={featured ? 288 : 80} lit={item.mark !== 'empty'} serial={serials.get(item.id)} />
       {item.mark === 'empty' ? <Body muted style={styles.pedestalHint}>Preserve a specimen</Body> : <>
         <Body style={[styles.pedestalHint, featured && styles.plaque]}>
           {item.mark === 'heirloom' ? 'Starfruit Heirloom' : art ? displayName(art) : 'Specimen'}
@@ -404,7 +406,8 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
         contentContainerStyle={styles.domeContent} columnWrapperStyle={styles.columns}
         ListHeaderComponent={<View style={styles.group}>
           {heading(pane, changePane, offline)}
-          <Label>Trophy Dome</Label>
+          <View style={styles.headingRow}><Label>Trophy Dome</Label>
+            <Button label="Almanac" icon="star" variant="secondary" compact onPress={() => router.push('/almanac')} /></View>
           <Body muted>Plants you’ve preserved. Greenhouse Pass adds {SKU_REGISTRY.bs_gh_pass_999.entitlements.exhibitionRows.count} display shelves.</Body>
           {me?.greenhousePassUntilMs != null && me.greenhousePassUntilMs > now && <Body>Your Greenhouse shelves are open.</Body>}
           {!offline && !snapshot?.hasOwnedTrophies && <Body muted>Showing trophies saved on this device.</Body>}

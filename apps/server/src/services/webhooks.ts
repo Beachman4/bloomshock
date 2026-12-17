@@ -72,9 +72,9 @@ function catalogProduct(productId: string, store: PurchaseStore | undefined): { 
   return undefined;
 }
 
-function pair(accountId: string, currency: 'hatch_ticket' | 'purchased_debt', delta: number): WalletPosting[];
+function pair(accountId: string, currency: 'hatch_ticket' | 'purchased_debt' | 'dust', delta: number): WalletPosting[];
 function pair(accountId: string, currency: 'dewdrops', delta: number, subledger: 'promo' | 'purchased'): WalletPosting[];
-function pair(accountId: string, currency: 'dewdrops' | 'hatch_ticket' | 'purchased_debt', delta: number,
+function pair(accountId: string, currency: 'dewdrops' | 'hatch_ticket' | 'purchased_debt' | 'dust', delta: number,
   subledger?: 'promo' | 'purchased'): WalletPosting[] {
   if (!delta) return [];
   const lines = [{ account: walletAccount(accountId), delta }, { account: 'system:revenuecat', delta: -delta }];
@@ -182,8 +182,10 @@ async function reconcileRefund(tx: Transaction, deps: AppDeps, purchase: Purchas
   const debt = purchase.purchased_dewdrops - revoked;
   const grants = await tx.find('entitlements', { purchase_id: purchase.id, redeemed_at: null, revoked_at: null });
   let tickets = 0;
+  let dust = 0;
   for (const grant of grants) {
     if (grant.kind === 'hatch_tickets') tickets += grant.quantity;
+    if (grant.kind === 'selector_dust') dust += grant.quantity;
     await tx.update('entitlements', grant.id, { revoked_at: now });
   }
   for (const row of await tx.find('item_inventory', { purchase_id: purchase.id, redeemed_at: null, revoked_at: null })) {
@@ -203,6 +205,7 @@ async function reconcileRefund(tx: Transaction, deps: AppDeps, purchase: Purchas
   });
   if (purchase.sku_id === passSku || purchase.sku_id === seasonSku) await syncPasses(tx, accountId, now);
   return [...pair(accountId, 'dewdrops', -revoked, 'purchased'), ...pair(accountId, 'purchased_debt', debt),
+    ...pair(accountId, 'dust', -Math.min(wallet.dust, dust)),
     ...pair(accountId, 'hatch_ticket', -Math.min(wallet.hatch_tickets, tickets))];
 }
 
@@ -269,6 +272,7 @@ async function transferPurchases(deps: AppDeps, event: RevenueCatEvent, payload:
         const purchases = await tx.find('purchases', { account_id: source, status: 'verified' },
           { lte: { purchased_at: timestamp }, orderBy: [['purchased_at', 'asc']] });
         let hatchTickets = 0;
+        let dust = 0;
         let purchased = 0;
         let carriedGreenhouse = false;
         for (const grant of await tx.find('entitlements', { account_id: source, purchase_id: null, revoked_at: null, redeemed_at: null },
@@ -290,7 +294,15 @@ async function transferPurchases(deps: AppDeps, event: RevenueCatEvent, payload:
             transferred_at: timestamp });
           purchased += Math.min(wallet.dewdrops_purchased - purchased, purchase.purchased_dewdrops);
           for (const grant of active) {
-            await tx.update('entitlements', grant.id, { account_id: destination });
+            if (grant.kind === 'selector_dust') {
+              const remaining = Math.min(wallet.dust - dust, grant.quantity);
+              dust += remaining;
+              if (!remaining) {
+                await tx.update('entitlements', grant.id, { redeemed_at: now });
+                continue;
+              }
+              await tx.update('entitlements', grant.id, { account_id: destination, quantity: remaining });
+            } else await tx.update('entitlements', grant.id, { account_id: destination });
             if (grant.kind === 'hatch_tickets') hatchTickets += grant.quantity;
             if (grant.kind === 'greenhouse_pass') carriedGreenhouse = true;
             for (const mail of await tx.find('mailbox', { entitlement_id: grant.id, claimed_at: null })) {
@@ -303,6 +315,7 @@ async function transferPurchases(deps: AppDeps, event: RevenueCatEvent, payload:
         hatchTickets = Math.min(hatchTickets, wallet.hatch_tickets);
         const destinationWallet = (await tx.get('wallets', destination))!;
         await applyPostings(tx, { txId: deps.ids.next(), nowMs: now, reason: 'purchase_transfer' }, [
+          ...pair(source, 'dust', -dust), ...pair(destination, 'dust', dust),
           ...pair(source, 'hatch_ticket', -hatchTickets), ...pair(destination, 'hatch_ticket', hatchTickets),
           ...pair(source, 'dewdrops', -purchased, 'purchased'), ...purchasedCredit(destinationWallet, purchased),
         ]);
@@ -437,6 +450,47 @@ export async function receiveRevenueCat(deps: AppDeps, event: RevenueCatEvent, p
       tx_id: txId, balance_delta: deltas(postings, account.id),
     });
     return finish();
+  });
+}
+
+const selector = SKU_REGISTRY.bs_starter_099.entitlements.epicSelector;
+export const epicChoices = Array.from({ length: selector.launchChoices }, (_, index) =>
+  'sp_epic_' + String(index + 1).padStart(2, '0'));
+
+export function redeemEpicSelector(deps: AppDeps, accountId: string, input: { inventoryId: string; speciesId: string }) {
+  return deps.store.transaction(async tx => {
+    const { accounts } = await lockEconomyAccounts(tx, [accountId]);
+    assertAccountActive(accounts.get(accountId)!);
+    const { inventoryId, speciesId } = input;
+    if (!epicChoices.includes(speciesId)) throw new HttpError(422, 'INVALID_EPIC', 'Choose a launch Epic.');
+    const token = await tx.get('item_inventory', inventoryId, { forUpdate: true });
+    if (!token || token.account_id !== accountId || token.item_id !== 'epic_selector' || token.quantity !== 1 ||
+        !token.purchase_id || !token.purchased_entitlement || token.revoked_at !== null || token.redeemed_at !== null) {
+      throw new HttpError(409, 'SELECTOR_UNAVAILABLE', 'This Epic selector is unavailable.');
+    }
+    const purchase = await tx.get('purchases', token.purchase_id);
+    if (purchase?.account_id !== accountId || purchase.status !== 'verified' ||
+        (purchase.sku_id !== 'bs_starter_099' && purchase.sku_id !== 'bs_starter_299')) {
+      throw new HttpError(409, 'SELECTOR_UNAVAILABLE', 'This Epic selector is unavailable.');
+    }
+    const now = deps.clock.now();
+    await tx.update('item_inventory', inventoryId, { redeemed_at: now });
+    const [duplicate] = await tx.find('seed_inventory', { account_id: accountId, species_id: speciesId, rarity: 'epic',
+      redeemed_at: null, revoked_at: null, exhibition_only: false }, { limit: 1 });
+    if (duplicate) {
+      const dust = selector.duplicateDust;
+      await tx.insert('entitlements', { id: deps.ids.next(), account_id: accountId, purchase_id: purchase.id,
+        kind: 'selector_dust', item_id: speciesId, quantity: dust, granted_at: now });
+      await applyPostings(tx, { txId: deps.ids.next(), nowMs: now, reason: 'epic_selector_duplicate' },
+        pair(accountId, 'dust', dust));
+      return { inventoryId, speciesId, seedId: null, duplicateDust: dust };
+    }
+    const seed = await tx.insert('seed_inventory', {
+      id: deps.ids.next(), account_id: accountId, species_id: speciesId, kind: 'flora', rarity: 'epic',
+      purchase_id: purchase.id, purchased_entitlement: true, acquired_at: now, source: 'epic_selector',
+      buy_price: ECONOMY.seedClasses.epic.cost,
+    });
+    return { inventoryId, speciesId, seedId: seed.id, duplicateDust: 0 };
   });
 }
 

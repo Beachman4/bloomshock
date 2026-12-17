@@ -3,21 +3,25 @@ import {
   type BoardSize, type SlotAllocator,
 } from '@bloomshock/art-pipeline';
 import { artReactions, artRecipe, speciesArtId } from './species';
+import { bucketSize, type Breakage, type WeightBucket } from './breakage';
 import type { ConservatoryOccupant } from './types';
 
-export interface SpriteSource { readonly id: string; readonly key: string; readonly artId: string; readonly reactions: ReturnType<typeof artReactions> }
+export interface SpriteSource { readonly id: string; readonly key: string; readonly artId: string; readonly reactions: ReturnType<typeof artReactions>;
+  readonly weightBucket?: WeightBucket }
 
 export function spriteSources(occupants: readonly ConservatoryOccupant[]): readonly SpriteSource[] {
   return occupants.map(occupant => {
     const artId = occupant.supportKind ?? (occupant.kind === 'titan' || occupant.footprint === 2 ? 'starfruit_titan'
       : speciesArtId(occupant.speciesId, occupant.rarity));
     const reactions = artReactions(occupant.reactions);
-    return { id: occupant.id, artId, reactions, key: spriteKey(artId, reactions) };
+    const { weightBucket } = occupant;
+    return { id: occupant.id, artId, reactions, key: spriteKey(artId, reactions, weightBucket),
+      ...(weightBucket ? { weightBucket } : {}) };
   });
 }
 
-export function spriteKey(artId: string, reactions: readonly string[]): string {
-  return [artId, ...reactions].join('-');
+export function spriteKey(artId: string, reactions: readonly string[], weightBucket: WeightBucket = 'under10'): string {
+  return [artId, ...reactions, ...(weightBucket === 'under10' ? [] : [weightBucket])].join('-');
 }
 
 export function pillarInset(width: number, archScale = 1) {
@@ -41,7 +45,7 @@ export function visibleGridLabel(size: BoardSize, unlocked?: readonly number[], 
 }
 
 export function boardScene(size: BoardSize, width: number, height: number, occupants: readonly ConservatoryOccupant[],
-  sources = spriteSources(occupants), unlocked?: readonly number[]) {
+  sources = spriteSources(occupants), unlocked?: readonly number[], breakage: readonly Breakage[] = []) {
   const { columns, rows, active, visibleRows } = visibleGrid(size, unlocked);
   const close = size === '2x2' && unlocked !== undefined && visibleRows.length === 1;
   const visibleCount = Math.max(1, visibleRows.length);
@@ -87,6 +91,7 @@ export function boardScene(size: BoardSize, width: number, height: number, occup
     stemAnchor: artRecipe(sources[index]!.artId)?.anchors?.stem_anchor ?? [0.5, 1],
   })));
   const recipes = new Map(sources.map(source => [source.id, artRecipe(source.artId)]));
+  const sizes = new Map(occupants.map(occupant => [occupant.id, bucketSize(occupant.weightBucket)]));
   const strikes = new Map(occupants.map(occupant => [occupant.id, occupant.strikes]));
   const placed = logical.occupants.map(occupant => {
     const recipe = recipes.get(occupant.id);
@@ -105,9 +110,10 @@ export function boardScene(size: BoardSize, width: number, height: number, occup
     const headroom = previous ? bottom - (previous.y + previous.height * 0.86) : bottom;
     const hero = recipe?.id === 'starfruit_titan';
     const plantScale = columns === 4 && !compact ? Math.min(1.9, strideY / cellSize) : 1;
+    const size = sizes.get(occupant.id)!;
     const spriteSize = close
-      ? Math.min(bottom - height * 0.12, front.width * (hero ? 1.96 : 1.68))
-      : Math.max(1, Math.min(headroom - (!previous && columns === 4 ? height * 0.065 : 0), footprint === 2 ? extent : front.width * 1.06 * plantScale));
+      ? Math.min(bottom - height * 0.12, front.width * (hero ? 1.96 : 1.68) * size)
+      : Math.max(1, Math.min(headroom - (!previous && columns === 4 ? height * 0.065 : 0), (footprint === 2 ? extent : front.width * 1.06 * plantScale) * size));
     const centerX = left.x + (extent - spriteSize) / 2;
     const spriteX = (close || plantScale > 1) && recipe ? recipe.layers.reduce((position, { bounds: [artX, , artWidth] }) =>
       Math.min(width - inset - (artX + artWidth) * spriteSize, Math.max(inset - artX * spriteSize, position)),
@@ -123,7 +129,7 @@ export function boardScene(size: BoardSize, width: number, height: number, occup
   });
   const byId = new Map(placed.map(occupant => [occupant.id, occupant]));
   return { ...logical, occupants: placed, cells: logical.cells.map(occupant => occupant && byId.get(occupant.id)),
-    trays, hitRects, active, benches, close, archScale };
+    trays, hitRects, active, benches, close, archScale, breakage };
 }
 
 export type BoardScene = ReturnType<typeof boardScene>;

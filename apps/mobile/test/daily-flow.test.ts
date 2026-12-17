@@ -1,6 +1,6 @@
-import { advanceDailyStorm, dailyStormClientView, dailyStormPar, dailyStormPhase, dailyStormShare, dailyStormThreats, decideDailyStorm, resolveStorm, utcDay } from '@bloomshock/engine';
+import { advanceDailyStorm, dailyStormClientView, dailyStormPar, dailyStormPhase, dailyStormEmoji, dailyStormThreats, decideDailyStorm, resolveStorm, utcDay } from '@bloomshock/engine';
 import { describe, expect, it } from 'vitest';
-import { confirmedDailyShare, runOutcome, stormOutcome } from '../src/daily/controller';
+import { confirmedDailyShare, dailyShareCard, runOutcome, stormOutcome } from '../src/daily/controller';
 import { beginPracticePlacement, decisionMs, nextTrayPiece, orderTray, effectiveThreats, forecastThreats, forecastThreatSteps, placementMs, placePractice, putPiece, restorePractice, revealPractice, scorePractice, skipEmptyPractice, stormMs, stormTiming, tray } from '../src/daily/controller';
 
 const start = 1_800_000_000_000;
@@ -132,9 +132,15 @@ describe('Daily Storm controller', () => {
     expect(dailyStormClientView(finished, finished.finishedAtMs!).phase).toBe('complete');
     expect(finished.storms).toHaveLength(5);
     const result = scorePractice(finished, { dayNumber: 41, code: 'share-code' });
-    const engineShare = dailyStormShare(41, 'share-code', finished.storms, result.score, result.par);
-    expect(result.share).toBe(engineShare.slice(0, engineShare.lastIndexOf(' · ') + 3) +
-      'https://bloomshock.the9grounds.com/d/41/share-code');
+    const lines = result.share!.split('\n');
+    expect(lines).toEqual(['Bloomshock Daily Storm #41', finished.storms.map(storm => dailyStormEmoji(storm)).join(''),
+      `${result.medal} · ${100 + result.parDelta}% of Par`, 'https://bloomshock.the9grounds.com/d/41/share-code']);
+    const card = (score: number, par = 1_000, code = 'abc') => dailyShareCard({ dayNumber: 41, code, storms: finished.storms, score, par });
+    expect(card(1_000)).toContain('\nStorm · 100% of Par\n');
+    expect(card(999)).toContain('\nGold · 99% of Par\n');
+    expect(card(1_250)).toContain('\nStorm · 125% of Par\n');
+    expect(card(0)).toContain('\nNo Medal · 0% of Par\n');
+    for (const bad of [card(1, 0), card(1, 1_000, 'practice'), card(1, 1_000, 'a/b')]) expect(bad).toBeNull();
     expect(scorePractice(finished).share).toBeNull();
     expect(result.percentile).toBeNull();
   });

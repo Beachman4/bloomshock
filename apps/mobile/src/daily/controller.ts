@@ -1,6 +1,6 @@
 import {
   advanceDailyStorm, completeDailyStorm, DAILY_STORM, dailyStormClientView, dailyStormMedal, dailyStormPhase,
-  dailyStormDecisionScore, dailyStormShare, dailyStormThreats, dailyStormTray, revealDailyStorm, resolveStorm, submitDailyStormPlacement,
+  dailyStormDecisionScore, dailyStormEmoji, dailyStormThreats, dailyStormTray, revealDailyStorm, resolveStorm, submitDailyStormPlacement,
   isFlora, pieceCell, updateDailyStormPlacement, validateBoard, type Board, type DailyStormAttempt, type Storm, type TrayPlacement, type Wind,
 } from '@bloomshock/engine';
 import { ApiProtocolError, record } from '../net/api';
@@ -167,6 +167,21 @@ export function skipEmptyPractice(attempt: DailyStormAttempt, now: number): Dail
   return advanceDailyStorm(current, Math.max(now, current.updatedAtMs, finish));
 }
 
+/** Four lines: the day, the five storms, the medal and the link. */
+export function dailyShareCard({ dayNumber, code, storms, score, par }: {
+  readonly dayNumber: number; readonly code: string; readonly storms: StormView['storms']; readonly score: number; readonly par: number;
+}): string | null {
+  if (!Number.isSafeInteger(dayNumber) || dayNumber < 1 || storms.length !== DAILY_STORM.stormCount || par <= 0 ||
+      !/^[A-Za-z0-9_-]{1,64}$/.test(code) || code === 'practice') return null;
+  const { medal, parDelta } = dailyStormMedal(score, par);
+  return [
+    `Bloomshock Daily Storm #${dayNumber}`,
+    storms.map(storm => dailyStormEmoji(storm)).join(''),
+    `${medal} · ${100 + parDelta}% of Par`,
+    `${WEB_BASE_URL}/d/${dayNumber}/${code}`,
+  ].join('\n');
+}
+
 export function scorePractice(attempt: DailyStormAttempt, share?: { dayNumber: number; code: string },
   preparedPar?: { forecast: readonly Storm[]; value: number }): StormResult {
   const { score, par, realizedAppraisal } = attempt.mode === 'practice' && attempt.finishedAtMs !== undefined &&
@@ -178,9 +193,7 @@ export function scorePractice(attempt: DailyStormAttempt, share?: { dayNumber: n
     }
     : completeDailyStorm(attempt);
   return { score, par, realizedAppraisal, ...dailyStormMedal(score, par), percentile: null,
-    share: share && share.dayNumber > 0 && /^[A-Za-z0-9_-]{1,64}$/.test(share.code) && share.code !== 'practice'
-      ? dailyStormShare(share.dayNumber, share.code, attempt.storms, score, par)
-        .replace(/\S+\/d\/\S+$/, () => `${WEB_BASE_URL}/d/${share.dayNumber}/${share.code}`) : null };
+    share: share ? dailyShareCard({ ...share, storms: attempt.storms, score, par }) : null };
 }
 
 export function orderTray(placed: ReadonlySet<string>) {

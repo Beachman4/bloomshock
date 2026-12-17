@@ -41,6 +41,7 @@ export interface ChallengeRecordsRow {
   account_id: string;
   version: ChallengeRecord['version'];
   created_at: number;
+  appraisal: number | null;
   preview: ChallengeRecord['preview'];
   committed_result: ChallengeRecord['committedResult'];
 }
@@ -76,11 +77,28 @@ export const launchTables = {
     unique: [{ columns: ['recipe_id', 'serial'] }],
     appendOnly: true,
   }),
+  founding_discoveries: table<{ account_id: string; discovered_at: number }>()({
+    key: ['account_id'], columns: { account_id: owner, discovered_at: { type: 'n' } },
+  }),
+  dare_choices: table<{ code: string; recipient_hash: string; choice: 'harvest' | 'hold'; created_at: number }>()({
+    key: ['code', 'recipient_hash'], appendOnly: true,
+    columns: {
+      code: { type: 's', reference: ['challenge_records', 'code'] }, recipient_hash: { type: 's' },
+      choice: { type: 's' }, created_at: { type: 'n' },
+    },
+  }),
+  dare_tallies: table<{ code: string; held_count: number; cashed_count: number; survived_count: number }>()({
+    key: ['code'],
+    columns: {
+      code: { type: 's', reference: ['challenge_records', 'code'] },
+      held_count: { type: 'n', default: 0 }, cashed_count: { type: 'n', default: 0 }, survived_count: { type: 'n', default: 0 },
+    },
+  }),
   challenge_records: table<ChallengeRecordsRow>()({
     key: ['code'],
     columns: {
       code: { type: 's' }, account_id: owner, version: { type: 'i', default: 1 }, created_at: { type: 'n' },
-      preview: { type: 'j' }, committed_result: { type: 'j' },
+      appraisal: { type: 'n', nullable: true }, preview: { type: 'j' }, committed_result: { type: 'j' },
     },
     appendOnly: true,
   }),

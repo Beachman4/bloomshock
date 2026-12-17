@@ -24,7 +24,7 @@ export function resolveRewardedUnits(platform: string, configured: Partial<Recor
     incubator_boost: resolve('incubator_boost'),
     contract_fragment: resolve('contract_fragment'),
     post_raid_shield: resolve('post_raid_shield'),
-    restock_peek: unavailable,
-    shatter_seed: unavailable,
+    restock_peek: resolve('restock_peek'),
+    shatter_seed: resolve('shatter_seed'),
   };
 }

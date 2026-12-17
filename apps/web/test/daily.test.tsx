@@ -125,10 +125,11 @@ it('plays all five storms with placement, a harvest and timeout Hold, then copie
   });
 });
 
-it('opens ranked OneLink and attributes the click to the incoming Daily Storm share', () => {
+it('opens ranked OneLink and attributes the click to the incoming Daily Storm share', async () => {
   vi.stubEnv('VITE_ONELINK_URL', 'https://example.onelink.me/template');
   const { events, fetch } = setup('/d/' + (day - 2) + '/storm-42');
-  expect(fetch).not.toHaveBeenCalled();
+  await act(async () => {});
+  expect(fetch).toHaveBeenCalledWith('/v1/public/daily/storm-42', expect.objectContaining({ credentials: 'include' }));
   click('Start practice');
   tick(DAILY_STORM.totalSeconds * 1_000);
   const install = screen.getByRole('link', { name: /play ranked in app/i });

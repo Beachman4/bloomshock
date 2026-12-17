@@ -6,8 +6,9 @@ export function inviteAppLink(code: string) {
   return 'bloomshock://invite/' + encodeURIComponent(code);
 }
 
-export function installLink(artifact?: 'replay' | 'daily_storm' | 'sos' | 'invite', code?: string) {
-  const fallback = artifact === 'invite' && code ? '/get?invite=' + encodeURIComponent(code) : '/get';
+export function installLink(artifact?: 'replay' | 'daily_storm' | 'sos' | 'invite' | 'dare', code?: string) {
+  const fallback = artifact === 'dare' ? 'https://bloomshock.the9grounds.com/get'
+    : artifact === 'invite' && code ? '/get?invite=' + encodeURIComponent(code) : '/get';
   try {
     const url = new URL(import.meta.env.VITE_ONELINK_URL ?? '');
     if (url.protocol !== 'https:') return fallback;

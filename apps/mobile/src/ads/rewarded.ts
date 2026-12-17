@@ -16,8 +16,12 @@ export interface RewardedAdAdapter {
 export type RewardedAdStatus = 'idle' | 'loading' | 'showing' | 'dismissed' | 'pending' | 'submitted' | 'error';
 export type RewardedAdState = { status: RewardedAdStatus; error: string | null; request: string | null; presenting: boolean };
 
+/** These rewards belong to one plant, so the request has to name it. */
+const plantPlacements: ReadonlySet<AdPlacement> = new Set<AdPlacement>(['incubator_boost', 'shatter_seed']);
+export const needsPlant = (placement: AdPlacement) => plantPlacements.has(placement);
+
 export const rewardedAdRequest = (placement: AdPlacement, plantId?: string) =>
-  JSON.stringify([placement, placement === 'incubator_boost' ? plantId : undefined]);
+  JSON.stringify([placement, needsPlant(placement) ? plantId : undefined]);
 
 export const compensationMessage = "Your ad reward got stuck. It’s in your account now!";
 export const AD_REQUEST_TIMEOUT_MS = 120_000;
@@ -120,7 +124,7 @@ export function createRewardedAds(api: ApiClient, storage: StringStorage, nextId
       if (!account) { publish('error', 'Connect to watch an ad.'); return; }
       const unavailable = adapter.unavailableReason(placement);
       if (unavailable) { publish('error', unavailable); return; }
-      if (placement === 'incubator_boost' && !plantId) { publish('error', 'Choose a growing plant.'); return; }
+      if (needsPlant(placement) && !plantId) { publish('error', placement === 'shatter_seed' ? 'That plant isn’t available.' : 'Choose a growing plant.'); return; }
       playing = true;
       let earnedId: string | undefined;
       const controller = new AbortController();
@@ -134,7 +138,7 @@ export function createRewardedAds(api: ApiClient, storage: StringStorage, nextId
         const present = async () => {
           if (adapter.prepare) await adapter.prepare(signal);
           if (!stillActive()) throw new Error('Reconnect to watch an ad.');
-          const body = { placement, ...(placement === 'incubator_boost' ? { plantId } : {}) };
+          const body = { placement, ...(needsPlant(placement) ? { plantId } : {}) };
           const intent = JSON.stringify([account, body]);
           const key = retryStart?.intent === intent ? retryStart.key : nextId();
           retryStart = { intent, key };

@@ -9,11 +9,15 @@ const configured = Platform.OS === 'ios' ? {
   incubator_boost: process.env.EXPO_PUBLIC_ADMOB_IOS_INCUBATOR_BOOST_AD_UNIT_ID,
   contract_fragment: process.env.EXPO_PUBLIC_ADMOB_IOS_CONTRACT_FRAGMENT_AD_UNIT_ID,
   post_raid_shield: process.env.EXPO_PUBLIC_ADMOB_IOS_POST_RAID_SHIELD_AD_UNIT_ID,
+  restock_peek: process.env.EXPO_PUBLIC_ADMOB_IOS_RESTOCK_PEEK_AD_UNIT_ID,
+  shatter_seed: process.env.EXPO_PUBLIC_ADMOB_IOS_SHATTER_SEED_AD_UNIT_ID,
 } : {
   harvest_bonus: process.env.EXPO_PUBLIC_ADMOB_ANDROID_HARVEST_BONUS_AD_UNIT_ID,
   incubator_boost: process.env.EXPO_PUBLIC_ADMOB_ANDROID_INCUBATOR_BOOST_AD_UNIT_ID,
   contract_fragment: process.env.EXPO_PUBLIC_ADMOB_ANDROID_CONTRACT_FRAGMENT_AD_UNIT_ID,
   post_raid_shield: process.env.EXPO_PUBLIC_ADMOB_ANDROID_POST_RAID_SHIELD_AD_UNIT_ID,
+  restock_peek: process.env.EXPO_PUBLIC_ADMOB_ANDROID_RESTOCK_PEEK_AD_UNIT_ID,
+  shatter_seed: process.env.EXPO_PUBLIC_ADMOB_ANDROID_SHATTER_SEED_AD_UNIT_ID,
 };
 const units = resolveRewardedUnits(Platform.OS, configured,
   __DEV__ || (Platform.OS === 'android' && Constants.expoConfig?.extra?.bloomshockTesterBuild === true));

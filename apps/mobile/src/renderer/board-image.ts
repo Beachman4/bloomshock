@@ -6,6 +6,7 @@ import { PixelRatio } from 'react-native';
 import { artModule, loadArtPaths } from '../platform/art';
 import { drawArchitecture } from './architecture';
 import { ArtCache } from './artwork';
+import { breakageKey } from './breakage';
 import type { BoardScene } from './scene';
 
 const cacheDirectory = () => new Directory(Paths.cache, 'bloomshock-architecture-v2');
@@ -37,7 +38,7 @@ const stageImages = new ArtCache<SkImage>(4);
 export const STAGE_ART_TIMEOUT_MS = 1_500;
 
 export function useStageArchitecture(width: number, height: number, layout: BoardScene, ready: boolean) {
-  const key = [width, height, ...layout.active].join(':');
+  const key = [width, height, ...layout.active, breakageKey(layout.breakage)].join(':');
   const [last, setLast] = useState<{ key: string; image: SkImage }>();
   const [failedKey, setFailedKey] = useState<string>();
   const cached = ready ? stageImages.get(key) : undefined;
@@ -87,7 +88,8 @@ function architectureFile(board: string, width: number, height: number, layout: 
     const artVersion = Asset.fromModule(artModule).hash;
     if (!artVersion) return undefined;
     const mask = layout.active.map(open => open ? '1' : '0').join('');
-    const key = [artVersion, board, width, height, PixelRatio.get(), mask].join('-');
+    const damage = breakageKey(layout.breakage);
+    const key = [artVersion, board, width, height, PixelRatio.get(), mask, ...(damage ? [damage] : [])].join('-');
     return new File(cacheDirectory(), key + '.png');
   } catch { return undefined; }
 }

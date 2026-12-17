@@ -6,6 +6,7 @@
   "scripts": {
     "start": "expo start",
     "typecheck": "tsc -p .",
+    "test": "vitest run --root ../.. apps/mobile",
     "export:android": "expo export --platform android",
     "android": "expo run:android",
     "ios": "expo run:ios"

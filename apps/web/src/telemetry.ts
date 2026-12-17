@@ -4,11 +4,17 @@ import { apiUrl } from './api';
 
 const cookie = 'anon_web_id';
 export function anonymousId() {
-  const current = document.cookie.match(/(?:^|;\s*)anon_web_id=([A-Za-z0-9_-]+)(?=;|$)/)?.[1];
-  if (current) return current;
-  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
-  document.cookie = cookie + '=' + id + '; Path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
-  return document.cookie.match(/(?:^|;\s*)anon_web_id=([A-Za-z0-9_-]+)(?=;|$)/)?.[1];
+  const read = () => document.cookie.match(/(?:^|;\s*)anon_web_id=([A-Za-z0-9_-]{1,64})(?=;|$)/)?.[1];
+  try {
+    const current = read();
+    if (current) return current;
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+    document.cookie = cookie + '=' + id + '; Path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
+    return read();
+  } catch {
+    // Embedded browsers can block cookie access. Dare votes also support server-side deduplication.
+    return undefined;
+  }
 }
 
 type EventDetail = AnonymousWebEvent extends infer Event

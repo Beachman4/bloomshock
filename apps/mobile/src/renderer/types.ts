@@ -7,7 +7,9 @@ export interface AtlasFrame {
 }
 
 ﻿import type { BoardSize, ReactionId, Rarity } from '@bloomshock/art-pipeline';
-import type { StormEvent, Weather, Wind } from '@bloomshock/engine';
+import type { CascadeBeat, StormEvent, Weather, Wind } from '@bloomshock/engine';
+import type { Breakage, WeightBucket } from './breakage';
+import type { CompanionMood } from './companion';
 
 export type SupportKind = 'copper_reed' | 'mist_fern' | 'canopy';
 export interface ConservatoryOccupant {
@@ -20,19 +22,27 @@ export interface ConservatoryOccupant {
   readonly footprint?: 1 | 2;
   readonly kind?: 'flora' | 'titan' | SupportKind;
   readonly supportKind?: SupportKind;
+  readonly weightBucket?: WeightBucket;
 }
 export interface CanvasStrike {
   readonly atMs: number;
   readonly weather?: Weather | undefined;
   readonly events: readonly StormEvent[];
   readonly targetCell?: number | undefined;
+  /** One moment of a cascade, drawn instead of `events`. */
+  readonly beats?: readonly CascadeBeat[];
+}
+export interface CanvasCascade {
+  readonly frozen: readonly number[];
+  readonly heartbeat: readonly number[];
+  readonly total: number;
 }
 export interface CanvasDropPoint { readonly x: number; readonly y: number }
 export interface CanvasPop {
   readonly id: string;
   readonly cell: number;
   readonly text: string;
-  readonly tone?: 'gold' | 'teal' | 'crimson';
+  readonly tone?: 'gold' | 'teal' | 'crimson' | 'crystal';
 }
 export interface ConservatoryCanvasProps {
   readonly boardSize: BoardSize;
@@ -52,6 +62,12 @@ export interface ConservatoryCanvasProps {
   readonly arc?: { readonly fromCell: number; readonly toCell: number } | undefined;
   readonly pops?: readonly CanvasPop[] | undefined;
   readonly strikeEvents?: readonly CanvasStrike[] | undefined;
+  readonly cascade?: CanvasCascade | undefined;
+  /** While set, a tap anywhere on the board ends the cascade. */
+  readonly onCascadeSkip?: (() => void) | undefined;
+  readonly breakage?: readonly Breakage[] | undefined;
+  /** A pet on the arch. It has no effect on any odds or payout. */
+  readonly companion?: { readonly artId: string; readonly mood: CompanionMood } | undefined;
   readonly selectedCell?: number | null | undefined;
   readonly unlockedCells?: readonly number[] | undefined;
   readonly onCellPress?: ((cell: number) => void) | undefined;

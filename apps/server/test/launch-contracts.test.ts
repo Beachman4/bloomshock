@@ -38,11 +38,11 @@ describe.each(['memory', 'pglite'] as const)('launch endpoints (%s)', store => {
     try {
       const who = await h.guest();
       const event = { account_id: who.accountId, cohort_id: 'client', ts_ms: h.clock.now(), tx_id: 'request',
-        config_version: 'test-v1', balance_delta: [], event: 'install_attributed', properties: { channel: '🌱' } };
+        config_version: 'test-v1', balance_delta: [], event: 'share_artifact_exported', properties: { artifact_type: '🌱' } };
       const response = await h.authed(who, { method: 'POST', url: '/v1/telemetry', payload: { events: [
         { ...event, tx_id: 'a\u0000b' },
-        { ...event, properties: { channel: 'a\ud800b' } },
-        { ...event, properties: { channel: 'a\udc00b' } },
+        { ...event, properties: { artifact_type: 'a\ud800b' } },
+        { ...event, properties: { artifact_type: 'a\udc00b' } },
         { ...event, cohort_id: 'a\u0000b' },
         event,
       ] } });
@@ -50,7 +50,7 @@ describe.each(['memory', 'pglite'] as const)('launch endpoints (%s)', store => {
       expect(response.json()).toEqual({ accepted: 1, rejected: 4 });
       const rows = await h.store.read(tx => tx.find('telemetry_events', { account_id: who.accountId }));
       expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ payload: { properties: { channel: '🌱' } } });
+      expect(rows[0]).toMatchObject({ payload: { properties: { artifact_type: '🌱' } } });
     } finally { await h.close(); }
   }, 20_000);
 

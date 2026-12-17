@@ -10,6 +10,7 @@ export function starterOffer(storage: StringStorage, accountId: string, firstHar
   catch { /* An invalid cache carries no activity. */ }
   const eligible = firstHarvestAtMs !== undefined && firstHarvestAtMs <= nowMs && !activity.purchased;
   return {
+    purchased: activity.purchased === true,
     visible: canShowOffer(eligible, nowMs, activity, unsolicited),
     shown: () => storage.set(activityKey(accountId), JSON.stringify({ ...activity, shownAt: [...activity.shownAt, nowMs].slice(-2) })),
     decline: () => storage.set(activityKey(accountId), JSON.stringify({ ...activity, declinedAt: nowMs })),

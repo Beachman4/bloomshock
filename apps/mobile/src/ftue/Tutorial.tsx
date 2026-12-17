@@ -11,6 +11,8 @@ import { playCue } from '../audio/manager';
 import { useAmbience, useAudioFocus, useLiveSiren, useScreenAudio } from '../audio/useAudio';
 import { HarvestHold } from '../conservatory/HarvestHold';
 import { useReducedMotion } from '../conservatory/preferences';
+import { useBreakage } from '../conservatory/useBreakage';
+import { revealedBucket } from '../renderer/breakage';
 import { FTUE_CONSIGNMENT_MS, FTUE_SIREN_MS, FTUE_WHAT_IF_MS,
   tutorialEclipseMultiplier, tutorialRaidReveals, tutorialRaidView, type FtueAction } from '../game/ftue';
 import type { GardenAction } from '../game/local-garden';
@@ -44,6 +46,7 @@ const titles: Record<FtueStep, string> = {
 const AppraisalText = Animated.createAnimatedComponent(TextInput);
 const startingBeds = [0, 1] as const;
 const unlockedWing = [0, 1, 2, 3] as const;
+const tutorialBeds = unlockedWing.map(cell => ({ cell, number: cell + 1 }));
 
 function Draggable({ onDrop, children, reduced }: PropsWithChildren<{
   onDrop: (point: CanvasDropPoint) => void; reduced: boolean;
@@ -131,13 +134,13 @@ export default function Tutorial() {
     const reactions = garden.events.flatMap(log => log.events.flatMap(event =>
       event.kind === 'resolution' && event.candidate.plant.id === piece.plant.id &&
         event.result.outcome === 'accepted' && event.candidate.plan.reaction.id ? [event.candidate.plan.reaction.id] : []));
+    const strikes = firstStormFrame === 'frost' && piece.plant.id === garden.ftue.primaryId ? ['frost'] : piece.plant.strikes;
     return [{
       id: piece.plant.id, cellId: piece.cells[0]!, speciesId: garden.species[piece.plant.id] ?? 'sp_common_01',
-      rarity: piece.plant.rarity,
-      strikes: firstStormFrame === 'frost' && piece.plant.id === garden.ftue.primaryId ? ['frost'] : piece.plant.strikes,
-      reactions,
+      rarity: piece.plant.rarity, strikes, reactions, weightBucket: revealedBucket(strikes.length, piece.plant.weightGrams),
     }];
   }), [board, garden.events, garden.species, garden.ftue.primaryId, firstStormFrame]);
+  const breakage = useBreakage(garden.userId, occupants, tutorialBeds);
   const dispatch = state.dispatch;
   const perform = useCallback((action: GardenAction) => {
     setError('');
@@ -307,7 +310,7 @@ export default function Tutorial() {
           <Consignment ready={elapsedConsignment} countdown={countdown} width={stageWidth} height={stageHeight} />
           : usesBoard && stageLayout && <Animated.View style={[styles.stageContent,
             pullBack && step !== 'push' && motion]}>
-          <ConservatoryCanvas width={stageWidth} height={stageHeight} boardSize="2x2" occupants={occupants}
+          <ConservatoryCanvas width={stageWidth} height={stageHeight} boardSize="2x2" occupants={occupants} breakage={breakage}
             unlockedCells={unlockedCells} foregroundFrost={step === 'first_storm' || firstStormFrame === 'frost'}
             paused={step === 'raid_ready'}
             arc={conducted ? { fromCell: 0, toCell: 1 } : undefined}

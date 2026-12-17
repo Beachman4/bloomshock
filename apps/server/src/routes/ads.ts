@@ -1,4 +1,4 @@
-import { ACTIVE_AD_PLACEMENTS } from '@bloomshock/telemetry';
+import { AD_PLACEMENTS } from '@bloomshock/telemetry';
 import type { AdPlacement } from '@bloomshock/telemetry';
 import { requireAuth } from '../auth.js';
 import { HttpError } from '../errors.js';
@@ -13,7 +13,7 @@ const identifier = { type: 'string', minLength: 1, maxLength: 256, pattern: '^[^
 export const adsRoutes: RoutePlugin = async (app, { deps }) => {
   app.post<{ Body: { placement: AdPlacement; plantId?: string } }>('/v1/ads/start', {
     schema: { body: { type: 'object', required: ['placement'], additionalProperties: false, properties: {
-      placement: { enum: ACTIVE_AD_PLACEMENTS }, plantId: identifier,
+      placement: { enum: AD_PLACEMENTS }, plantId: identifier,
     } } },
   }, async (request, reply) => {
     const account = requireAuth(request);

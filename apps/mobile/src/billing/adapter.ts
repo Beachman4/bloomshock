@@ -10,11 +10,13 @@ export interface BillingAdapter {
   products(productIds: readonly string[]): Promise<readonly BillingProduct[]>;
   purchase(productId: string): Promise<{ transactionId: string }>;
   restore(): Promise<void>;
+  /** Every product this player has ever bought, including one-time offers that cannot be restored. */
+  owned(): Promise<ReadonlySet<string>>;
 }
 
 export function unavailableBilling(reason: string): BillingAdapter {
   const unavailable = async () => { throw new Error(reason); };
-  return { availability: 'unavailable', reason, products: async () => [], purchase: unavailable, restore: unavailable };
+  return { availability: 'unavailable', reason, products: async () => [], purchase: unavailable, restore: unavailable, owned: async () => new Set() };
 }
 
 export async function loadBilling(

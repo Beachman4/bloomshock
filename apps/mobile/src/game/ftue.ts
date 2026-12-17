@@ -3,11 +3,14 @@ import {
   raidAttackerView, resolveRaid, resolveSingleStrike, rollWeight, startRaidGame, uniformDraw,
   type Plant, type RaidState, type StrikeWeather,
 } from '@bloomshock/engine';
+import { startFirstFront } from './racks';
 import type { FtueStep, GardenDeps, LocalGarden, Seed } from './model';
 import { recordStrike } from '../replay/record';
 
 const HARVEST_SUNCOINS = 500;
 const RAID_SUNCOINS = 100;
+/** Heavy enough to burst the roof. The product matches the original 400 at 5 kg, so every appraisal is unchanged. */
+export const FTUE_PLANT = { baseValue: 8, weightGrams: 250_000 } as const;
 export const FTUE_SIREN_MS = 10_000;
 export const FTUE_WHAT_IF_MS = 8_000;
 export const FTUE_CONSIGNMENT_MS = 4_000;
@@ -132,7 +135,7 @@ export function ftueAction(garden: LocalGarden, action: FtueAction, deps: Garden
       expect(garden, 'plant');
       return phase({ ...garden,
         offline: { ...garden.offline, board: { ...garden.offline.board, pieces: [
-          { kind: 'flora', cells: [0], plant: newPlant(garden.ftue.primaryId, 'mythic', 400, 5_000) },
+          { kind: 'flora', cells: [0], plant: newPlant(garden.ftue.primaryId, 'mythic', FTUE_PLANT.baseValue, FTUE_PLANT.weightGrams) },
           ...garden.offline.board.pieces,
         ] } },
         species: { ...garden.species, [garden.ftue.primaryId]: 'ftue_starfruit' },
@@ -193,7 +196,7 @@ export function ftueAction(garden: LocalGarden, action: FtueAction, deps: Garden
     }
     case 'complete':
       expect(garden, 'push');
-      return phase({ ...garden, gardenStartedAtMs: now }, 'complete');
+      return phase(startFirstFront({ ...garden, gardenStartedAtMs: now }, deps, now), 'complete');
   }
 }
 

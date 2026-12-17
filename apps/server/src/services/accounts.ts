@@ -7,6 +7,7 @@ import { checkHandle } from '../moderation/filter.js';
 import type { AppDeps } from '../runtime.js';
 import { StoreError } from '../store/index.js';
 import type { AccountsRow, Transaction } from '../store/index.js';
+import { writeTelemetry } from '../telemetry.js';
 import { leaveGuildMembership } from './guild.js';
 import { dailyContractProgress } from './progress.js';
 import { reportUtcOffset } from './quiet-hours.js';
@@ -105,6 +106,24 @@ export async function guestAccount(deps: AppDeps, deviceKey?: string, utcOffsetM
   return { accountId: account.id, token: issueSession(deps.config.jwtSecret, account.id, now, deps.config.sessionTtlMs) };
 }
 
+export function attributeInstall(deps: AppDeps, accountId: string, cohortId: string, channel = cohortId) {
+  if (cohortId.toLowerCase() === 'organic') {
+    throw new HttpError(400, 'INVALID_COHORT', 'Supply a campaign identifier.');
+  }
+  return deps.store.transaction(async tx => {
+    const account = await tx.get('accounts', accountId, { forUpdate: true });
+    if (!account) throw new StoreError('missing');
+    assertAccountActive(account);
+    if (account.cohort_id !== 'organic') return { cohortId: account.cohort_id, attributed: false };
+    await tx.update('accounts', accountId, { cohort_id: cohortId });
+    await writeTelemetry(tx, deps.ids, 'app', {
+      account_id: accountId, cohort_id: cohortId, ts_ms: deps.clock.now(), config_version: deps.config.configVersion,
+      tx_id: deps.ids.next(), balance_delta: [], event: 'install_attributed', properties: { channel },
+    });
+    return { cohortId, attributed: true };
+  });
+}
+
 export async function getMe(deps: AppDeps, accountId: string) {
   return deps.store.read(async reader => {
     const account = await reader.get('accounts', accountId);
@@ -123,6 +142,7 @@ export async function getMe(deps: AppDeps, accountId: string) {
     })).length : 0;
     return {
       id: accountId, handle: account.handle, createdAtMs: account.created_at, inviteCode: account.invite_code,
+      cohortId: account.cohort_id,
       rowId: account.row_id, guildId: account.guild_id, privacyEnabled: account.privacy_enabled,
       utcOffsetMinutes: account.utc_offset_minutes,
       quietHours: { startMinute: account.quiet_start_minute, durationMinutes: account.quiet_duration_minutes,
@@ -135,6 +155,7 @@ export async function getMe(deps: AppDeps, accountId: string) {
       activity: { activeDays: account.active_days, harvests: account.harvests, contracts: account.contracts },
       dailyContracts: await dailyContractProgress(reader, accountId, deps.clock.now()),
       raid: { charges: account.raid_charges, shields: account.shield_charges, immunityUntilMs: account.immunity_until,
+        onboardingImmunityUntilMs: account.onboarding_immunity_until,
         hasVoluntaryHold: account.first_voluntary_hold_at !== null, lanternBedId: account.lantern_bed_id },
       seasonEndMs: season?.resets_at ?? null, freeTrackTier,
       offerEligibility: { seasonPass: !!season && freeTrackTier >= pass.trigger.freeTier && account.season_pass_id !== season.id },

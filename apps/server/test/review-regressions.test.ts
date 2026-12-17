@@ -239,8 +239,8 @@ describe('server review regressions', () => {
         seedId: claim.acceleratedSproutSeedId, bedId: garden.beds[0].bedId,
       })).statusCode).toBe(200);
       expect((await post(h, guest, 'ftue/claim')).json()).toEqual(claim);
-      expect((await get(h, guest, 'sync/delta')).json().inventory.seeds.map((seed: { seedId: string }) => seed.seedId))
-        .toEqual([claim.welcomeMythicSeedId]);
+      const remaining = (await get(h, guest, 'sync/delta')).json().inventory.seeds;
+      expect(remaining).toEqual(inventory.seeds.filter((seed: { seedId: string }) => seed.seedId !== claim.acceleratedSproutSeedId));
     } finally { await h.close(); }
   });
 
@@ -531,6 +531,8 @@ describe('server review regressions', () => {
       for (const [index, owner] of shuffled.entries()) {
         const rival = shuffled[(index + (rng.nextDouble() < .5 ? 1 : 2)) % shuffled.length]!;
         const claim = await action(owner, 'ftue/claim');
+        // The defender's onboarding shield must expire before the player raid below.
+        h.clock.advance(testDay);
         for (let page = 0; ; page++) {
           const sync = await get(h, owner, 'sync/delta');
           expect(sync.statusCode, sync.body).toBe(200);

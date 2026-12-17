@@ -62,7 +62,7 @@ export function Home() {
           <p className="hero-line">Harvest before it shatters or a rival takes a cut.</p>
           <p>Plant strange flowers and let the weather mutate them. Harvest now, or risk one more storm?</p>
           <a className="button primary" href={dailyLink()}>Play Daily Storm <span aria-hidden="true">↗</span></a>
-          <small>Free {DAILY_STORM.totalSeconds}-second practice in your browser</small>
+          <small>30-second Ghost Dare or full {DAILY_STORM.totalSeconds}-second practice in your browser</small>
         </div>
         <PlantPlate species="stormvein_orchid" caption="Stormvein Orchid · Rare specimen" className="hero-plate" />
       </section>
@@ -128,7 +128,7 @@ export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
     <h2>Rewarded ads and notifications</h2>
     <p>Watching a Google AdMob rewarded ad is optional. Availability varies, and you get the reward once we confirm you finished the ad. Google’s UMP consent choices and Apple’s ATT permission, where applicable, are described in the <a href="/privacy">Privacy Policy</a> alongside how we use analytics, notifications, and account data. You can control push notifications through the app or your device settings.</p>
     <h2>Practice and shared links</h2>
-    <p>Daily Storm practice on the web uses the storm from the day before the date in the link, or a demo storm. Practice doesn’t count toward rankings. In the app, each account gets one ranked Daily Storm a day.</p>
+    <p>Daily Storm practice on the web uses archived storms or a demo storm. While a friend’s storm is active, you can challenge the Par Ghost on yesterday’s storm. Practice doesn’t count toward rankings. In the app, each account gets one ranked Daily Storm a day.</p>
     <h2>SOS help</h2>
     <p>We check that SOS help from the web is real. SOS taps and Standing Guard share the same limits. Demo help never changes a real raid. A Revenge Assist is cosmetic.</p>
     <h2>Player conduct</h2>

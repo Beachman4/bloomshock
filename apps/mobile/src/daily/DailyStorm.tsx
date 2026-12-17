@@ -3,7 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   advanceDailyStorm, CURRENCIES, DAILY_STORM, dailyStormBoard, dailyStormClientView, dailyStormPar, dailyStormPhase,
-  decideDailyStorm, isFlora, pieceCell,
+  decideDailyStorm, isFlora, pieceCell, utcDay,
   type DailyStormAttempt, type StormDecision, type TrayPlacement, type Wind,
 } from '@bloomshock/engine';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -29,7 +29,7 @@ import { Body, Button, CurrencyGlyph, formatCountdown, Icon, Label, Notice, Scre
 import { surfaceFills } from '../ui/surface';
 import { prepareStormImages, StormBoard, StormTray, useStormArtWarmup, weatherNames, windNames } from './Board';
 import {
-  beginPracticePlacement, chooseArchive, confirmedDailyShare, decodeArchived, decodeRankedStorm, decisionMs, effectiveThreats, forecastThreatSteps, placePractice, placementsFromBoard,
+  beginPracticePlacement, chooseArchive, confirmedDailyShare, dailyShareCard, decodeArchived, decodeRankedStorm, decisionMs, effectiveThreats, forecastThreatSteps, placePractice, placementsFromBoard,
   nextTrayPiece, putPiece, restorePractice, revealPractice, rankedPhase, runOutcome, scorePractice, skipEmptyPractice, stormOutcome, stormTiming, tray,
   type ArchivedStorm, type RankedStormView, type StormResult,
 } from './controller';
@@ -518,6 +518,10 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
     }
   };
 
+  const rankedCode = ranked?.result?.shareCode;
+  const share = (ranked?.result && rankedCode ? dailyShareCard({ dayNumber: ranked.dayNumber, code: rankedCode, storms: ranked.storms,
+    score: ranked.result.score, par: ranked.result.par }) : null) ?? result?.share;
+
   const copy = async (share: string, external: boolean) => {
     try {
       if (!external) {
@@ -526,9 +530,8 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
         return;
       }
       const { action } = await Share.share({ message: share });
-      const shareCode = ranked?.result?.shareCode;
-      if (ranked && shareCode && confirmedDailyShare(Platform.OS, action)) {
-        track('daily_storm_shared', { day: ranked.day, share_code: shareCode });
+      if (ranked && rankedCode && confirmedDailyShare(Platform.OS, action)) {
+        track('daily_storm_shared', { day: ranked.day, share_code: rankedCode });
         // The server records this event through the share endpoint, outside its client-ingestion allowlist.
         void api.request('/v1/daily-storm/share', record, { method: 'POST', body: { attemptId: ranked.attemptId } }).catch(() => undefined);
       }
@@ -761,9 +764,12 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
         {competitionResult?.points !== undefined && <Body>{competitionResult.points.toLocaleString()} points for your guild</Body>}
         {!ranked && !plan && <Button label={startingPractice ? 'Starting storm…' : 'Play another storm'}
           disabled={startingPractice} onPress={() => startPractice()} />}
-        {result.share && <View style={styles.actions}>
-          <View style={styles.action}><Button label={copied ? 'Copied' : 'Copy result'} variant="secondary" onPress={() => { void copy(result.share!, false); }} /></View>
-          <View style={styles.action}><Button label="Share result" onPress={() => { void copy(result.share!, true); }} /></View>
+        {share && ranked && <Body muted>{utcDay(liveNow) === ranked.day
+          ? 'Until midnight UTC, your link lets friends race the Par Ghost on yesterday’s storm. After that, they can race your run.'
+          : 'Your link lets friends race your run on this storm.'}</Body>}
+        {share && <View style={styles.actions}>
+          <View style={styles.action}><Button label={copied ? 'Copied' : 'Copy result'} variant="secondary" onPress={() => { void copy(share, false); }} /></View>
+          <View style={styles.action}><Button label="Share result" onPress={() => { void copy(share, true); }} /></View>
         </View>}
       </View>}
       <Button label={competition?.returnLabel ?? 'Back to Daily Storm'} variant="quiet" disabled={busy} onPress={replay} />

@@ -216,14 +216,14 @@ describe('garden actions', () => {
     } finally { await h.close(); }
   });
 
-  it('gates planting and harvest, consumes fertilizer or accelerated seeds, and keeps weight private until harvest', async () => {
+  it('gates planting and harvest, consumes fertilizer or accelerated seeds, and hides weight on early harvest', async () => {
     const h = await createHarness();
     try {
       const guest = await h.guest();
       await epochs(h, ['clear']);
       expect((await h.authed(guest, { method: 'POST', url: '/v1/ftue/claim', payload: {} })).statusCode).toBe(200);
       const seeds = await h.store.read(tx => tx.find('seed_inventory', { account_id: guest.accountId }));
-      const fast = seeds.find(seed => seed.growth_override_ms !== null)!;
+      const fast = seeds.find(seed => seed.source === 'ftue_accelerated_sprout')!;
       const [bed] = await h.store.read(tx => tx.find('beds', { account_id: guest.accountId, number: 1 }));
       const first = await useGarden(h, guest, 'plant', { seedId: fast.id, bedId: bed!.id }, 'plant');
       expect(first.statusCode, first.body).toBe(200);
@@ -236,7 +236,8 @@ describe('garden actions', () => {
       h.clock.advance(180_000);
       const harvest = await useGarden(h, guest, 'harvest', { plantId: planted.plantId });
       expect(harvest.statusCode, harvest.body).toBe(200);
-      expect(harvest.json()).toMatchObject({ weightGrams: expect.any(Number), trophy: { provenance: 'earned' } });
+      expect(harvest.json()).toMatchObject({ trophy: { provenance: 'earned' } });
+      expect(harvest.json()).not.toHaveProperty('weightGrams');
       expect((await h.store.read(tx => tx.get('seed_inventory', fast.id)))?.redeemed_at).not.toBeNull();
       h.clock.advance(2 * 86_400_000);
       const mythic = seeds.find(seed => seed.rarity === 'mythic')!;
