@@ -15,6 +15,7 @@ export interface ChampionshipSeasonRow {
   season_id: string;
   account_id: string;
   score: number;
+  final_rank: number | null;
 }
 
 export interface GuildCupAttemptRow extends AttemptSlot {
@@ -26,6 +27,8 @@ export interface GuildCupSeasonRow {
   season_id: string;
   guild_id: string;
   total: number;
+  final_rank: number | null;
+  final_member_count: number | null;
 }
 
 export interface GuildCupMemberRow {
@@ -57,13 +60,14 @@ export const competitiveModeTables = {
   }),
   championship_seasons: table<ChampionshipSeasonRow>()({
     key: ['season_id', 'account_id'],
-    columns: { season_id: season, account_id: account, score: { type: 'f' } },
+    columns: { season_id: season, account_id: account, score: { type: 'f' }, final_rank: { type: 'n', nullable: true } },
   }),
   guild_cup_attempts: table<GuildCupAttemptRow>()({
     key: slotKey, columns: { ...slot, guild_id: guild, points: { type: 'n' } },
   }),
   guild_cup_seasons: table<GuildCupSeasonRow>()({
-    key: ['season_id', 'guild_id'], columns: { ...guildSeason, total: { type: 'n' } },
+    key: ['season_id', 'guild_id'], columns: { ...guildSeason, total: { type: 'n' },
+      final_rank: { type: 'n', nullable: true }, final_member_count: { type: 'n', nullable: true } },
   }),
   guild_cup_members: table<GuildCupMemberRow>()({
     key: ['season_id', 'guild_id', 'account_id'],

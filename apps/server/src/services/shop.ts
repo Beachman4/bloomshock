@@ -310,7 +310,7 @@ export const shopJobs: readonly PeriodicJob[] = [
         return (await tx.find('bell_jar_sweeps', { finished: false }, { gt: { epoch_id: earliest }, limit: 1 }))[0];
       });
       if (!sweep || sweep.finished) return;
-      const page = await deps.store.read(tx => tx.find('accounts', { ejected_at: null }, {
+      const page = await deps.store.read(tx => tx.find('accounts', { ejected_at: null, deleted_at: null }, {
         ...(sweep.last_account_id === null ? {} : { gt: { id: sweep.last_account_id } }),
         lte: { created_at: sweep.epoch_id * shopEpochMs }, limit: sweepPageSize,
       }));

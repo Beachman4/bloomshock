@@ -226,7 +226,7 @@ async function deliverAfterReceipt(deps: AppDeps, durable: Attempt) {
     return await deps.store.transaction(async tx => {
       const account = await tx.get('accounts', durable.user_id, { forUpdate: true });
       const attempt = await tx.get('ad_reward_attempts', durable.attempt_id);
-      if (account?.ejected_at !== null || !attempt) return durable;
+      if (account?.ejected_at !== null || account.deleted_at !== null || !attempt) return durable;
       if (attempt.status === 'client_completed' && attempt.ssv_verified_at !== null) {
         return deliver(tx, deps, account, attempt, deps.clock.now(), false);
       }
@@ -261,7 +261,7 @@ export async function receiveAdSsv(deps: AppDeps, receipt: AdSsvReceipt) {
     result = await deps.store.transaction(async tx => {
       const account = await tx.get('accounts', user_id, { forUpdate: true });
       const previous = await tx.get('ad_reward_attempts', attempt_id);
-      if (account?.ejected_at !== null || previous?.user_id !== user_id ||
+      if (account?.ejected_at !== null || account.deleted_at !== null || previous?.user_id !== user_id ||
           (receipt.user_id !== undefined && receipt.user_id !== user_id)) return;
       const units = deps.config.admobAdUnitMap?.get(previous.placement);
       if (units && (!receipt.ad_unit || !units.includes(adUnitId(receipt.ad_unit)))) return;
@@ -309,7 +309,7 @@ export async function reconcileMissedAdRewards(deps: AppDeps, now: number, accou
       await deps.store.transaction(async tx => {
         const account = await tx.get('accounts', row.user_id, { forUpdate: true });
         const attempt = await tx.get('ad_reward_attempts', row.attempt_id);
-        if (account?.ejected_at !== null || !attempt) return;
+        if (account?.ejected_at !== null || account.deleted_at !== null || !attempt) return;
         if ((attempt.status === 'ssv_verified' || attempt.status === 'client_completed') &&
             attempt.ssv_verified_at !== null && attempt.ssv_verified_at <= cutoff) {
           await deliver(tx, deps, account, attempt, now, true);

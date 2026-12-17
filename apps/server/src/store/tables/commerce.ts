@@ -106,6 +106,7 @@ export interface PurchasesRow {
   item_id: string | null;
   purchase_scope: string | null;
   purchased_at: number;
+  transferred_at: number | null;
   status: PurchaseStatus;
   purchased_dewdrops: number;
 }
@@ -127,6 +128,7 @@ export interface EntitlementsRow {
   kind: string;
   quantity: number;
   granted_at: number;
+  transferred_at: number | null;
   expires_at: number | null;
   redeemed_at: number | null;
   revoked_at: number | null;
@@ -327,6 +329,7 @@ export const commerceTables = {
     item_id: { type: "s", nullable: true },
     purchase_scope: { type: "s", nullable: true },
     purchased_at: { type: "n" },
+    transferred_at: { type: "n", nullable: true },
     status: { type: "purchase_status", default: "verified" },
     purchased_dewdrops: { type: "n", default: 0 },
     },
@@ -354,6 +357,7 @@ export const commerceTables = {
     kind: { type: "s" },
     quantity: { type: "i", default: 1 },
     granted_at: { type: "n" },
+    transferred_at: { type: "n", nullable: true },
     expires_at: { type: "n", nullable: true },
     redeemed_at: { type: "n", nullable: true },
     revoked_at: { type: "n", nullable: true },

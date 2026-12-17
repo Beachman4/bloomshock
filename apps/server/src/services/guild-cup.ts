@@ -125,26 +125,30 @@ export function contributeGuildCup(deps: AppDeps, accountId: string, key: string
   });
 }
 
+export async function rankedGuildCup(tx: Reader, season: SeasonsRow, now: number) {
+  const standings = await tx.find('guild_cup_seasons', { season_id: season.id }, { orderBy: [['guild_id', 'asc']] });
+  const guildIds = standings.map(row => row.guild_id);
+  const guilds = await tx.find('guilds', {}, { in: { id: guildIds } });
+  const names = new Map(guilds.map(guild => [guild.id, guild.name]));
+  const membersByGuild = await seasonMembers(tx, guildIds, season, now);
+  const entries = standings.map(row => ({
+    guildId: row.guild_id, name: names.get(row.guild_id) ?? null,
+    ...normalizedGuild(row.total, membersByGuild.get(row.guild_id)),
+  }));
+  // Stable sort preserves the guild ID order used by both stores for exact ties.
+  entries.sort(compareNormalized);
+  let rank = 0;
+  return entries.map((entry, index) => {
+    if (index === 0 || compareNormalized(entries[index - 1]!, entry) !== 0) rank = index + 1;
+    return { ...entry, rank };
+  });
+}
+
 export function guildCupLeaderboard(deps: AppDeps, viewerId: string) {
   return deps.store.read(async tx => {
     const now = deps.clock.now();
     const season = await requireSeason(tx, now);
-    const standings = await tx.find('guild_cup_seasons', { season_id: season.id }, { orderBy: [['guild_id', 'asc']] });
-    const guildIds = standings.map(row => row.guild_id);
-    const guilds = await tx.find('guilds', {}, { in: { id: guildIds } });
-    const names = new Map(guilds.map(guild => [guild.id, guild.name]));
-    const membersByGuild = await seasonMembers(tx, guildIds, season, now);
-    const entries = standings.map(row => ({
-      guildId: row.guild_id, name: names.get(row.guild_id) ?? null,
-      ...normalizedGuild(row.total, membersByGuild.get(row.guild_id)),
-    }));
-    // Stable sort preserves the guild ID order used by both stores for exact ties.
-    entries.sort(compareNormalized);
-    let rank = 0;
-    const ranked = entries.map((entry, index) => {
-      if (index === 0 || compareNormalized(entries[index - 1]!, entry) !== 0) rank = index + 1;
-      return { ...entry, rank };
-    });
+    const ranked = await rankedGuildCup(tx, season, now);
     const account = await tx.get('accounts', viewerId);
     return { season: seasonView(season), entries: ranked.slice(0, 100),
       viewer: ranked.find(entry => entry.guildId === account?.guild_id) ?? null };

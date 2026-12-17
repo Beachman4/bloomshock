@@ -5,7 +5,7 @@ import { ApiClient } from '../net/api';
 import { ServerClock } from '../net/clock';
 import { connectEvents } from '../net/sse';
 import { createTelemetryDelivery, createTelemetryQueue } from '../net/telemetry';
-import { secureGuestKey, storage } from '../platform/native-storage';
+import { clearSecureGuestKey, secureGuestKey, storage } from '../platform/native-storage';
 import { createGardenStore, type GardenStore } from './store';
 
 export const serverClock = new ServerClock(Date.now);
@@ -15,6 +15,7 @@ export const gardenStore = createGardenStore({
   deps: { now: Date.now, random: Math.random, id: randomUUID, utcOffsetMinutes: atMs => -new Date(atMs).getTimezoneOffset() },
   storage,
   guestKey: secureGuestKey,
+  clearGuestKey: clearSecureGuestKey,
   api,
   enqueueTelemetry: (event, once) => telemetry.enqueue(event, 'server', once),
   openEvents: (onEvent, lastEventId) => connectEvents({ api, fetchStream: expoFetch, random: Math.random, onEvent, lastEventId }),

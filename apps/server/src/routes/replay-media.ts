@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AppDeps } from '../runtime.js';
 import { publicReplay } from '../services/public.js';
-import { replayNotFound } from '../services/replay-exports.js';
+import { replayExpiresAt, replayNotFound } from '../services/replay-exports.js';
 import { replayFilePattern, replayMediaPath } from '../services/replay-renderer.js';
 
 function byteRange(value: string, size: number) {
@@ -39,17 +39,21 @@ export async function replayMedia(deps: AppDeps, prefix: string,
   const localMedia = replayMediaPath + file;
   const replay = await publicReplay(deps, code);
   if (!('videoUrl' in replay) || replay.videoUrl !== localMedia) throw replayNotFound();
-  const published = await deps.store.read(async tx => {
+  const expiresAt = await deps.store.read(async tx => {
     const [job] = await tx.find('replay_exports', { share_code: code, status: 'ready' }, { limit: 1 });
     const share = await tx.get('share_replays', code);
-    return job && share?.account_id === job.account_id && share.media_url === localMedia;
+    if (job && share?.account_id === job.account_id && share.media_url === localMedia) {
+      return Math.min(replayExpiresAt(deps, job, share.created_at), share.expires_at ?? Infinity);
+    }
   });
-  if (!published) throw replayNotFound();
+  if (expiresAt === undefined || expiresAt <= deps.clock.now()) throw replayNotFound();
   const handle = await openMedia(deps.config.replayStorageDir, file);
   let streaming = false;
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) throw replayNotFound();
+    const remainingMs = expiresAt - deps.clock.now();
+    if (remainingMs <= 0) throw replayNotFound();
 
     reply.header('Accept-Ranges', 'bytes');
     const range = request.headers.range ? byteRange(request.headers.range, stat.size) : undefined;
@@ -61,7 +65,7 @@ export async function replayMedia(deps: AppDeps, prefix: string,
     }
     reply.type('video/mp4')
       .header('X-Content-Type-Options', 'nosniff')
-      .header('Cache-Control', 'public, max-age=31536000, immutable')
+      .header('Cache-Control', 'private, max-age=' + Math.min(300, Math.floor(remainingMs / 1_000)) + ', must-revalidate')
       .header('Content-Length', range ? range.end - range.start + 1 : stat.size);
     if (request.method === 'HEAD') return reply.send();
     const stream = handle.createReadStream(range);

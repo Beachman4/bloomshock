@@ -44,7 +44,7 @@ function vineLayerImage(slot: number, tell: RaidTellKind, layer: (typeof vineLay
 function compactGeometry(width: number, height: number, fontScale: number, rowCount: number) {
   const scale = Math.max(1, fontScale);
   const hudHeight = Math.ceil(57 * scale);
-  const footerHeight = Math.ceil(40 + 110 * scale);
+  const footerHeight = Math.ceil(44 + 126 * scale);
   const size = Math.floor(Math.max(44, (width - 2 * space.xs) / 3));
   const labelSpace = Math.ceil(20 * scale);
   const rowHeight = Math.max(labelSpace + 26, Math.floor(
@@ -276,7 +276,7 @@ const styles = StyleSheet.create({
   count: { color: colors.text, fontSize: 13 },
   clockHint: { color: colors.text, fontSize: 14 },
   footer: { gap: space.xs },
-  legend: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.trace, paddingTop: space.xs, gap: space.xs },
+  legend: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.trace, paddingVertical: space.xs, gap: space.xs },
   legendCard: { flex: 1, alignItems: 'center', paddingHorizontal: 2 },
   legendLabel: { color: colors.gold, fontSize: 13, letterSpacing: 0, textAlign: 'center' },
   detail: { fontSize: 13, textAlign: 'center' },

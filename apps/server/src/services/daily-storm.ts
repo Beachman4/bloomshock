@@ -193,21 +193,24 @@ async function entrantScores(tx: Reader, day: number, now: number): Promise<numb
   return rows.flatMap(attempt => attempt.score === null ? [] : [attempt.score]);
 }
 
-async function attemptView(tx: Reader, day: DailyStormDaysRow, row: DailyStormAttemptsRow,
+async function attemptView(tx: Reader, deps: AppDeps, day: DailyStormDaysRow, row: DailyStormAttemptsRow,
   state: DailyStormAttempt, now: number) {
   const ledger = row.ranked ? await tx.get('daily_storm_ledger', row.account_id) : undefined;
   const par = day.par ?? dailyStormPar(state.forecast);
   const scores = row.ranked && row.score !== null ? await entrantScores(tx, row.day, now) : undefined;
   const calendar = await stormCalendarDay(tx, row.day);
+  const shareUrl = row.share_code && calendar.dayNumber > 0 ? stormLink(calendar.dayNumber, row.share_code) : null;
+  const share = shareUrl && row.share_code && row.score !== null
+    ? dailyStormShare(calendar.dayNumber, row.share_code, state.storms, row.score, par, {
+      ...(scores ? { leaderboard: { utcDay: row.day, nowMs: now, entrantScores: scores } } : {}),
+    }) : null;
   const result = row.score === null ? null : {
     score: row.score, par, ...dailyStormMedal(row.score, par),
     realizedAppraisal: row.realized_appraisal,
     percentile: scores ? dailyStormPercentile(row.day, now, row.score, scores) : null,
-    share: row.share_code && calendar.dayNumber > 0 ? dailyStormShare(calendar.dayNumber, row.share_code, state.storms, row.score, par, {
-      ...(scores ? { leaderboard: { utcDay: row.day, nowMs: now, entrantScores: scores } } : {}),
-    }) : null,
+    share: share ? share.slice(0, share.lastIndexOf(' ') + 1) + deps.config.publicBaseUrl + shareUrl : null,
     shareCode: row.share_code,
-    shareUrl: row.share_code && calendar.dayNumber > 0 ? stormLink(calendar.dayNumber, row.share_code) : null,
+    shareUrl,
   };
   return {
     ...dailyStormClientView(state, now), ...calendar, attemptId: row.id, tray: dailyStormTray(),
@@ -248,7 +251,7 @@ export function revealStorm(deps: AppDeps, accountId: string, mode: DailyStormAt
       board: asJson(attempt.board), placement: asJson(attempt.placement), pending: {}, storms: [],
     });
     if (!row) throw new HttpError(409, 'ATTEMPT_UNAVAILABLE', 'This account or verified device has already revealed today’s ranked storm.');
-    return attemptView(tx, published, row, attempt, now);
+    return attemptView(tx, deps, published, row, attempt, now);
   });
 }
 
@@ -287,7 +290,7 @@ export async function stormAttempt(deps: AppDeps, accountId: string, attemptId: 
       failure = error;
     }
     const saved = await saveAttempt(tx, deps, account, day, row, state, previous);
-    return failure ? { failure } : { view: await attemptView(tx, day, saved, engineState(saved, day.seed), now) };
+    return failure ? { failure } : { view: await attemptView(tx, deps, day, saved, engineState(saved, day.seed), now) };
   });
   if (result.failure) throw result.failure;
   return result.view!;

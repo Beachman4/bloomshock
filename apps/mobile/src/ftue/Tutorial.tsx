@@ -1,9 +1,8 @@
 import type { RaidTellKind } from '@bloomshock/art-pipeline';
 import { isFlora, plantAppraisal, RAID, REACTION_CLASSES, STRIKE_MATH } from '@bloomshock/engine';
-import { ImageFormat } from '@shopify/react-native-skia';
 import { Redirect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, interpolate, runOnJS, useAnimatedProps, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -27,8 +26,6 @@ import { storage } from '../platform/native-storage';
 import { requestPushAfterFtue } from '../platform/notifications';
 import { prepareRaidPreview, prewarmVinePictures, RaidVines, type RaidPreviewArt } from '../raid/Vines';
 import { ConservatoryCanvas, type CanvasDropPoint, type ConservatoryOccupant } from '../renderer/ConservatoryCanvas';
-import { rasterBoard } from '../renderer/board-image';
-import { drawFrostRime } from '../renderer/frost-rime';
 import { boardCellAt, boardScene } from '../renderer/scene';
 import { colors, fonts, space } from '../theme';
 import { Body, Button, Currency, CurrencyGlyph, formatCountdown, Label, Notice, NpcName, OfflineLabel, SurfaceBackdrop, Title } from '../ui';
@@ -87,8 +84,6 @@ export default function Tutorial() {
   const [firstStormFrame, setFirstStormFrame] = useState<'frost' | 'rain'>();
   const pullback = useSharedValue(0);
   const siren = useSharedValue(0);
-  const frostOpacity = useSharedValue(0.8);
-  const frostStyle = useAnimatedStyle(() => ({ opacity: frostOpacity.value }));
   const appraisalValue = useSharedValue(0);
   const appraisalProps = useAnimatedProps<TextInputProps & { text: string }>(() => {
     const value = String(Math.round(appraisalValue.value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -201,20 +196,6 @@ export default function Tutorial() {
   const unlockedCells = garden.unlockedBeds === 2 ? startingBeds : unlockedWing;
   const stageLayout = useMemo(() => stageHeight > 0 ? boardScene('2x2', stageWidth, stageHeight, [], [], unlockedCells)
     : undefined, [stageWidth, stageHeight, unlockedCells]);
-  const preparesFrost = step === 'first_storm' || step === 'lightning';
-  const frostRime = useMemo(() => {
-    if (!preparesFrost || !stageLayout) return undefined;
-    try {
-      const image = rasterBoard(stageWidth, stageHeight,
-        canvas => drawFrostRime(canvas, stageLayout, stageWidth, stageHeight), 1080);
-      try { return 'data:image/png;base64,' + image.encodeToBase64(ImageFormat.PNG); }
-      finally { image.dispose(); }
-    } catch { return undefined; }
-  }, [preparesFrost, stageLayout, stageWidth, stageHeight]);
-  useEffect(() => {
-    frostOpacity.value = firstStormFrame === 'frost' ? withTiming(1, { duration: reduced ? 0 : 100 }) : 0.8;
-    return () => cancelAnimation(frostOpacity);
-  }, [firstStormFrame, reduced, frostOpacity]);
   const seedBed = stageLayout?.trays[0];
   const seedHit = stageLayout?.hitRects[0];
   const dropSeed = (point: CanvasDropPoint) => {
@@ -327,17 +308,12 @@ export default function Tutorial() {
           : usesBoard && stageLayout && <Animated.View style={[styles.stageContent,
             pullBack && step !== 'push' && motion]}>
           <ConservatoryCanvas width={stageWidth} height={stageHeight} boardSize="2x2" occupants={occupants}
-            unlockedCells={unlockedCells}
+            unlockedCells={unlockedCells} foregroundFrost={step === 'first_storm' || firstStormFrame === 'frost'}
             paused={step === 'raid_ready'}
             arc={conducted ? { fromCell: 0, toCell: 1 } : undefined}
             strikeEvents={visibleEvents} reducedMotion={reduced} onBoardPaint={markBoardPainted} memoryArchitecture
             {...(weather ? { weather } : {})} {...(landing ? { dropPoint: landing } : {})}
             {...(lightningReady ? { onCellPress: performDrop, onCellDrop: performDrop } : {})} />
-          {frostRime && <View pointerEvents="none" style={[styles.stageContent, firstStormFrame !== 'frost' && styles.hidden]}>
-            <Animated.View style={[styles.stageContent, frostStyle]}>
-              <Image source={{ uri: frostRime }} style={StyleSheet.absoluteFill} resizeMode="stretch" fadeDuration={0} />
-            </Animated.View>
-          </View>}
           {step === 'siren' && <Animated.View pointerEvents="none" style={[styles.siren, sirenStyle]} />}
           {boardPainted && step === 'plant' && seedBed && seedHit && <>
             <BedSpotlight tray={seedBed} reduced={reduced} />
@@ -347,16 +323,17 @@ export default function Tutorial() {
           </>}
           {forecast && <IncomingWind wind={forecast.wind} name={weatherNames[forecast.weather]} />}
         </Animated.View>}
-        {raid && raidContentHeight > 0 && <View pointerEvents={step === 'raid' ? 'auto' : 'none'}
+        {raid && raidContentHeight > 0 && <ScrollView pointerEvents={step === 'raid' ? 'auto' : 'none'}
           importantForAccessibility={step === 'raid' ? 'auto' : 'no-hide-descendants'}
-          style={[styles.stageContent, styles.raid, { height: raidHeight }, step === 'raid_ready' && styles.hidden]}>
+          scrollEnabled={step === 'raid'} contentContainerStyle={styles.raid}
+          style={[styles.stageContent, step === 'raid_ready' && styles.hidden]}>
           <RaidVines game={raid} initialWidth={raidWidth} now={state.nowMs} compact preview={step === 'raid_ready'}
             previewArt={raidPreview?.key === raidPreviewKey ? raidPreview.art : undefined}
             prepared={raidPreview?.key === raidPreviewKey && !raidPreview.art ? false
               : preparedRaid?.key === raidGeometryKey ? preparedRaid.raster : undefined}
             paused={deadlineMs === undefined} maxHeight={raidContentHeight} reveals={tutorialRaidReveals(garden)}
             onCut={slot => tutorial({ kind: 'cut', slot })} />
-        </View>}
+        </ScrollView>}
         {usesBoard && !boardPainted && <View style={styles.loading} accessibilityRole="progressbar"
           accessibilityLabel="Preparing the glasshouse">
           <ActivityIndicator color={colors.gold} />
@@ -383,7 +360,7 @@ export default function Tutorial() {
             <Body style={styles.copy}>This glasshouse turns storms into priceless mutations. Plant your first Starfruit.</Body>
           </View>
           <Draggable reduced={reduced} onDrop={dropSeed}>
-            <Button label="Plant in Bed 1" disabled={!boardPainted} icon={<StarfruitSeed />} accessibilityHint="Tap or drag the seed onto Bed 1"
+            <Button label="Plant in Bed 1" disabled={!stageLayout} icon={<StarfruitSeed />} accessibilityHint="Tap or drag the seed onto Bed 1"
               onPress={() => tutorial({ kind: 'plant' })} />
           </Draggable>
         </>}
@@ -423,7 +400,10 @@ export default function Tutorial() {
           <Body style={styles.center}>Bigger house. Bigger storms.</Body>
           <Button label="Use North Wing Key" onPress={() => tutorial({ kind: 'north_wing' })} />
         </>}
-        {step === 'raid_ready' && <Button label="Start raid" onPress={() => tutorial({ kind: 'start_raid' })} />}
+        {step === 'raid_ready' && <>
+          <Body style={styles.copy}>Mara’s vines hide a Suncoin cache. Read their tells, make your cuts, then run.</Body>
+          <Button label="Start raid" onPress={() => tutorial({ kind: 'start_raid' })} />
+        </>}
         {step === 'raid' && <Button cue={false} label="Run now" variant="secondary" onPress={() => tutorial({ kind: 'leave_raid' })} />}
         {step === 'consignment' && <Button label={elapsedConsignment ? 'Claim seeds' : 'Consignment opening'}
           disabled={!elapsedConsignment} onPress={() => tutorial({ kind: 'claim_consignment' })} />}

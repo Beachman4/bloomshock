@@ -24,6 +24,8 @@ export const webhooksRoutes: RoutePlugin = async (app, { deps }) => {
         transaction_id: text, environment: { enum: ['PRODUCTION', 'SANDBOX'] },
         purchased_at_ms: timestamp, event_timestamp_ms: timestamp, expiration_at_ms: { anyOf: [timestamp, { type: 'null' }] },
         cancel_reason: { anyOf: [text, { type: 'null' }] }, quantity: { type: 'integer', minimum: 1, maximum: 1_000 },
+        transferred_from: { type: 'array', minItems: 1, maxItems: 100, items: text },
+        transferred_to: { type: 'array', minItems: 1, maxItems: 100, items: text },
       } },
     } } },
   }, async request => {

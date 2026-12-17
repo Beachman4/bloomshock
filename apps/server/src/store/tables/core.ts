@@ -21,6 +21,7 @@ export interface AccountsRow {
   utc_offset_minutes: number;
   privacy_enabled: boolean;
   ejected_at: number | null;
+  deleted_at: number | null;
   first_voluntary_hold_at: number | null;
   row_id: string | null;
   guild_id: string | null;
@@ -145,7 +146,31 @@ export interface SeasonsRow {
   settled_at: number | null;
 }
 
+export interface AccountDeletionRequestsRow {
+  id: string;
+  email: string;
+  account_id: string | null;
+  handle: string | null;
+  reason: string | null;
+  received_at: number;
+}
+
 export const coreTables = {
+  service_locks: table<{ name: string }>()({
+    key: ['name'],
+    columns: { name: { type: 's' } },
+  }),
+  account_deletion_requests: table<AccountDeletionRequestsRow>()({
+    key: ['id'],
+    columns: {
+      id: { type: 's' },
+      email: { type: 's' },
+      account_id: { type: 's', nullable: true },
+      handle: { type: 's', nullable: true },
+      reason: { type: 's', nullable: true },
+      received_at: { type: 'n' },
+    },
+  }),
   accounts: table<AccountsRow>()({
     key: ["id"],
     columns: {
@@ -168,6 +193,7 @@ export const coreTables = {
     utc_offset_minutes: { type: "z", default: 0 },
     privacy_enabled: { type: "b", default: false },
     ejected_at: { type: "n", nullable: true },
+    deleted_at: { type: "n", nullable: true },
     first_voluntary_hold_at: { type: "n", nullable: true },
     row_id: { type: "s", nullable: true },
     guild_id: { type: "s", nullable: true },

@@ -21,6 +21,7 @@ import { useRewardedAd } from '../ads/useRewardedAd';
 import { recordPicture, specimenPicture } from '../renderer/artwork';
 import { drawVine } from '../renderer/vine-art';
 import { speciesArtId } from '../renderer/SpecimenImage';
+import { WEB_BASE_URL } from '../links/web-url';
 import { displayName } from '../renderer/species';
 import { speciesRarity } from '../social/trophies';
 import { ArtworkSnapshot } from '../shop/StoreArtwork';
@@ -311,7 +312,7 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
     const link = await api.request('/v1/raid/sos/token', record, { method: 'POST', idempotencyKey: key,
       body: raidId ? { raidId } : {} });
     if (typeof link?.token !== 'string') throw new Error('The server did not issue a reinforcement link.');
-    await Share.share({ message: 'https://bloomshock.app/s/' + link.token });
+    await Share.share({ message: WEB_BASE_URL + '/s/' + link.token });
   });
 
   const recovery = (item: Revenge) => <View key={item.receiptId} style={styles.revenge}>

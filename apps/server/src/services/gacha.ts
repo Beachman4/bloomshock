@@ -4,8 +4,10 @@ import {
 } from '@bloomshock/engine';
 import type { HatchPosting, HatchRequest, HatchState, PetRarity } from '@bloomshock/engine';
 import type { BalanceDelta, InAppEnvelope } from '@bloomshock/telemetry';
+import { BlockList, isIP } from 'node:net';
 import { assertAccountActive } from '../auth.js';
 import { HttpError } from '../errors.js';
+import type { Config } from '../config.js';
 import { withIdempotency } from '../idempotency.js';
 import type { AppDeps } from '../runtime.js';
 import type { Reader, Transaction, WalletsRow } from '../store/index.js';
@@ -32,16 +34,32 @@ function incompleteMythics(state: HatchState) {
     (state.copies[id] ?? 0) < GACHA.fusionCopies[4]);
 }
 
-async function assertGachaRegion(deps: AppDeps, ip: string) {
+export function trustedGachaCountry(config: Config) {
+  const proxies = new BlockList();
+  for (const ip of config.gachaTrustedProxyIps) proxies.addAddress(ip, isIP(ip) === 6 ? 'ipv6' : 'ipv4');
+  return (peer: string | undefined, country: string | string[] | undefined): string | undefined => {
+    if (config.trustProxy !== 1 || !peer || !isIP(peer) ||
+        !proxies.check(peer, isIP(peer) === 6 ? 'ipv6' : 'ipv4') || country === undefined) return;
+    // A present but malformed proxy header must not fall back to an allowed market.
+    return typeof country === 'string' && /^[A-Za-z]{2}$/.test(country) ? country.toUpperCase() : '';
+  };
+}
+
+async function gachaRegion(deps: AppDeps, ip: string, trustedCountry?: string) {
   if (!deps.config.gachaRegions.length) return;
-  const region = await deps.resolveGachaRegion?.(ip);
+  return trustedCountry ?? await deps.resolveGachaRegion?.(ip).catch(() => '') ?? deps.config.gachaLaunchRegion;
+}
+
+function assertGachaRegion(deps: AppDeps, region: string | undefined) {
+  if (!deps.config.gachaRegions.length) return;
   if (!region || !deps.config.gachaRegions.includes(region.toUpperCase())) {
     throw new HttpError(403, 'HATCH_REGION_UNAVAILABLE', 'The Hatchery is unavailable in your region.');
   }
 }
 
-export async function getDisclosures(deps: AppDeps, accountId: string, ip: string, target?: string, acceptLanguage?: string) {
-  await assertGachaRegion(deps, ip);
+export async function getDisclosures(deps: AppDeps, accountId: string, ip: string, target?: string, acceptLanguage?: string,
+  trustedCountry?: string) {
+  assertGachaRegion(deps, await gachaRegion(deps, ip, trustedCountry));
   let formatter: Intl.NumberFormat;
   try { formatter = new Intl.NumberFormat(acceptLanguage?.split(',')[0]?.split(';')[0]?.trim() || 'en'); }
   catch { formatter = new Intl.NumberFormat('en'); }
@@ -119,17 +137,15 @@ async function consumePurchasedTickets(tx: Transaction, accountId: string, ticke
 
 export type PullInput = Omit<HatchRequest, 'accountId' | 'idempotencyKey'>;
 
-export async function pullHatch(deps: AppDeps, accountId: string, key: string, input: PullInput, ip: string) {
-  const region = deps.config.gachaRegions.length ? await deps.resolveGachaRegion?.(ip).catch(() => null) : undefined;
+export async function pullHatch(deps: AppDeps, accountId: string, key: string, input: PullInput, ip: string, trustedCountry?: string) {
+  const region = await gachaRegion(deps, ip, trustedCountry);
   return deps.store.transaction(async tx => {
     const { accounts, wallets } = await lockEconomyAccounts(tx, [accountId]);
     const account = accounts.get(accountId)!;
     assertAccountActive(account);
     const now = deps.clock.now();
     return withIdempotency(tx, { accountId, scope: 'gacha.pull', key, body: input, nowMs: now }, async () => {
-      if (deps.config.gachaRegions.length && (!region || !deps.config.gachaRegions.includes(region.toUpperCase()))) {
-        throw new HttpError(403, 'HATCH_REGION_UNAVAILABLE', 'The Hatchery is unavailable in your region.');
-      }
+      assertGachaRegion(deps, region);
       const { state, pity } = await loadHatch(tx, wallets.get(accountId)!);
       const { state: after, receipt } = resolveHatch(state, { ...input, accountId, idempotencyKey: key }, [], deps.random);
       await checkSpendLimit(tx, deps, accountId, now, receipt.postings);

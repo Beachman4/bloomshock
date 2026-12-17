@@ -262,7 +262,7 @@ export async function dispatchPush(deps: AppDeps, transport: PushTransport, jobI
     }
     const candidates: PushCandidate[] = [];
     for (const [accountId, account] of accounts) {
-      if (account.ejected_at !== null) continue;
+      if (account.ejected_at !== null || account.deleted_at !== null) continue;
       if (input.guildId && !input.accountIds &&
         !(await tx.find('guild_members', { guild_id: input.guildId, account_id: accountId, left_at: null }, { limit: 1 })).length) continue;
       const prefs = await tx.find('push_prefs', { account_id: accountId });

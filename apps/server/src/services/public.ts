@@ -4,11 +4,40 @@ import { HttpError } from '../errors.js';
 import { containsProfanity } from '../moderation/filter.js';
 import type { AppDeps } from '../runtime.js';
 import { writeTelemetry } from '../telemetry.js';
+import { accountDeletionRetentionDays } from './accounts.js';
 import { stormCalendarDay, stormLink } from './daily-storm.js';
-import { isBlocked, moderationContact, publicHandle } from './moderation.js';
+import { isBlocked, publicHandle } from './moderation.js';
 import { getSosPage } from './raid.js';
+import { replayExpired } from './replay-exports.js';
 
 const safeNumber = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+export interface AccountDeletionRequest {
+  email: string;
+  accountId?: string;
+  handle?: string;
+  reason?: string;
+}
+
+export async function recordAccountDeletionRequest(deps: AppDeps, input: AccountDeletionRequest) {
+  const email = input.email.trim();
+  const accountId = input.accountId?.trim() || null;
+  const handle = input.handle?.trim() || null;
+  const [local, domain, extra] = email.split('@');
+  const validEmail = local && local.length <= 64 && domain && extra === undefined &&
+    /^[a-z\d!#$%&'*+\/=?^_`{|}~-]+(?:\.[a-z\d!#$%&'*+\/=?^_`{|}~-]+)*$/i.test(local) &&
+    domain.includes('.') && domain.split('.').every(label => /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label));
+  if (!validEmail || (!accountId && !handle) ||
+      [email, accountId, handle, input.reason].some(value => value?.includes('\0'))) {
+    throw new HttpError(400, 'INVALID_DELETION_REQUEST', 'Provide a valid email and an account ID or handle.');
+  }
+  const requestId = deps.ids.next();
+  const receivedAtMs = deps.clock.now();
+  await deps.store.transaction(tx => tx.insert('account_deletion_requests', {
+    id: requestId, email, account_id: accountId, handle, reason: input.reason?.trim() || null, received_at: receivedAtMs,
+  }));
+  return { requestId, status: 'received', receivedAtMs, retentionWindowDays: accountDeletionRetentionDays };
+}
 
 function mediaUrl(value: string | null, accountId: string): string | undefined {
   if (!value || value.includes(accountId) || /[\u0000-\u0020\\]/.test(value)) return;
@@ -33,7 +62,7 @@ export function publicSos(deps: AppDeps, token: string) {
       ...(replay ? { replay: { seconds: replay.seconds, cuts: replay.cuts, trapped: replay.trapped } } : {}),
       ...(dailyStorm ? { dailyStormUrl: stormLink(dailyStorm.dayNumber, token), dailyStormApi: '/v1/daily-storm/yesterday',
         dailyStormDayNumber: dailyStorm.dayNumber, dailyStormUtcDay: dailyStorm.utcDay } : {}),
-      moderationContact,
+      moderationContact: deps.config.moderationEmail,
     };
   });
 }
@@ -45,8 +74,12 @@ export function publicReplay(deps: AppDeps, code: string, viewerId?: string) {
     if (!row || (row.expires_at !== null && row.expires_at <= now)) {
       throw new HttpError(404, 'REPLAY_NOT_FOUND', 'This replay is unavailable.');
     }
+    const [job] = await tx.find('replay_exports', { share_code: code, status: 'ready' }, { limit: 1 });
+    if (job?.account_id === row.account_id && replayExpired(deps, job, row.created_at)) {
+      throw new HttpError(404, 'REPLAY_NOT_FOUND', 'This replay is unavailable.');
+    }
     const account = await tx.get('accounts', row.account_id);
-    if (!account || account.ejected_at !== null || account.privacy_enabled ||
+    if (!account || account.ejected_at !== null || account.deleted_at !== null || account.privacy_enabled ||
       (viewerId && await isBlocked(tx, viewerId, row.account_id))) {
       throw new HttpError(404, 'REPLAY_NOT_FOUND', 'This replay is unavailable.');
     }
@@ -55,7 +88,7 @@ export function publicReplay(deps: AppDeps, code: string, viewerId?: string) {
     if (row.kind === 'daily_storm') {
       const calendar = await stormCalendarDay(tx, safeNumber(log.day) ? log.day : utcDay(row.created_at));
       return { code, outcome: row.kind, ...calendar, dailyStormUrl: stormLink(calendar.dayNumber, code),
-        dailyStormApi: '/v1/daily-storm/yesterday', moderationContact };
+        dailyStormApi: '/v1/daily-storm/yesterday', moderationContact: deps.config.moderationEmail };
     }
     const speciesId = typeof log.speciesId === 'string' && /^[a-z][a-z0-9_]{0,47}$/.test(log.speciesId) &&
       !log.speciesId.includes(row.account_id) ? log.speciesId : 'specimen';
@@ -71,7 +104,7 @@ export function publicReplay(deps: AppDeps, code: string, viewerId?: string) {
       appraisal: safeNumber(log.appraisal) ? log.appraisal : 0,
       weightGrams: safeNumber(log.weightGrams) ? log.weightGrams : 0,
       strikes, reactions, videoUrl: mediaUrl(row.media_url, row.account_id),
-      posterUrl: mediaUrl(row.poster_url, row.account_id), moderationContact,
+      posterUrl: mediaUrl(row.poster_url, row.account_id), moderationContact: deps.config.moderationEmail,
     };
   });
 }

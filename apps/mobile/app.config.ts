@@ -6,8 +6,32 @@ import { join } from 'node:path';
 process.env.EXPO_NO_METRO_WORKSPACE_ROOT = '1';
 
 const backgroundColor = '#0A0D10';
-const host = 'bloomshock.the9grounds.com';
+const host = new URL(process.env.EXPO_PUBLIC_WEB_BASE_URL?.trim() || 'https://bloomshock.the9grounds.com').hostname;
 const identifier = 'com.the9grounds.bloomshock';
+const testerBuild = process.env.BLOOMSHOCK_TESTER_SIGNING === '1';
+const storeBuild = process.env.APP_ENV === 'production' || process.env.EAS_BUILD_PROFILE === 'production' ||
+  (process.env.NODE_ENV === 'production' && !testerBuild);
+const androidAppId = (process.env.ADMOB_ANDROID_APP_ID || process.env.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID)?.trim();
+const iosAppId = (process.env.ADMOB_IOS_APP_ID || process.env.EXPO_PUBLIC_ADMOB_IOS_APP_ID)?.trim();
+
+if (storeBuild) {
+  const invalidIds: string[] = [];
+  for (const [platform, appId] of [['ANDROID', androidAppId], ['IOS', iosAppId]] as const) {
+    if (!appId || !/^ca-app-pub-(?!0{16})\d{16}~(?!0{10})\d{10}$/.test(appId) || appId.startsWith('ca-app-pub-3940256099942544~')) {
+      invalidIds.push(`EXPO_PUBLIC_ADMOB_${platform}_APP_ID`);
+    }
+    const seen = new Set<string>();
+    for (const placement of ['HARVEST_BONUS', 'INCUBATOR_BOOST', 'CONTRACT_FRAGMENT', 'POST_RAID_SHIELD']) {
+      const name = `EXPO_PUBLIC_ADMOB_${platform}_${placement}_AD_UNIT_ID`;
+      const id = process.env[name]?.trim();
+      if (!id || !/^ca-app-pub-(?!0{16})\d{16}\/(?!0{10})\d{10}$/.test(id) || id.startsWith('ca-app-pub-3940256099942544/') || seen.has(id)) {
+        invalidIds.push(name);
+      }
+      if (id) seen.add(id);
+    }
+  }
+  if (invalidIds.length) throw new Error('Set real, distinct production AdMob IDs for ' + invalidIds.join(', ') + '.');
+}
 const versionCode = Number(readFileSync(join(__dirname, 'android-version-code.txt'), 'utf8').trim());
 if (!Number.isSafeInteger(versionCode) || versionCode < 1 || versionCode > 2_100_000_000) {
   throw new Error('Invalid Android version code.');
@@ -24,7 +48,7 @@ const config: ExpoConfig = {
   jsEngine: 'hermes',
   icon: './assets/icon.png',
   // expo-constants serializes fresh public config during each Android Gradle build.
-  extra: { bloomshockTesterBuild: process.env.BLOOMSHOCK_TESTER_SIGNING === '1' },
+  extra: { bloomshockTesterBuild: testerBuild && !storeBuild },
   ios: {
     bundleIdentifier: identifier,
     associatedDomains: [`applinks:${host}`],
@@ -41,8 +65,9 @@ const config: ExpoConfig = {
   },
   plugins: [
     ['react-native-google-mobile-ads', {
-      androidAppId: process.env.ADMOB_ANDROID_APP_ID || process.env.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID || 'ca-app-pub-3940256099942544~3347511713',
-      iosAppId: process.env.EXPO_PUBLIC_ADMOB_IOS_APP_ID || 'ca-app-pub-3940256099942544~1458002511',
+      androidAppId: androidAppId || 'ca-app-pub-3940256099942544~3347511713',
+      iosAppId: iosAppId || 'ca-app-pub-3940256099942544~1458002511',
+      userTrackingUsageDescription: 'Allow Bloomshock to use your device identifier to measure rewarded ads.',
       delayAppMeasurementInit: true,
     }],
     'expo-router',

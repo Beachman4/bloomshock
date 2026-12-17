@@ -53,7 +53,7 @@ it('mounts the Swarm ASN directory and keeps API routes available with a missing
 }, 30_000);
 
 it('requires production replay and AdMob startup configuration', async () => {
-  expect(() => loadConfig({ ...productionEnv, PUBLIC_BASE_URL: undefined })).toThrow('PUBLIC_BASE_URL');
+  expect(loadConfig({ ...productionEnv, PUBLIC_BASE_URL: undefined }).publicBaseUrl).toBe('https://bloomshock.the9grounds.com');
   for (const origin of ['http://bloomshock.test', 'https://bloomshock.test/path', 'https://secret@bloomshock.test']) {
     expect(() => loadConfig({ ...productionEnv, PUBLIC_BASE_URL: origin })).toThrow('PUBLIC_BASE_URL');
   }

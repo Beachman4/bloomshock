@@ -17,13 +17,13 @@ const notice = (value: object, priority: string) => {
 };
 
 describe('public links', () => {
-  it.each(['bloomshock://', 'bloomshock:///', 'https://bloomshock.the9grounds.com/', 'https://bloomshock.app/'])('parses %s', host => {
+  it.each(['bloomshock://', 'bloomshock:///', 'https://bloomshock.the9grounds.com/'])('parses %s', host => {
     expect(parsePublicLink(host + 's/abc_def')).toEqual({ kind: 'sos', token: 'abc_def' });
     expect(parsePublicLink(host + 'r/a1-2')).toEqual({ kind: 'replay', code: 'a1-2' });
     expect(parsePublicLink(host + 'd/41/share')).toEqual({ kind: 'daily', day: 41, code: 'share' });
   });
-  it.each(['https://bloomshock.app.evil.test/s/x', 'http://bloomshock.app/r/x', 'bloomshock://r/a%2Fb',
-    'bloomshock://d/0/x', 'bloomshock://s/token/extra', 'https://bloomshock.app@evil.test/s/token'])('rejects %s', url => {
+  it.each(['https://bloomshock.the9grounds.com.evil.test/s/x', 'http://bloomshock.the9grounds.com/r/x', 'bloomshock://r/a%2Fb',
+    'bloomshock://d/0/x', 'bloomshock://s/token/extra', 'https://bloomshock.the9grounds.com@evil.test/s/token'])('rejects %s', url => {
     expect(parsePublicLink(url)).toBeUndefined();
   });
   it('recognizes the exact server-issued ranked entry ticket format', () => {

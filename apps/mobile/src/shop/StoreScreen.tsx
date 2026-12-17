@@ -6,6 +6,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { revenueCatBilling } from '../billing/revenuecat';
 import { api, gardenStore, serverClock, useGarden } from '../game/native-store';
+import { WEB_BASE_URL as legalSite } from '../links/web-url';
 import { ApiError, ApiProtocolError, ApiUnavailableError } from '../net/api';
 import { definitiveStatus, guildReservationKey } from '../net/intents';
 import { integer, object } from '../net/decode-fields';
@@ -24,7 +25,6 @@ import { bestValue, bundleBonus, dewdropPacks, featuredPackId, prestigeFootnote,
 import { StoreArtwork, type StoreArtworkTier } from './StoreArtwork';
 import { StoreOfferVisit } from './offer-visit';
 
-const legalSite = 'https://bloomshock.the9grounds.com';
 const starter = catalog.find(entry => entry.id === 'bs_starter_099')!;
 const productIds = catalog.filter(entry => entry.group !== 'Contextual offers' || entry.id === starter.id)
   .flatMap(entry => selectableProductIds(entry));

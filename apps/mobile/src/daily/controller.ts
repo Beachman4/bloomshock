@@ -4,6 +4,7 @@ import {
   isFlora, pieceCell, updateDailyStormPlacement, validateBoard, type Board, type DailyStormAttempt, type Storm, type TrayPlacement, type Wind,
 } from '@bloomshock/engine';
 import { ApiProtocolError, record } from '../net/api';
+import { WEB_BASE_URL } from '../links/web-url';
 
 export const placementMs = DAILY_STORM.placementSeconds * 1000;
 export const stormMs = DAILY_STORM.stormSeconds * 1000;
@@ -178,7 +179,8 @@ export function scorePractice(attempt: DailyStormAttempt, share?: { dayNumber: n
     : completeDailyStorm(attempt);
   return { score, par, realizedAppraisal, ...dailyStormMedal(score, par), percentile: null,
     share: share && share.dayNumber > 0 && /^[A-Za-z0-9_-]{1,64}$/.test(share.code) && share.code !== 'practice'
-      ? dailyStormShare(share.dayNumber, share.code, attempt.storms, score, par) : null };
+      ? dailyStormShare(share.dayNumber, share.code, attempt.storms, score, par)
+        .replace(/\S+\/d\/\S+$/, () => `${WEB_BASE_URL}/d/${share.dayNumber}/${share.code}`) : null };
 }
 
 export function orderTray(placed: ReadonlySet<string>) {

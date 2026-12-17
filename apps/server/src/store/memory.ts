@@ -120,9 +120,14 @@ function domainChecks(table: TableName, row: Data): boolean {
     case 'championship_attempts':
       return range(row.attempt_number, 1, 12) && range(row.score, 0, Number.MAX_VALUE);
     case 'championship_seasons':
-      return range(row.score, 0, Number.MAX_VALUE);
+      return range(row.score, 0, Number.MAX_VALUE) && (row.final_rank === null || range(row.final_rank, 1, Number.MAX_SAFE_INTEGER));
     case 'guild_cup_attempts':
       return range(row.attempt_number, 1, 3);
+    case 'guild_cup_seasons':
+      return (row.final_rank === null || range(row.final_rank, 1, Number.MAX_SAFE_INTEGER)) &&
+        (row.final_member_count === null || range(row.final_member_count, 1, Number.MAX_SAFE_INTEGER));
+    case 'account_deletion_requests':
+      return [row.account_id, row.handle].some(value => typeof value === 'string' && value.trim().length > 0);
     case 'ad_reward_attempts':
       return adAttemptChecks(row);
     case 'accounts':
@@ -184,7 +189,8 @@ class MemoryTransaction implements Transaction {
   }
 
   private isActiveAccount(id: unknown) {
-    return this.rows('accounts').get(JSON.stringify([id]))?.ejected_at === null;
+    const account = this.rows('accounts').get(JSON.stringify([id]));
+    return account?.ejected_at === null && account.deleted_at === null;
   }
 
   async raidBeaconCandidates(pivot: string, limit: number) {

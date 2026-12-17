@@ -249,7 +249,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
   const displayedRoster = banner ? hatchRoster(banner.rosterVersion) : [];
   const canAct = (offline || online) && !busy && !pending && (offline || !!profile && !!disclosure.data &&
     !balanceBlocked && !disclosure.isFetching && !disclosure.isError);
-  return <Screen compact gutter={16} scrollFade>
+  return <Screen compact gutter={16} scrollFade statusBarScrim>
     <Title>Hatchery</Title>
     {offline && <Notice>Practice only. Practice tickets, pets and pity stay in this offline collection.</Notice>}
     {message ? <Notice>{message}</Notice> : null}

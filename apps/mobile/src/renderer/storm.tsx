@@ -94,9 +94,10 @@ export function LightningGlass({ width, height, clock, reducedMotion }: {
   </Rect>;
 }
 
-export function StormAtmosphere({ layout, weather, wind, width, height, clock, reducedMotion }: {
+export function StormAtmosphere({ layout, weather, wind, width, height, clock, reducedMotion, showRime = true }: {
   layout: BoardScene; weather: Weather; wind: Wind; width: number; height: number; clock: SharedValue<number>;
   reducedMotion: boolean;
+  showRime?: boolean;
 }) {
   const rain = weather === 'rain' || weather === 'lightning';
   if (weather === 'clear') return null;
@@ -106,7 +107,7 @@ export function StormAtmosphere({ layout, weather, wind, width, height, clock, r
       <RadialGradient c={vec(width * 0.22, height * 0.27)} r={width * 0.68}
         colors={['#fe634849', '#df2a391b', '#df2a3900']} />
     </Rect>}
-    {weather === 'frost' && <FrostRime {...{ layout, width, height }} />}
+    {weather === 'frost' && showRime && <FrostRime {...{ layout, width, height }} />}
     <ParticleTile {...{ weather, wind, width, height, clock, reducedMotion }} near={false} />
     {rain && <>
       <ParticleTile {...{ weather, wind, width, height, clock, reducedMotion }} near />
@@ -131,7 +132,7 @@ export class AtmosphereBoundary extends Component<PropsWithChildren, { failed: b
   }
 }
 
-function FrostRime({ layout, width, height }: { layout: BoardScene; width: number; height: number }) {
+export function FrostRime({ layout, width, height }: { layout: BoardScene; width: number; height: number }) {
   const picture = useMemo(() => recordPicture(width, height, canvas => drawFrostRime(canvas, layout, width, height)),
     [height, layout, width]);
   return <Picture picture={picture} />;

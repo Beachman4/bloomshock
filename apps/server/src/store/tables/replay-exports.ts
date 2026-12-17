@@ -8,6 +8,7 @@ export interface ReplayExportsRow {
   strike_log: string;
   status: 'queued' | 'ready' | 'failed';
   created_at: number;
+  completed_at: number | null;
   available_at: number;
   lease_token: string | null;
   attempts: number;
@@ -32,6 +33,7 @@ export const replayExportTables = {
       strike_log: { type: 's' },
       status: { type: 'replay_export_status', default: 'queued' },
       created_at: { type: 'n' },
+      completed_at: { type: 'n', nullable: true },
       available_at: { type: 'n' },
       lease_token: { type: 's', nullable: true },
       attempts: { type: 'n', default: 0 },

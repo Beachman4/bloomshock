@@ -7,8 +7,8 @@ import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 
 import { strikeFeedback } from '../conservatory/view';
 import { useReducedMotion } from '../conservatory/preferences';
 import { ConservatoryCanvas, useWarmAtlas, type CanvasDropPoint, type ConservatoryOccupant } from '../renderer/ConservatoryCanvas';
-import { conservatoryFallback, useArchitectureImage } from '../renderer/board-image';
-import { dailyBedImage, dailySpecimenImages } from '../renderer/daily-art';
+import { useArchitectureImage } from '../renderer/board-image';
+import { conservatoryFallback, dailyBedImage, dailySpecimenImages } from '../renderer/daily-art';
 import type { AtlasFrame } from '../renderer/types';
 import { displayName } from '../renderer/species';
 import { boardScene, spriteKey } from '../renderer/scene';

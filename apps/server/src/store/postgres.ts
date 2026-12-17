@@ -65,7 +65,7 @@ class PostgresTransaction implements Transaction {
   async championshipRank(seasonId: string, score: number) {
     const { rows: [row] } = await this.query(
       'SELECT count(*) + 1 AS rank FROM championship_seasons AS s JOIN accounts AS a ON a.id = s.account_id ' +
-      'WHERE s.season_id = $1 AND s.score > $2 AND a.ejected_at IS NULL', [seasonId, score],
+      'WHERE s.season_id = $1 AND s.score > $2 AND a.ejected_at IS NULL AND a.deleted_at IS NULL', [seasonId, score],
     );
     const rank = Number(row?.rank);
     if (!Number.isSafeInteger(rank) || rank < 1) throw new StoreError('constraint');
@@ -75,7 +75,7 @@ class PostgresTransaction implements Transaction {
   async championshipStandings(seasonId: string, limit: number, offset: number) {
     const { rows } = await this.query(
       'SELECT s.* FROM championship_seasons AS s JOIN accounts AS a ON a.id = s.account_id ' +
-      'WHERE s.season_id = $1 AND a.ejected_at IS NULL ' +
+      'WHERE s.season_id = $1 AND a.ejected_at IS NULL AND a.deleted_at IS NULL ' +
       'ORDER BY s.score DESC, s.account_id COLLATE "C" LIMIT $2 OFFSET $3', [seasonId, limit, offset],
     );
     return rows.map(row => decode('championship_seasons', row));

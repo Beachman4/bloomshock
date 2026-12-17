@@ -11,7 +11,7 @@ pnpm exec vitest run apps/server
 
 A local process without `DATABASE_URL` uses the memory store. Production requires Postgres, `JWT_SECRET`, `SERVER_SECRET`, and `REVENUECAT_WEBHOOK_AUTH`. The API applies migrations under a Postgres advisory lock before accepting traffic or starting workers. Run the migration command separately when you need to apply the schema without starting the API.
 
-The first boot creates Season 1 and its Treasury. Set `SEASON_ONE_START_MS` to schedule its start using Unix milliseconds. Later boots keep the stored dates. Season 1 ends after 30 days, when the API logs an error and closes season-bound writes until rollover is available.
+The first boot creates Season 1 and its Treasury. Set `SEASON_ONE_START_MS` to schedule its start using Unix milliseconds. Later boots keep the stored dates. Startup and the rollover worker settle completed 30-day seasons before opening their successors. Each settlement records final Championship and Guild Cup standings and posts the Suncoin-to-Legacy conversion in the same transaction as the next season.
 
 Set `REDIS_URL` for BullMQ delivery, the push segment index, and event notifications. The index rebuilds from SQL, and dispatch checks caps and preferences in SQL before reserving deliveries. Core HTTP routes and SQL-backed event polling continue during a Redis outage.
 
@@ -41,7 +41,7 @@ Set `TEST_DATABASE_URL` to include the multi-connection Postgres tests. They cre
 
 ### Launch endpoint configuration
 
-Production requires `ADMOB_SSV_VERIFY_SIGNATURE=true` and `ADMOB_AD_UNIT_MAP` with all four placements. Each placement takes one ID or an array of IDs. IDs must be distinct across placements. Replace the Swarm placeholders before launch and retain the single quotes around the JSON in the Bash-sourced `.env`.
+Production requires `ADMOB_SSV_VERIFY_SIGNATURE=true` and `ADMOB_AD_UNIT_MAP` with all four placements. Each placement takes one full live ad unit ID or an array of IDs. IDs must be distinct across placements. Replace the Swarm placeholders before launch and retain the single quotes around the JSON in the Bash-sourced `.env`.
 
 ```json
 {"harvest_bonus":["ca-app-pub-123/101","102"],"incubator_boost":"201","contract_fragment":"301","post_raid_shield":"401"}
@@ -49,6 +49,10 @@ Production requires `ADMOB_SSV_VERIFY_SIGNATURE=true` and `ADMOB_AD_UNIT_MAP` wi
 
 Sync repeats `pendingAdCompensations` until the client acknowledges their attempt IDs at `POST /v1/ads/compensations/ack`.
 
-Replay export uses FFmpeg on PATH, a writable `REPLAY_STORAGE_DIR` (default `/data/replays`), and an HTTPS `PUBLIC_BASE_URL` origin in production. Swarm mounts a local named volume on the single VPS so both API replicas serve the same files. The production image includes DejaVu Sans. Set `REPLAY_FONT_PATH` to use another font file in a local environment. The public `bloomshock.app` host must serve the web replay page and forward both `/v1/` and `/media/replays/` to the API. The sample Swarm domain defaults to `bloomshock.the9grounds.com`.
+Replay export uses FFmpeg on PATH and a writable `REPLAY_STORAGE_DIR` (default `/data/replays`). Swarm mounts a local named volume on the single VPS so both API replicas serve the same files. The production image includes DejaVu Sans. Set `REPLAY_FONT_PATH` to use another font file in a local environment. `PUBLIC_BASE_URL` defaults to `https://bloomshock.the9grounds.com`. This host serves replay pages and forwards `/v1/` and `/media/replays/` to the API. `MODERATION_EMAIL` defaults to `moderation@bloomshock.the9grounds.com`.
 
-The export API returns a job to poll until ready. The worker checks storage and FFmpeg before advertising availability and supports one in-flight render per replica. Successful media responses are publicly cacheable for a year. Privacy changes and ejection deny subsequent origin requests. Existing cached copies may remain accessible until they expire. Files have no retention limit and disk usage grows with exports.
+The export API returns a job to poll until ready. `REPLAY_STORAGE_MAX_BYTES` defaults to 1 GiB for the shared volume and `REPLAY_RETENTION_MS` defaults to 30 days. Export workers reserve capacity before rendering and the retention worker removes expired media and stale orphan files. Successful media responses allow private caching for up to five minutes and require revalidation after that.
+
+API rate limits use Redis when `REDIS_URL` is set. Guest issuance and public deletion requests each have a separate per-IP limit. Configure them with `GUEST_ISSUANCE_REQUESTS_PER_MINUTE` (default 20) and `ACCOUNT_DELETION_REQUESTS_PER_MINUTE` (default 5).
+
+When `GACHA_ALLOWED_REGIONS` is set, configure `TRUST_PROXY=1` and the immediate proxy addresses in `GACHA_TRUSTED_PROXY_IPS` to accept `GACHA_COUNTRY_HEADER` (default `cf-ipcountry`). The proxy must replace client-supplied values. `GACHA_LAUNCH_REGION` supplies an explicit fallback for requests without trusted country data.

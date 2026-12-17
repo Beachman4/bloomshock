@@ -57,7 +57,7 @@ All local balances, plants, trophies and shop stock are demo data. Use `src/ui`'
 
 ## Rewarded ads
 
-Use distinct production rewarded units for the four placements on each platform.
+Store builds require production app IDs and distinct rewarded unit IDs for the four placements on each platform. Set `EXPO_PUBLIC_ADMOB_ANDROID_APP_ID` and `EXPO_PUBLIC_ADMOB_IOS_APP_ID`, or use their `ADMOB_ANDROID_APP_ID` and `ADMOB_IOS_APP_ID` aliases. Publish the UMP messages for each production app, including the iOS IDFA message for the ATT prompt.
 
 | Placement | Android | iOS |
 | --- | --- | --- |

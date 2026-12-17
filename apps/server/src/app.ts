@@ -3,9 +3,10 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import { EngineError } from '@bloomshock/engine';
+import { Redis } from 'ioredis';
 import { registerAuth, sessionAccountId } from './auth.js';
 import { HttpError } from './errors.js';
-import { MemoryRateLimiter } from './rate-limit.js';
+import { MemoryRateLimiter, RedisRateLimiter } from './rate-limit.js';
 import { accountRoutes } from './routes/accounts.js';
 import { gardenRoutes } from './routes/garden.js';
 import { shopRoutes } from './routes/shop.js';
@@ -30,13 +31,17 @@ import { replayNotFound } from './services/replay-exports.js';
 
 export type { AppDeps } from './runtime.js';
 
-export function buildApp(deps: AppDeps) {
-  const { config, clock } = deps;
+export function buildApp(runtime: AppDeps) {
+  const { config, clock } = runtime;
+  const redis = config.redisUrl && !runtime.limiter ? new Redis(config.redisUrl, {
+    lazyConnect: true, maxRetriesPerRequest: 1, connectTimeout: 2_000, commandTimeout: 2_000,
+  }) : undefined;
+  const limiter = runtime.limiter ?? (redis ? new RedisRateLimiter(redis) : new MemoryRateLimiter());
+  const deps = { ...runtime, limiter };
   if (config.environment === 'production' &&
     (deps.store.kind === 'memory' || !config.databaseUrl || !config.jwtSecret || !config.serverSecret || !config.revenueCatWebhookAuth)) {
     throw new Error('Production requires Postgres and configured authentication secrets.');
   }
-  const limiter = deps.limiter ?? new MemoryRateLimiter();
   const requestTimes = new WeakMap<IncomingMessage, string>();
   const app = Fastify({
     trustProxy: config.trustProxy === 1 ? (_address, hop) => hop === 0 : false,
@@ -58,6 +63,7 @@ export function buildApp(deps: AppDeps) {
       reply.raw.end(body);
     },
   });
+  if (redis) app.addHook('onClose', async () => { redis.disconnect(); });
 
   app.addHook('onRequest', async (request, reply) => {
     const time = String(clock.now());
@@ -87,9 +93,21 @@ export function buildApp(deps: AppDeps) {
       : webhook ? 'revenuecat' : accountId ? 'auth-ip:' + request.ip : 'public-ip:' + request.ip;
     const limit = route.admobSsvWebhook ? config.admobSsvRateLimit
       : webhook ? config.revenueCatRateLimit : accountId ? config.authenticatedIpRateLimit : config.rateLimit;
-    if ((accountId && !(await limiter.allow('account:' + accountId, now, config.rateLimit, 60_000))) ||
-        !(await limiter.allow(key, now, limit, 60_000))) {
-      throw new HttpError(429, 'RATE_LIMITED', 'Too many requests. Try again shortly.');
+    const limited = async (bucket: string, maximum: number) => {
+      let allowed: boolean;
+      try {
+        allowed = await limiter.allow(bucket, now, maximum, 60_000);
+      } catch (error) {
+        request.log.warn({ errorName: error instanceof Error ? error.name : 'UnknownError' }, 'Rate limiter unavailable');
+        throw new HttpError(503, 'RATE_LIMIT_UNAVAILABLE', 'Try again shortly.');
+      }
+      if (!allowed) throw new HttpError(429, 'RATE_LIMITED', 'Too many requests. Try again shortly.');
+    };
+    if (accountId) await limited('account:' + accountId, config.rateLimit);
+    await limited(key, limit);
+    if (route.strictRateLimit) {
+      const maximum = route.strictRateLimit === 'guest' ? config.guestIssuanceRateLimit : config.accountDeletionRequestRateLimit;
+      await limited(route.strictRateLimit + ':' + request.ip, maximum);
     }
   });
   registerAuth(app, deps);

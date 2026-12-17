@@ -6,6 +6,7 @@ import { ApiProtocolError, record, type ApiPath } from '../net/api';
 import { DefenderReplay } from '../raid/DefenderReplay';
 import { decodeReplay } from '../raid/service';
 import { SpecimenImage, speciesArtId } from '../renderer/SpecimenImage';
+import { WEB_BASE_URL } from './web-url';
 import { Body, Button, Currency, Label, Notice, Screen, Title } from '../ui';
 
 const ReplayPlayer = lazy(() => import('../replay/ReplayPlayer').then(module => ({ default: module.ReplayPlayer })));
@@ -30,7 +31,7 @@ export default function ReplayLanding({ code }: { code: string }) {
   }, [code]);
   const raid = decodeReplay(data?.replay);
   const media = typeof data?.videoUrl === 'string' && /^(https:\/\/|\/(?!\/))/.test(data.videoUrl)
-    ? data.videoUrl.startsWith('/') ? 'https://bloomshock.the9grounds.com' + data.videoUrl : data.videoUrl : undefined;
+    ? data.videoUrl.startsWith('/') ? WEB_BASE_URL + data.videoUrl : data.videoUrl : undefined;
   const daily = data?.outcome === 'daily_storm';
   return <Screen>
     <Label>Shared replay</Label>

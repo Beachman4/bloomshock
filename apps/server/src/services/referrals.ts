@@ -15,7 +15,7 @@ export async function recordReferralProgress(tx: Transaction, deps: AppDeps, acc
   const binding = await tx.get('referrals', account.id);
   if (!binding) return;
   const inviter = await tx.get('accounts', binding.inviter_id);
-  if (!inviter || inviter.ejected_at !== null || linkedAccounts(account, inviter)) return;
+  if (!inviter || inviter.ejected_at !== null || inviter.deleted_at !== null || linkedAccounts(account, inviter)) return;
   const now = deps.clock.now();
   const grant = async (accountId: string, itemId: string, kind: string) => {
     await tx.insert('entitlements', {

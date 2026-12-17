@@ -9,8 +9,6 @@ import type { AppDeps } from '../runtime.js';
 import type { Reader } from '../store/index.js';
 import { lockAccounts } from './wallet.js';
 
-export const moderationContact = 'moderation@bloomshock.app';
-
 const slaMs = 86_400_000;
 const warningMs = 3_600_000;
 const repeatOffenseCount = 2;
@@ -28,7 +26,7 @@ export async function isBlocked(tx: Reader, a: string, b: string): Promise<boole
 
 export async function publicHandle(tx: Reader, accountId: string, viewerId?: string): Promise<string | null> {
   const account = await tx.get('accounts', accountId);
-  if (!account?.handle || containsProfanity(account.handle) || account.ejected_at !== null || account.privacy_enabled ||
+  if (!account?.handle || containsProfanity(account.handle) || account.ejected_at !== null || account.deleted_at !== null || account.privacy_enabled ||
     (viewerId && await isBlocked(tx, accountId, viewerId))) return null;
   return account.handle;
 }

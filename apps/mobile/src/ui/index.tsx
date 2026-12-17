@@ -25,12 +25,12 @@ export function navigationBottomInset(bottom: number) {
 }
 
 export const Screen = memo(function Screen({ children, scroll = true, gutter = space.lg, compact = false, onBack, onClose,
-  pinnedHeader, scrollFade = false, scrollProps }: PropsWithChildren<{
+  pinnedHeader, scrollFade = false, statusBarScrim = false, scrollProps }: PropsWithChildren<{
   scroll?: boolean; gutter?: number; compact?: boolean; onBack?: () => void; onClose?: () => void;
-  pinnedHeader?: ReactNode; scrollFade?: boolean; scrollProps?: Pick<ScrollViewProps, 'onLayout' | 'onScroll'>;
+  pinnedHeader?: ReactNode; scrollFade?: boolean; statusBarScrim?: boolean; scrollProps?: Pick<ScrollViewProps, 'onLayout' | 'onScroll'>;
 }>) {
   const glyphsReady = useGlyphFont();
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
   const inTabs = useContext(TabSceneContext);
   if (!glyphsReady) return null;
   const padding = compact ? space.sm : space.lg;
@@ -50,7 +50,8 @@ export const Screen = memo(function Screen({ children, scroll = true, gutter = s
       {pinnedHeader != null && <View style={[styles.pinnedHeader, { paddingHorizontal: gutter }]}>{pinnedHeader}</View>}
       {scroll
         ? scrollFade || pinnedHeader != null || scrollProps
-          ? <ScreenScroll fade={scrollFade} contentContainerStyle={contentStyle} {...scrollProps}>{content}</ScreenScroll>
+          ? <ScreenScroll fade={scrollFade} statusBarInset={statusBarScrim && pinnedHeader == null ? top : 0}
+              contentContainerStyle={contentStyle} {...scrollProps}>{content}</ScreenScroll>
           : <ScrollView contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled">{content}</ScrollView>
         : <View style={[contentStyle, styles.fixedContent]}>{content}</View>}
       {pinnedHeader != null && <View pointerEvents="none" style={[styles.navigationScrim, { height: navigationBottomInset(bottom) }]} />}
@@ -58,8 +59,8 @@ export const Screen = memo(function Screen({ children, scroll = true, gutter = s
   );
 });
 
-function ScreenScroll({ children, fade, contentContainerStyle, onScroll, onLayout }: PropsWithChildren<
-  Pick<ScrollViewProps, 'onLayout' | 'onScroll' | 'contentContainerStyle'> & { fade: boolean }
+function ScreenScroll({ children, fade, statusBarInset, contentContainerStyle, onScroll, onLayout }: PropsWithChildren<
+  Pick<ScrollViewProps, 'onLayout' | 'onScroll' | 'contentContainerStyle'> & { fade: boolean; statusBarInset: number }
 >) {
   const { edges, scrollProps } = useScrollEdges();
   return <View style={styles.fixedContent}>
@@ -68,7 +69,7 @@ function ScreenScroll({ children, fade, contentContainerStyle, onScroll, onLayou
       onScroll={event => { if (fade) scrollProps.onScroll?.(event); onScroll?.(event); }}>
       {children}
     </ScrollView>
-    {fade && <ScrollFade {...edges} />}
+    {fade && <ScrollFade {...edges} statusBarInset={statusBarInset} />}
   </View>;
 }
 
@@ -164,7 +165,7 @@ export function NpcName({ name, style }: { name: string; style?: TextProps['styl
 
 export function SegmentedTabs<Key extends string>({ items, value, onChange }: {
   items: readonly { key: Key; label: string; icon: IconName }[];
-  value: NoInfer<Key>; onChange: (key: NoInfer<Key>) => void;
+  value: NoInfer<Key> | undefined; onChange: (key: NoInfer<Key>) => void;
 }) {
   return <Surface tone="raised" style={styles.segments}>
     {items.map(({ key, label, icon }) => {

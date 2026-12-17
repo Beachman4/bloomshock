@@ -5,10 +5,13 @@ import { colors } from '../theme';
 type ScrollEdges = { top: boolean; bottom: boolean };
 
 // Set top/bottom when content extends past that edge and color to the surrounding surface.
-export const ScrollFade = memo(function ScrollFade({ top = false, bottom = false, color = colors.deep }: {
-  top?: boolean; bottom?: boolean; color?: string;
+export const ScrollFade = memo(function ScrollFade({ top = false, bottom = false, color = colors.deep, statusBarInset = 0 }: {
+  top?: boolean; bottom?: boolean; color?: string; statusBarInset?: number;
 }) {
   return <>
+    {top && statusBarInset > 0 && <View pointerEvents="none" style={[styles.edge, {
+      top: -statusBarInset, height: statusBarInset, backgroundColor: color,
+    }]} />}
     {top && <View pointerEvents="none" style={[styles.edge, styles.top, {
       experimental_backgroundImage: `linear-gradient(180deg, ${color}, transparent)`,
     }]} />}

@@ -102,7 +102,7 @@ export async function claimFtue(deps: AppDeps, accountId: string, inviterCode?: 
     }
 
     const inviter = candidate ? accounts.get(candidate.id) : undefined;
-    if (inviterCode !== undefined && (!inviter || inviter.ejected_at !== null)) {
+    if (inviterCode !== undefined && (!inviter || inviter.ejected_at !== null || inviter.deleted_at !== null)) {
       throw new HttpError(422, 'INVALID_REFERRAL', 'The inviter code is unavailable.');
     }
     if (inviter && linkedAccounts(account, inviter)) {

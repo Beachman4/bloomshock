@@ -1,11 +1,14 @@
 ﻿import { RAID, WEATHER, editQuietHours, type QuietHours } from '@bloomshock/engine';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { openAdPrivacyOptions, requiresAdPrivacyOptions } from '../ads/native-adapter';
 import { alertRarities, updateDevicePreferences, useDevicePreferences } from '../conservatory/preferences';
 import { api, gardenStore, useGarden } from '../game/native-store';
 import { DAY_MS } from '../game/weather';
+import { MODERATION_EMAIL, WEB_BASE_URL } from '../links/web-url';
 import { ApiProtocolError, record } from '../net/api';
+import { queryClient } from '../net/query';
 import { useGpuBenchmark, gpuTarget } from '../renderer/gpu';
 import { displayName } from '../renderer/species';
 import { AlertPreferences } from '../social/AlertPreferences';
@@ -49,6 +52,7 @@ function timeLabel(minute: number) {
 export default function SettingsRoute() {
   const router = useRouter();
   const online = useGarden(state => state.mode === 'server');
+  const signedIn = useGarden(state => state.connection !== 'connecting' && api.authenticated);
   const profile = useGarden(state => state.server?.profile);
   const local = useGarden(state => state.demo.quietHours);
   const now = useGarden(state => state.nowMs);
@@ -58,6 +62,7 @@ export default function SettingsRoute() {
   const [duration, setDuration] = useState<string>();
   const [privacy, setPrivacy] = useState<boolean>();
   const [busy, setBusy] = useState(false);
+  const [showAdPrivacyOptions, setShowAdPrivacyOptions] = useState(false);
   const [message, setMessage] = useState('');
   const saving = useRef(false);
   const clock = profile?.quietHours;
@@ -70,13 +75,22 @@ export default function SettingsRoute() {
   const nextEdit = (quiet.editedAt ?? -Infinity) + RAID.quietHours.editCooldownDays * DAY_MS;
   const canEdit = nextEdit <= now;
   useEffect(() => setPrivacy(undefined), [profile?.id, profile?.privacyEnabled]);
+  useEffect(() => {
+    let mounted = true;
+    void requiresAdPrivacyOptions().then(required => { if (mounted) setShowAdPrivacyOptions(required); }).catch(() => undefined);
+    return () => { mounted = false; };
+  }, []);
 
-  function run(task: () => Promise<void>) {
+  function run(task: () => Promise<void>, onError?: (message: string) => void) {
     if (saving.current) return;
     saving.current = true;
     setBusy(true);
     setMessage('');
-    void task().catch(error => setMessage(error instanceof Error ? error.message : 'Settings could not be saved.'))
+    void task().catch(error => {
+      const message = error instanceof Error ? error.message : 'Settings could not be saved.';
+      setMessage(message);
+      onError?.(message);
+    })
       .finally(() => { setBusy(false); saving.current = false; });
   }
 
@@ -110,6 +124,23 @@ export default function SettingsRoute() {
       setPrivacy(actual);
       await gardenStore.getState().sync();
     });
+  }
+
+  function confirmAccountDeletion() {
+    Alert.alert('Delete your account?', 'You’ll lose access to your garden, trophies and progress. This action is permanent.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete account', style: 'destructive', onPress: () => run(async () => {
+        await gardenStore.getState().deleteAccount();
+        queryClient.clear();
+        const confirmation = 'Your Bloomshock account has been deleted.';
+        setMessage(confirmation);
+        Alert.alert('Account deleted', confirmation);
+      }, message => Alert.alert('Account deletion failed', message)) },
+    ]);
+  }
+
+  function openLink(url: string, failure: string) {
+    void Linking.openURL(url).catch(() => setMessage(failure));
   }
 
   function toggleRow(label: string, value: boolean, change: (enabled: boolean) => void, disabled = false) {
@@ -175,9 +206,16 @@ export default function SettingsRoute() {
       <Body muted>GPU tier {benchmark.tier} · {gpuTarget(benchmark.tier)} fps target</Body>
       <Body muted>{benchmark.ramGb === null ? 'Device RAM unavailable' : benchmark.ramGb.toFixed(1) + ' GB RAM'} · {
         benchmark.p95FrameMs === null ? 'Awaiting startup sample' : benchmark.p95FrameMs.toFixed(2) + ' ms p95 frame time'}</Body>
-      <Button label="moderation@bloomshock.app" variant="quiet" onPress={() => {
-        void Linking.openURL('mailto:moderation@bloomshock.app').catch(() => setMessage('Open your email app to contact moderation@bloomshock.app.'));
-      }} />
+    </Panel>
+    <Panel heading="Account and legal">
+      <Button label="Privacy Policy" variant="quiet" onPress={() =>
+        openLink(WEB_BASE_URL + '/privacy', 'Could not open the Privacy Policy.')} />
+      <Button label="Terms" variant="quiet" onPress={() => openLink(WEB_BASE_URL + '/terms', 'Could not open the Terms.')} />
+      {showAdPrivacyOptions && <Button label="Ad privacy choices" variant="quiet" disabled={busy}
+        onPress={() => run(openAdPrivacyOptions)} />}
+      <Button label={MODERATION_EMAIL} variant="quiet" onPress={() =>
+        openLink('mailto:' + MODERATION_EMAIL, 'Open your email app to contact ' + MODERATION_EMAIL + '.')} />
+      {signedIn && <Button label="Delete account" variant="danger" disabled={busy} onPress={confirmAccountDeletion} />}
     </Panel>
   </Screen>;
 }

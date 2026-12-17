@@ -26,6 +26,20 @@ export interface ReplayView {
   posterUrl?: string;
 }
 
+export interface AccountDeletionRequest {
+  email: string;
+  accountId?: string;
+  handle?: string;
+  reason?: string;
+}
+
+export interface AccountDeletionReceipt {
+  requestId: string;
+  status: string;
+  receivedAtMs: number;
+  retentionWindowDays: number;
+}
+
 export type ApiResult<T> = { kind: 'ok'; data: T } | { kind: 'error'; error: string } | { kind: 'offline' };
 type Fields = Record<string, unknown>;
 const record = (v: unknown): v is Fields => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -103,6 +117,17 @@ export const getReplay = (code: string, signal: AbortSignal) =>
     const data = replay(v);
     return data?.code === code ? data : undefined;
   }, { signal });
+
+export function requestAccountDeletion(data: AccountDeletionRequest) {
+  return request<AccountDeletionReceipt>('/v1/public/account-deletion-request', v => {
+    if (!record(v) || !string(v.requestId) || !string(v.status) || !number(v.receivedAtMs) ||
+        !Number.isSafeInteger(v.receivedAtMs) || !Number.isFinite(new Date(v.receivedAtMs).getTime()) ||
+        !number(v.retentionWindowDays) || !Number.isSafeInteger(v.retentionWindowDays)) return;
+    return { requestId: v.requestId, status: v.status, receivedAtMs: v.receivedAtMs, retentionWindowDays: v.retentionWindowDays };
+  }, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+  });
+}
 
 export function safeMediaUrl(value: string | undefined) {
   if (!value) return undefined;

@@ -29,15 +29,16 @@ export const SpecimenImage = memo(function SpecimenImage({
     const overlays = artReactions(reactions);
     return { id: artId, artId, reactions: overlays, key: spriteKey(artId, overlays) };
   }, [artId, reactions]);
+  const bundled = placeholder ? dailySpecimenImages[artId] : undefined;
+  const staticPortrait = bundled !== undefined && source.reactions.length === 0;
   const request = useCallback(() => specimenPicture(source, 1), [source]);
-  const picture = useCachedPicture('specimen:' + source.key, request);
+  const picture = useCachedPicture(staticPortrait ? '' : 'specimen:' + source.key, request);
   const pixels = snapshotPixels(Math.min(width, height));
   const key = source.key + ':' + pixels;
   const [loaded, setLoaded] = useState<string>();
   const [failed, setFailed] = useState<string>();
   const [result, setResult] = useState<{ key: string; uri: string }>();
-  const uri = (result?.key === key ? result.uri : undefined) ?? snapshots.get(key);
-  const bundled = placeholder ? dailySpecimenImages[artId] : undefined;
+  const uri = staticPortrait ? undefined : (result?.key === key ? result.uri : undefined) ?? snapshots.get(key);
   useEffect(() => {
     if (!picture || uri) return;
     return scheduleRaster(() => {
@@ -55,16 +56,18 @@ export const SpecimenImage = memo(function SpecimenImage({
       } catch { /* Keep the vector picture when raster allocation fails. */ }
     });
   }, [picture, uri, key, pixels]);
-  const showVector = !uri || failed === key || (!placeholder && loaded !== key);
+  const showVector = bundled === undefined && loaded !== key;
+  // React Native's bundled Image carries intrinsic dimensions. Set both axes to fit the portrait frame.
+  const imageStyle = [StyleSheet.absoluteFill, { width, height }];
   const side = Math.min(width, height);
   const x = (width - side) / 2;
   const y = (height - side) / 2;
   return <View pointerEvents="none" accessible={!!label} accessibilityLabel={label} style={[{ width, height }, style]}>
     {bundled && loaded !== key &&
-      <Image source={bundled} fadeDuration={0} resizeMode="contain" style={StyleSheet.absoluteFill} />}
+      <Image source={bundled} fadeDuration={0} resizeMode="contain" style={imageStyle} />}
     {placeholder && !bundled && !picture && loaded !== key &&
       <View style={styles.placeholder}><Icon name="leaf" size={32} /></View>}
-    {uri && <Image key={key} source={{ uri }} resizeMode="contain" resizeMethod="scale" fadeDuration={0} style={StyleSheet.absoluteFill}
+    {uri && failed !== key && <Image key={key} source={{ uri }} resizeMode="contain" resizeMethod="scale" fadeDuration={0} style={imageStyle}
       onLoad={() => setLoaded(key)} onError={() => setFailed(key)} />}
     {picture && showVector && <Canvas style={StyleSheet.absoluteFill}>
         <FitBox src={rect(0, 0, 1, 1)} dst={rect(x, y, side, side)}><Picture picture={picture} /></FitBox>

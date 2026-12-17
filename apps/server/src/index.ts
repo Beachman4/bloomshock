@@ -12,7 +12,7 @@ import { MemoryStore, PostgresStore } from './store/index.js';
 import { migrate } from './store/migrate.js';
 import { dispatchPush, pushInput } from './services/push.js';
 import { createReplayRenderer } from './services/replay-renderer.js';
-import { bootstrapSeasonOne } from './services/seasons.js';
+import { bootstrapSeasonOne, rollDueSeasons } from './services/seasons.js';
 import { periodicJobs, startWorker } from './worker.js';
 
 const config = loadConfig();
@@ -84,19 +84,13 @@ try {
     if (config.seasonOneStartMs !== undefined && config.seasonOneStartMs !== season.starts_at) {
       app.log.warn({ startsAtMs: season.starts_at }, 'Season 1 already exists with its original start time');
     }
-    let reportedExpiry = false;
-    function checkSeasonReset() {
-      if (reportedExpiry || clock.now() < season.resets_at) return;
-      reportedExpiry = true;
-      app.log.error({ seasonId: season.id, resetAtMs: season.resets_at }, 'Season 1 ended. Season rollover is unavailable.');
-    }
-    checkSeasonReset();
+    await rollDueSeasons(deps);
     if (!closing) {
       await app.listen({ host: config.host, port: config.port });
       if (!closing) {
         worker = startWorker(deps, (name, error) => {
           app.log.error({ name, errorName: error instanceof Error ? error.name : 'UnknownError' }, 'Periodic job failed');
-        }, [...periodicJobs, { name: 'season-reset-alert', intervalMs: 1_000, async run() { checkSeasonReset(); } }]);
+        }, periodicJobs);
         void deps.pushSegments.refresh(clock.now()).catch(error => {
           app.log.warn({ errorName: error instanceof Error ? error.name : 'UnknownError' }, 'Push segment rebuild is pending');
         });

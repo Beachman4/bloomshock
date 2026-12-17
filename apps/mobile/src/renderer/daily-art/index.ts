@@ -1,4 +1,5 @@
 export const dailyBedImage: number = require('./bed.png');
+export const conservatoryFallback: number = require('../conservatory-fallback.png');
 
 export const dailySpecimenImages: Readonly<Record<string, number>> = {
   brinewick: require('./brinewick.png'),

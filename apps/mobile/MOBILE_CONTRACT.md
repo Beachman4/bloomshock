@@ -26,7 +26,7 @@ Authority order: `GAME_DESIGN_DOCUMENT.md` v4.3, `docs/ENGINE_CONTRACT.md`, `pac
 - **B-02 Money offline.** Purchases, paid pulls, auctions and raids on real players are disabled offline with a plain reason. Hatchery practice offline uses demo tickets and says so. Never fake a purchase success.
 - **B-03 Store billing.** Purchases go through a `BillingAdapter`. Without store products or a RevenueCat key the adapter reports `unavailable`, prices are shown as the USD reference price, and Buy is disabled with the reason.
 - **B-04 Ranked Daily Storm** needs the server (seed reveal is server-stamped). Offline offers practice on past seeds, labelled unranked.
-- **B-05 Share host.** Share strings come from `dailyStormShare` unchanged (`bloomshock.app/…`, the GDD format). Both `bloomshock.app` and `bloomshock.the9grounds.com` paths are parsed. App Links are configured for `bloomshock.the9grounds.com`.
+- **B-05 Share host.** Mobile share URLs and App Links use `EXPO_PUBLIC_WEB_BASE_URL`, which defaults to `https://bloomshock.the9grounds.com`. Daily Storm shares keep the engine’s score and medal text.
 - **B-06 Push payload.** Signature is Ed25519 (server S-11) with the public key from `EXPO_PUBLIC_PUSH_PUBLIC_KEY`. An unsigned, malformed or badly signed payload never opens a purchase or raid sheet; it goes to the home screen. Price in a payload is a hint; the server quote wins.
 - **B-07 MP4 export.** The app uses `NativeReplayExporter` when available and falls back to the server worker. The worker returns a job ID and status. The app polls queued jobs and opens the HTTPS video only when ready.
 - **B-08 Raid tells.** The client receives vine tells before a cut and the actual outcome for that cut in its receipt. Resolved raids can disclose their cut outcomes in the defender replay. The client generates the FTUE raid locally.
@@ -50,7 +50,7 @@ Use the theme tokens for obsidian surfaces, brass hairlines and restrained biolu
 
 Set `ADMOB_ANDROID_APP_ID` or `EXPO_PUBLIC_ADMOB_ANDROID_APP_ID`, and `EXPO_PUBLIC_ADMOB_IOS_APP_ID` for the config plugin. Configure a separate rewarded unit per placement and platform using the variables in DEVELOPING.md. Each unit must have the format `ca-app-pub-<16 digits>/<10 digits>`. The server's `ADMOB_AD_UNIT_MAP` must list the same four units under their placements, using arrays when both platforms are configured.
 
-The hook reports `testUnits` for its requested placement. Developer builds and the official Android tester APK may use Google's official platform-specific sample unit for an unconfigured, invalid or duplicated slot. Store builds mark affected placements unavailable with a player-facing reason. Test units exercise ad display. Reward delivery requires a server-configured SSV callback and a matching AdMob unit.
+The hook reports `testUnits` for its requested placement. Developer builds and the official Android tester APK may use Google's official platform-specific sample unit for an unconfigured, invalid or duplicated slot. Store builds require real app IDs and distinct production rewarded unit IDs. UMP must allow ad requests before the SDK initializes. Reward delivery requires a server-configured SSV callback and a matching AdMob unit.
 
 ### Replay worker
 

@@ -1,5 +1,15 @@
+import { createRequire } from 'node:module';
 import { cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
+
+vi.mock('react', () => {
+  // A hoisted install can put the app and the test renderer on different copies of React.
+  const requireFromWeb = createRequire(import.meta.url);
+  const requireFromTestingLibrary = createRequire(requireFromWeb.resolve('@testing-library/react'));
+  const requireFromRenderer = createRequire(requireFromTestingLibrary.resolve('react-dom/client'));
+  const react = requireFromRenderer('react') as typeof import('react');
+  return { ...react, default: react };
+});
 
 beforeEach(() => {
   if (typeof PointerEvent === 'undefined') {

@@ -1,11 +1,15 @@
 import { AD_PLACEMENTS } from '@bloomshock/telemetry';
 import type { AdPlacement } from '@bloomshock/telemetry';
+import { isIP } from 'node:net';
+
+export const defaultPublicBaseUrl = 'https://bloomshock.the9grounds.com';
+const defaultModerationEmail = 'moderation@bloomshock.the9grounds.com';
 
 export function adUnitId(value: string) {
   return value.slice(value.lastIndexOf('/') + 1);
 }
 
-function adUnitMap(raw: string): ReadonlyMap<AdPlacement, readonly string[]> {
+function adUnitMap(raw: string, production: boolean): ReadonlyMap<AdPlacement, readonly string[]> {
   const invalid = () => new Error('Invalid ADMOB_AD_UNIT_MAP');
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { throw invalid(); }
@@ -20,6 +24,13 @@ function adUnitMap(raw: string): ReadonlyMap<AdPlacement, readonly string[]> {
     const normalized = new Set<string>();
     for (const unit of units) {
       if (typeof unit !== 'string' || /\s/.test(unit) || !adUnitId(unit)) throw invalid();
+      if (production) {
+        const [, publisher, slot] = /^ca-app-pub-(\d{16})\/(\d{10})$/.exec(unit) ?? [];
+        if (!publisher || !slot || ['3940256099942544', '1234567890123456', '0123456789012345'].includes(publisher) ||
+            /^(\d)\1+$/.test(publisher) || /^(\d)\1+$/.test(slot)) {
+          throw new Error('ADMOB_AD_UNIT_MAP requires live AdMob ad unit IDs in production');
+        }
+      }
       const id = adUnitId(unit);
       if (seen.has(id)) throw invalid();
       normalized.add(id);
@@ -50,6 +61,9 @@ export interface Config {
   readonly seasonOneStartMs?: number;
   readonly asnDbPath?: string;
   readonly gachaRegions: readonly string[];
+  readonly gachaLaunchRegion?: string;
+  readonly gachaCountryHeader: string;
+  readonly gachaTrustedProxyIps: readonly string[];
   readonly gachaDailyPurchasedLimit?: number;
   readonly pushSigningKey?: string;
   readonly fcmServiceAccountJson?: string;
@@ -57,13 +71,18 @@ export interface Config {
   readonly trustProxy: false | 1;
   readonly bodyLimit: number;
   readonly rateLimit: number;
+  readonly guestIssuanceRateLimit: number;
+  readonly accountDeletionRequestRateLimit: number;
   readonly authenticatedIpRateLimit: number;
   readonly revenueCatRateLimit: number;
   readonly admobSsvRateLimit: number;
   readonly sessionTtlMs: number;
   readonly configVersion: string;
   readonly publicBaseUrl: string;
+  readonly moderationEmail: string;
   readonly replayStorageDir: string;
+  readonly replayStorageMaxBytes: number;
+  readonly replayRetentionMs: number;
   readonly replayFontPath?: string;
 }
 
@@ -126,6 +145,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const trustProxy = env.TRUST_PROXY === '1' ? 1 : false;
   const gachaRegions = parseList(env.GACHA_ALLOWED_REGIONS).map(region => region.toUpperCase());
   if (gachaRegions.some(region => !/^[A-Z]{2}$/.test(region))) throw new Error('Invalid GACHA_ALLOWED_REGIONS');
+  const gachaLaunchRegion = env.GACHA_LAUNCH_REGION?.trim().toUpperCase();
+  if (gachaLaunchRegion && !/^[A-Z]{2}$/.test(gachaLaunchRegion)) throw new Error('Invalid GACHA_LAUNCH_REGION');
+  const gachaCountryHeader = (env.GACHA_COUNTRY_HEADER ?? 'cf-ipcountry').toLowerCase();
+  if (!/^[a-z][a-z0-9-]*$/.test(gachaCountryHeader)) throw new Error('Invalid GACHA_COUNTRY_HEADER');
+  const gachaTrustedProxyIps = parseList(env.GACHA_TRUSTED_PROXY_IPS);
+  if (gachaTrustedProxyIps.some(ip => !isIP(ip)) || (gachaTrustedProxyIps.length && !trustProxy)) {
+    throw new Error('GACHA_TRUSTED_PROXY_IPS requires valid IPs and TRUST_PROXY=1');
+  }
   const moderationOperatorSecret = env.MODERATION_OPERATOR_SECRET ?? '';
   if (moderationOperatorSecret && [env.JWT_SECRET, env.SERVER_SECRET, env.REVENUECAT_WEBHOOK_AUTH].includes(moderationOperatorSecret)) {
     throw new Error('MODERATION_OPERATOR_SECRET must be distinct');
@@ -147,13 +174,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const rawAdUnitMap = env.ADMOB_AD_UNIT_MAP?.trim();
   if (!rawAdUnitMap && environment === 'production') throw new Error('ADMOB_AD_UNIT_MAP is required in production');
-  const admobAdUnitMap = rawAdUnitMap ? adUnitMap(rawAdUnitMap) : undefined;
+  const admobAdUnitMap = rawAdUnitMap ? adUnitMap(rawAdUnitMap, environment === 'production') : undefined;
   const admobSsvVerifySignature = flag(env, 'ADMOB_SSV_VERIFY_SIGNATURE');
   if (environment === 'production' && !admobSsvVerifySignature) {
     throw new Error('ADMOB_SSV_VERIFY_SIGNATURE must be true in production');
   }
   const publicBaseUrl = connection(env, 'PUBLIC_BASE_URL', environment === 'production' ? ['https:'] : ['http:', 'https:']);
-  if (!publicBaseUrl && environment === 'production') throw new Error('PUBLIC_BASE_URL is required in production');
   if (publicBaseUrl && new URL(publicBaseUrl).origin !== publicBaseUrl) throw new Error('Invalid PUBLIC_BASE_URL');
   const rateLimit = integer(env, 'REQUESTS_PER_MINUTE', 120);
   return {
@@ -162,10 +188,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     jwtSecret, serverSecret, revenueCatWebhookAuth, admobSsvSecret, adminApiKey,
     ...(admobAdUnitMap ? { admobAdUnitMap } : {}),
     admobSsvVerifySignature,
-    publicBaseUrl: publicBaseUrl ?? 'https://bloomshock.the9grounds.com',
+    publicBaseUrl: publicBaseUrl ?? defaultPublicBaseUrl,
+    moderationEmail: env.MODERATION_EMAIL?.trim() || defaultModerationEmail,
     replayStorageDir: env.REPLAY_STORAGE_DIR?.trim() || '/data/replays',
+    replayStorageMaxBytes: integer(env, 'REPLAY_STORAGE_MAX_BYTES', 1024 ** 3),
+    replayRetentionMs: integer(env, 'REPLAY_RETENTION_MS', seasonDurationMs),
     ...(env.REPLAY_FONT_PATH?.trim() ? { replayFontPath: env.REPLAY_FONT_PATH } : {}),
     revenueCatAllowSandbox: flag(env, 'REVENUECAT_ALLOW_SANDBOX'), moderationOperatorSecret, gachaRegions,
+    gachaCountryHeader, gachaTrustedProxyIps, ...(gachaLaunchRegion ? { gachaLaunchRegion } : {}),
     dailyStormRequireAttestation: flag(env, 'DAILY_STORM_REQUIRE_ATTESTATION'),
     ...(env.DAILY_STORM_ATTESTATION_SECRET ? { dailyStormAttestationSecret: env.DAILY_STORM_ATTESTATION_SECRET } : {}),
     ...(env.SEASON_ONE_START_MS ? {
@@ -179,6 +209,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(env.FCM_SERVICE_ACCOUNT_JSON ? { fcmServiceAccountJson: env.FCM_SERVICE_ACCOUNT_JSON } : {}),
     corsOrigins, trustProxy, bodyLimit: integer(env, 'BODY_LIMIT_BYTES', 65_536),
     rateLimit,
+    guestIssuanceRateLimit: integer(env, 'GUEST_ISSUANCE_REQUESTS_PER_MINUTE', 20),
+    accountDeletionRequestRateLimit: integer(env, 'ACCOUNT_DELETION_REQUESTS_PER_MINUTE', 5),
     authenticatedIpRateLimit: integer(env, 'AUTHENTICATED_IP_REQUESTS_PER_MINUTE', Math.max(rateLimit, 1_200)),
     revenueCatRateLimit: integer(env, 'REVENUECAT_REQUESTS_PER_MINUTE', 1_200),
     admobSsvRateLimit: integer(env, 'ADMOB_SSV_REQUESTS_PER_MINUTE', 1_200),

@@ -500,5 +500,5 @@ export function dailyStormShare(day: number, code: string, storms: readonly Real
   const ladder = options.leaderboard;
   const percentile = ladder ? dailyStormPercentile(ladder.utcDay, ladder.nowMs, score, ladder.entrantScores) : null;
   const rank = percentile == null ? '' : ` · ${percentile}% Percentile`;
-  return `Bloomshock Daily Storm #${day} · ${storms.map(storm => dailyStormEmoji(storm, options.counts)).join('')} · ${medal} (Par ${delta}%)${rank} · bloomshock.app/d/${day}/${code}`;
+  return `Bloomshock Daily Storm #${day} · ${storms.map(storm => dailyStormEmoji(storm, options.counts)).join('')} · ${medal} (Par ${delta}%)${rank} · https://bloomshock.the9grounds.com/d/${day}/${code}`;
 }

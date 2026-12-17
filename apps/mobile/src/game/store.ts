@@ -52,6 +52,7 @@ export interface GardenStore {
   setForeground(foreground: boolean): void;
   setInviter(code: string): void;
   sync(): Promise<void>;
+  deleteAccount(): Promise<void>;
   clearError(): void;
 }
 
@@ -60,15 +61,19 @@ export interface StoreOptions {
   readonly storage: StringStorage;
   readonly api: ApiClient;
   readonly guestKey?: () => Promise<string>;
+  readonly clearGuestKey?: () => Promise<void>;
   readonly openEvents?: (onEvent: (event: ServerEvent) => void, lastEventId: string) => () => void;
   readonly enqueueTelemetry?: Parameters<typeof createTracker>[0]['enqueue'];
 }
 
+const deletedSessionKey = 'auth.deleted-session.v1';
+const legacyDeviceKey = 'auth.device.v1';
+
 function deviceKey(storage: StringStorage, id: GardenDeps['id']): string {
-  const key = storage.getString('auth.device.v1');
+  const key = storage.getString(legacyDeviceKey);
   if (key) return key;
   const value = id();
-  storage.set('auth.device.v1', value);
+  storage.set(legacyDeviceKey, value);
   return value;
 }
 
@@ -120,11 +125,14 @@ function syncBottle(events: ServerSnapshot['events'], previous: BottleState | un
 
 export function createGardenStore({
   deps, storage, api, openEvents, enqueueTelemetry, guestKey = async () => deviceKey(storage, deps.id),
+  clearGuestKey = async () => storage.delete(legacyDeviceKey),
 }: StoreOptions) {
   const initial = loadDemo(storage) ?? createLocalGarden(deps);
   saveDemo(storage, initial);
   let activeSince: number | null = null;
   let syncFlight: Promise<void> | undefined;
+  let deletingAccount = false;
+  let deletedSession = storage.getString(deletedSessionKey) === '1';
   let session: Awaited<ReturnType<ApiClient['guest']>> | undefined;
   let reportedOffset: number | undefined;
   let referralNotice: string | null = null;
@@ -341,9 +349,15 @@ export function createGardenStore({
         set({ error: null });
       },
       sync() {
+        if (deletingAccount || (deletedSession && get().demo.ftue.step !== 'complete')) return Promise.resolve();
         if (syncFlight) return syncFlight;
         const sync = async () => {
           try {
+            if (deletedSession) {
+              await clearGuestKey();
+              storage.delete(deletedSessionKey);
+              deletedSession = false;
+            }
             await syncOnce();
           } catch (error) {
             if (error instanceof ApiError && error.status === 401 && session) {
@@ -358,9 +372,34 @@ export function createGardenStore({
         syncFlight = sync().finally(() => { syncFlight = undefined; });
         return syncFlight;
       },
+      async deleteAccount() {
+        if (deletingAccount || get().pending) throw new Error('Wait for your current action to finish.');
+        const account = api.authenticatedAccountId;
+        deletingAccount = true;
+        try {
+          await syncFlight;
+          if (account !== api.authenticatedAccountId) throw new Error('Your signed-in account changed. Review the account and try again.');
+          await api.deleteAccount();
+          session = undefined;
+          reportedOffset = undefined;
+          ftueReceipt = undefined;
+          referralNotice = null;
+          stopEvents?.();
+          stopEvents = undefined;
+          deletedSession = true;
+          const demo = createLocalGarden(deps);
+          saveDemo(storage, demo);
+          storage.set(deletedSessionKey, '1');
+          set({ mode: 'demo', connection: 'offline', server: null, error: null, demo, nowMs: demo.updatedAtMs });
+          // Keep the marker until a new tutorial completes. If secure storage is locked, retry before provisioning.
+          await clearGuestKey().catch(() => undefined);
+        } finally {
+          deletingAccount = false;
+        }
+      },
       async dispatch(action, key = deps.id()) {
         const state = get();
-        if (state.pending) throw new ApiError(409, 'ACTION_PENDING', 'Wait for the current action to finish.');
+        if (state.pending || deletingAccount) throw new ApiError(409, 'ACTION_PENDING', 'Wait for the current action to finish.');
         set({ error: null });
         if (state.mode === 'demo') {
           get().tick();

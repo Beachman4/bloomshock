@@ -6,10 +6,11 @@ import type { StringStorage } from '../platform/storage';
 export interface RewardedAdAdapter {
   testUnits(placement: AdPlacement): boolean;
   unavailableReason(placement: AdPlacement): string | undefined;
+  prepare?(signal: AbortSignal): Promise<void>;
   present(placement: AdPlacement, options: { userId: string; customData: string }, callbacks: {
     shown(): void;
     earned(): void;
-  }): Promise<void>;
+  }, signal: AbortSignal): Promise<void>;
 }
 
 export type RewardedAdStatus = 'idle' | 'loading' | 'showing' | 'dismissed' | 'pending' | 'submitted' | 'error';
@@ -19,6 +20,7 @@ export const rewardedAdRequest = (placement: AdPlacement, plantId?: string) =>
   JSON.stringify([placement, placement === 'incubator_boost' ? plantId : undefined]);
 
 export const compensationMessage = "We caught a delivery hiccup on your ad reward \u2014 it's been credited!";
+export const AD_REQUEST_TIMEOUT_MS = 120_000;
 
 export function createRewardedAds(api: ApiClient, storage: StringStorage, nextId: () => string,
   adapter: RewardedAdAdapter, activeAccount: () => string | undefined, refresh: () => void,
@@ -121,35 +123,50 @@ export function createRewardedAds(api: ApiClient, storage: StringStorage, nextId
       if (placement === 'incubator_boost' && !plantId) { publish('error', 'Choose a growing plant.'); return; }
       playing = true;
       let earnedId: string | undefined;
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let completion: Promise<void> | undefined;
       try {
         storage.assertDurable?.();
         publish('loading');
-        const body = { placement, ...(placement === 'incubator_boost' ? { plantId } : {}) };
-        const intent = JSON.stringify([account, body]);
-        const key = retryStart?.intent === intent ? retryStart.key : nextId();
-        retryStart = { intent, key };
-        const attempt = await api.request('/v1/ads/start', value => {
-          const data = object(value);
-          return { id: text(data.attempt_id), customData: text(data.ssv_custom_data), expiresAt: integer(data.expires_at) };
-        }, { method: 'POST', body, idempotencyKey: key });
-        retryStart = undefined;
-        if (account !== activeAccount()) throw new Error('Sign back in to watch an ad.');
-        if (attempt.expiresAt <= api.clock.now()) throw new Error('This ad attempt expired. Try again.');
-        let completion: Promise<void> | undefined;
-        await adapter.present(placement, { userId: account, customData: attempt.customData }, {
-          shown: () => {
-            state = { ...state, presenting: true };
-            publish('showing');
-          },
-          earned: () => {
-            if (earnedId) return;
-            add('earned', account, [attempt.id]);
-            earnedId = attempt.id;
-            latestEarned = { account, id: earnedId };
-            publish('pending');
-            completion = flushCompletions().catch(() => undefined);
-          },
-        }).finally(() => {
+        const { signal } = controller;
+        const stillActive = () => !signal.aborted && account === activeAccount();
+        const present = async () => {
+          if (adapter.prepare) await adapter.prepare(signal);
+          if (!stillActive()) throw new Error('Sign back in to watch an ad.');
+          const body = { placement, ...(placement === 'incubator_boost' ? { plantId } : {}) };
+          const intent = JSON.stringify([account, body]);
+          const key = retryStart?.intent === intent ? retryStart.key : nextId();
+          retryStart = { intent, key };
+          const attempt = await api.request('/v1/ads/start', value => {
+            const data = object(value);
+            return { id: text(data.attempt_id), customData: text(data.ssv_custom_data), expiresAt: integer(data.expires_at) };
+          }, { method: 'POST', body, idempotencyKey: key, signal });
+          if (!stillActive()) throw new Error('Sign back in to watch an ad.');
+          retryStart = undefined;
+          if (attempt.expiresAt <= api.clock.now()) throw new Error('This ad attempt expired. Try again.');
+          await adapter.present(placement, { userId: account, customData: attempt.customData }, {
+            shown: () => {
+              if (!stillActive()) return;
+              state = { ...state, presenting: true };
+              publish('showing');
+            },
+            earned: () => {
+              if (earnedId || !stillActive()) return;
+              add('earned', account, [attempt.id]);
+              earnedId = attempt.id;
+              latestEarned = { account, id: earnedId };
+              publish('pending');
+              completion = flushCompletions().catch(() => undefined);
+            },
+          }, signal);
+        };
+        const watchdog = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('The ad did not finish. Try again.')), AD_REQUEST_TIMEOUT_MS);
+        });
+        await Promise.race([present(), watchdog]).finally(() => {
+          clearTimeout(timer);
+          controller.abort();
           if (!state.presenting) return;
           state = { ...state, presenting: false };
           listeners.forEach(listener => listener());
@@ -163,7 +180,7 @@ export function createRewardedAds(api: ApiClient, storage: StringStorage, nextId
         }
       } catch (error) {
         if (error instanceof ApiError && error.status < 500 && error.status !== 408) retryStart = undefined;
-        publish(earnedId ? 'pending' : 'error', error instanceof ApiUnavailableError
+        publish(earnedId ? state.status === 'submitted' ? 'submitted' : 'pending' : 'error', error instanceof ApiUnavailableError
           ? 'Connect to finish your rewarded ad request.'
           : error instanceof Error ? error.message : 'The rewarded ad is unavailable.');
       } finally {

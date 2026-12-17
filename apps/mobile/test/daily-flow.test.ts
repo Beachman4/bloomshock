@@ -117,7 +117,7 @@ describe('Daily Storm controller', () => {
     expect(scorePractice(skipped)).toEqual(scorePractice(timed));
   });
 
-  it('runs five decision and resolution windows and produces the unchanged engine share string', () => {
+  it('runs five decision and resolution windows and uses the public web origin in the share', () => {
     const decideAt = start + placementMs;
     const attempt = placePractice(create(), putPiece([], 'flora-1', 0, 'N'), start + 5);
     expect(dailyStormPhase(attempt, decideAt - 1)).toBe('placement');
@@ -132,8 +132,9 @@ describe('Daily Storm controller', () => {
     expect(dailyStormClientView(finished, finished.finishedAtMs!).phase).toBe('complete');
     expect(finished.storms).toHaveLength(5);
     const result = scorePractice(finished, { dayNumber: 41, code: 'share-code' });
-    expect(result.share).toBe(dailyStormShare(41, 'share-code', finished.storms, result.score, result.par));
-    expect(result.share).toContain('bloomshock.app/d/41/share-code');
+    const engineShare = dailyStormShare(41, 'share-code', finished.storms, result.score, result.par);
+    expect(result.share).toBe(engineShare.slice(0, engineShare.lastIndexOf(' · ') + 3) +
+      'https://bloomshock.the9grounds.com/d/41/share-code');
     expect(scorePractice(finished).share).toBeNull();
     expect(result.percentile).toBeNull();
   });

@@ -5,7 +5,7 @@ import { ServerClock } from '../src/net/clock';
 import { IntentJournal } from '../src/net/intents';
 import { createTelemetryDelivery, createTelemetryQueue } from '../src/net/telemetry';
 import { memoryStorage } from '../src/platform/storage';
-import { createRewardedAds, type RewardedAdAdapter } from '../src/ads/rewarded';
+import { AD_REQUEST_TIMEOUT_MS, createRewardedAds, type RewardedAdAdapter } from '../src/ads/rewarded';
 import { decodeMe, decodeSync, sendGardenAction } from '../src/game/server-sync';
 import { createGardenStore, selectBottledStorm } from '../src/game/store';
 import { decodeCommerceProfile, seasonPassOfferEligible } from '../src/shop/commerce';
@@ -34,6 +34,59 @@ const trophy = { trophyId: 'preserved', speciesId: 'sp_rare_01', rarity: 'rare',
   provenance: 'auction_purchase', frame: null, tradeable: false, createdAtMs: at };
 
 describe('launch sync fields and online move', () => {
+  it('deletes the authenticated account, clears its credential and stays signed out across restart', async () => {
+    const calls = vi.fn<HttpFetch>(async (url, init) => {
+      const path = pathOf(url);
+      if (path === '/v1/auth/guest') return Response.json(guest);
+      if (path === '/v1/me') return Response.json(profile);
+      if (path === '/v1/sync/delta') return Response.json(delta);
+      if (path === '/v1/accounts/me') {
+        expect(init.method).toBe('DELETE');
+        expect(new Headers(init.headers).get('Authorization')).toBe('Bearer token');
+        expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
+        expect(JSON.parse(String(init.body))).toEqual({ confirm: true });
+        return Response.json({ deleted: true, accountId: guest.accountId });
+      }
+      return errorResponse(404, 'NOT_FOUND');
+    });
+    const api = makeApi(calls);
+    const storage = memoryStorage();
+    let id = 0;
+    const deps = { now: () => at, random: () => 0.25, id: () => 'local-' + ++id };
+    const stopEvents = vi.fn();
+    const clearGuestKey = vi.fn(async () => storage.delete('auth.device.v1'));
+    const options = { api, storage, deps, clearGuestKey, openEvents: () => stopEvents };
+    const store = createGardenStore(options);
+    store.getState().setForeground(true);
+    await store.getState().sync();
+    expect(store.getState().server?.accountId).toBe(guest.accountId);
+    const previousUser = store.getState().demo.userId;
+
+    await store.getState().deleteAccount();
+    expect(api.authenticated).toBe(false);
+    expect(api.authenticatedAccountId).toBeUndefined();
+    expect(clearGuestKey).toHaveBeenCalledOnce();
+    expect(stopEvents).toHaveBeenCalledOnce();
+    expect(store.getState()).toMatchObject({ mode: 'demo', server: null, demo: { ftue: { step: 'plant' } } });
+    expect(store.getState().demo.userId).not.toBe(previousUser);
+
+    calls.mockClear();
+    await store.getState().sync();
+    await createGardenStore({ ...options, api: makeApi(calls) }).getState().sync();
+    expect(calls).not.toHaveBeenCalled();
+  });
+
+  it('keeps the session after deletion fails and rejects unauthenticated deletion locally', async () => {
+    const fetcher = vi.fn<HttpFetch>(async url => pathOf(url) === '/v1/auth/guest' ? Response.json(guest)
+      : errorResponse(503, 'DELETION_UNAVAILABLE'));
+    const api = makeApi(fetcher);
+    await expect(api.deleteAccount()).rejects.toMatchObject({ code: 'AUTH_REQUIRED' });
+    expect(fetcher).not.toHaveBeenCalled();
+    await api.guest('device');
+    await expect(api.deleteAccount()).rejects.toMatchObject({ code: 'DELETION_UNAVAILABLE' });
+    expect(api.authenticatedAccountId).toBe(guest.accountId);
+  });
+
   it('always sends guest UTC offset without involving push, even for direct guest calls', async () => {
     const api = makeApi(async (url, init) => {
       expect(pathOf(url)).toBe('/v1/auth/guest');
@@ -130,6 +183,49 @@ describe('launch sync fields and online move', () => {
 
 describe('rewarded ads', () => {
   const attempt = { attempt_id: 'attempt', ssv_custom_data: '{ "attempt_id": "attempt", "user_id": "account" }', expires_at: at + 60_000 };
+
+  it('does not start an attempt until ad consent allows requests', async () => {
+    const fetcher = vi.fn<HttpFetch>(async () => Response.json(attempt));
+    const present = vi.fn<RewardedAdAdapter['present']>(async () => undefined);
+    const prepare = vi.fn<NonNullable<RewardedAdAdapter['prepare']>>()
+      .mockRejectedValueOnce(new Error('Privacy choices required')).mockResolvedValueOnce(undefined);
+    const ads = createRewardedAds(makeApi(fetcher), memoryStorage(), () => 'key',
+      { testUnits: () => true, unavailableReason: () => undefined, prepare, present }, () => 'account', vi.fn());
+    await ads.show('harvest_bonus');
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(present).not.toHaveBeenCalled();
+    expect(ads.snapshot()).toMatchObject({ status: 'error', error: 'Privacy choices required' });
+    await ads.show('harvest_bonus');
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(present).toHaveBeenCalledOnce();
+  });
+
+  it('releases the presentation lock and ignores stale callbacks when the adapter never closes', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.fn<HttpFetch>(async () => Response.json(attempt));
+      const present = vi.fn<RewardedAdAdapter['present']>()
+        .mockImplementationOnce(async (_placement, _options, callbacks) => {
+          callbacks.shown();
+          await new Promise<void>(() => undefined);
+        }).mockResolvedValueOnce(undefined);
+      const ads = createRewardedAds(makeApi(fetcher), memoryStorage(), () => 'key',
+        { testUnits: () => true, unavailableReason: () => undefined, present }, () => 'account', vi.fn());
+      const first = ads.show('harvest_bonus');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(ads.snapshot()).toMatchObject({ status: 'showing', presenting: true });
+      await vi.advanceTimersByTimeAsync(AD_REQUEST_TIMEOUT_MS);
+      await first;
+      expect(ads.snapshot()).toMatchObject({ status: 'error', presenting: false });
+      const [, , stale, signal] = present.mock.calls[0]!;
+      expect(signal.aborted).toBe(true);
+      await ads.show('harvest_bonus');
+      stale.shown();
+      stale.earned();
+      expect(ads.snapshot()).toMatchObject({ status: 'dismissed', presenting: false });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
 
   it('uses exact SSV data, ignores double taps, and never completes a dismissal', async () => {
     const post = vi.fn<HttpFetch>(async () => Response.json(attempt));

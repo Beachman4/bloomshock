@@ -1,7 +1,8 @@
 import { ServerClock } from './clock';
+import { WEB_BASE_URL } from '../links/web-url';
 import { definitiveStatus, durableMutation, type IntentJournal, type PendingIntent } from './intents';
 
-export const DEFAULT_API_URL = 'https://bloomshock.the9grounds.com';
+export const DEFAULT_API_URL = WEB_BASE_URL;
 export type ApiPath = `/v1/${string}` | '/health';
 export type Decoder<T> = (value: unknown) => T;
 
@@ -132,6 +133,15 @@ export class ApiClient {
         if (!(error instanceof ApiError) || error.status === 401) throw error;
       }
     }
+  }
+
+  async deleteAccount() {
+    const token = this.token;
+    if (!token) throw new ApiError(401, 'AUTH_REQUIRED', 'Connect to delete your account.');
+    await this.request('/v1/accounts/me', value => {
+      if (value !== undefined && record(value)?.deleted !== true) throw new ApiProtocolError('Account deletion could not be confirmed.');
+    }, { method: 'DELETE', body: { confirm: true } });
+    if (this.token === token) this.setToken(undefined);
   }
 
   private async send<T>(path: ApiPath, decode: Decoder<T>, request: ApiRequest): Promise<T> {

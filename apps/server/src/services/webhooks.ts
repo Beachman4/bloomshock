@@ -7,7 +7,7 @@ import { appendJob } from '../events.js';
 import { withIdempotency } from '../idempotency.js';
 import type { PeriodicJob } from '../jobs.js';
 import type { AppDeps } from '../runtime.js';
-import type { Json, PurchasesRow, Transaction, WalletsRow } from '../store/index.js';
+import type { AccountsRow, Json, PurchasesRow, Transaction, WalletsRow } from '../store/index.js';
 import type { PurchaseStore } from '../store/tables/definition.js';
 import { writeTelemetry } from '../telemetry.js';
 import { fulfillGuildStorm } from './guild.js';
@@ -32,6 +32,8 @@ export interface RevenueCatEvent {
   event_timestamp_ms?: number;
   cancel_reason?: string | null;
   quantity?: number;
+  transferred_from?: string[];
+  transferred_to?: string[];
 }
 
 type EventKind = 'purchase' | 'refund' | 'expiry' | 'ignored';
@@ -106,6 +108,11 @@ async function syncPasses(tx: Transaction, accountId: string, now: number) {
   for (const purchase of season) {
     const row = purchase.season_id ? await tx.get('seasons', purchase.season_id) : undefined;
     if (row && now >= row.starts_at && now < row.resets_at) { current = row.id; break; }
+  }
+  if (!current) {
+    const [grant] = await tx.find('entitlements', { account_id: accountId, kind: 'season_pass', purchase_id: null,
+      revoked_at: null }, { gt: { expires_at: now }, orderBy: [['expires_at', 'desc']], limit: 1 });
+    current = grant?.item_id ?? null;
   }
   await tx.update('accounts', accountId, { greenhouse_pass_until: greenhouse[0]?.expires_at ?? null, season_pass_id: current });
 }
@@ -186,6 +193,11 @@ async function reconcileRefund(tx: Transaction, deps: AppDeps, purchase: Purchas
     await tx.update('seed_inventory', row.id, { revoked_at: now });
   }
   await tx.update('purchases', purchase.id, { status: 'refunded', purchase_scope: null });
+  if (purchase.purchase_scope) {
+    const remaining = await tx.find('purchases', { account_id: accountId, status: 'verified', purchase_scope: null });
+    const replacement = remaining.find(row => row.transferred_at !== null && purchaseScope(row) === purchase.purchase_scope);
+    if (replacement) await tx.update('purchases', replacement.id, { purchase_scope: purchase.purchase_scope });
+  }
   await tx.insert('refunds', {
     id: deps.ids.next(), purchase_id: purchase.id, event_id: eventId, refunded_at: now, dewdrops_revoked: revoked, debt_recorded: debt,
   });
@@ -194,10 +206,127 @@ async function reconcileRefund(tx: Transaction, deps: AppDeps, purchase: Purchas
     ...pair(accountId, 'hatch_ticket', -Math.min(wallet.hatch_tickets, tickets))];
 }
 
+function purchaseScope(purchase: Pick<PurchasesRow, 'sku_id' | 'season_id' | 'item_id'>) {
+  const skuId = purchase.sku_id;
+  if (!isSku(skuId)) return null;
+  const sku = SKU_REGISTRY[skuId];
+  if ('excludes' in sku) return 'starter';
+  if (sku.cap === 'once_per_account') return skuId;
+  if (sku.cap === 'once_per_season' && purchase.season_id) return skuId + ':' + purchase.season_id;
+  return purchase.item_id ? skuId + ':' + purchase.item_id : null;
+}
+
+async function preserveStoredPasses(tx: Transaction, deps: AppDeps, account: AccountsRow, now: number) {
+  const passUntil = account.greenhouse_pass_until;
+  if (passUntil !== null && passUntil > now) {
+    const [record] = await tx.find('entitlements', { account_id: account.id, kind: 'greenhouse_pass' }, { limit: 1 });
+    if (!record) await tx.insert('entitlements', {
+      id: deps.ids.next(), account_id: account.id, kind: 'greenhouse_pass', item_id: passSku,
+      granted_at: account.created_at, expires_at: passUntil, permanent: false,
+    });
+  }
+  if (account.season_pass_id !== null) {
+    const season = await tx.get('seasons', account.season_pass_id);
+    if (!season || season.starts_at > now || season.resets_at <= now) return;
+    const [record] = await tx.find('entitlements', { account_id: account.id, kind: 'season_pass', item_id: season.id }, { limit: 1 });
+    if (!record) await tx.insert('entitlements', {
+      id: deps.ids.next(), account_id: account.id, kind: 'season_pass', item_id: season.id,
+      granted_at: account.created_at, expires_at: season.resets_at, permanent: false,
+    });
+  }
+}
+
+async function transferPurchases(deps: AppDeps, event: RevenueCatEvent, payload: Json) {
+  const from = event.transferred_from;
+  const to = event.transferred_to;
+  if (!from?.length || !to?.length || [...from, ...to].some(id => !id.trim() || id.includes('\0'))) {
+    throw new HttpError(400, 'INVALID_REVENUECAT_EVENT', 'The transfer must include source and destination IDs.');
+  }
+  return deps.store.transaction(async tx => {
+    const now = deps.clock.now();
+    if (await tx.get('revenuecat_events', event.id)) return { received: true, duplicate: true };
+    const known = await tx.find('accounts', {}, { in: { id: [...new Set([...from, ...to])] } });
+    const { accounts, wallets } = await lockEconomyAccounts(tx, known.map(account => account.id));
+    const destinations = [...new Set(to)].filter(id => {
+      const account = accounts.get(id);
+      return account?.deleted_at === null && account.ejected_at === null;
+    });
+    if (destinations.length === 0 && from.some(id => accounts.has(id))) {
+      throw new HttpError(503, 'TRANSFER_DESTINATION_UNAVAILABLE', 'The transfer destination is not yet available.');
+    }
+    const destination = destinations.length === 1 ? destinations[0] : undefined;
+    const inserted = await tx.insertIfAbsent('revenuecat_events', {
+      id: event.id, event_type: event.type, account_id: destination ?? null, payload, received_at: now,
+    });
+    if (!inserted) return { received: true, duplicate: true };
+    if (destination) {
+      await preserveStoredPasses(tx, deps, accounts.get(destination)!, now);
+      for (const source of accounts.keys()) {
+        if (!from.includes(source) || to.includes(source)) continue;
+        await preserveStoredPasses(tx, deps, accounts.get(source)!, now);
+        const wallet = wallets.get(source)!;
+        const timestamp = event.event_timestamp_ms ?? now;
+        const purchases = await tx.find('purchases', { account_id: source, status: 'verified' },
+          { lte: { purchased_at: timestamp }, orderBy: [['purchased_at', 'asc']] });
+        let hatchTickets = 0;
+        let purchased = 0;
+        let carriedGreenhouse = false;
+        for (const grant of await tx.find('entitlements', { account_id: source, purchase_id: null, revoked_at: null, redeemed_at: null },
+          { lte: { granted_at: timestamp }, gt: { expires_at: now }, in: { kind: ['greenhouse_pass', 'season_pass'] } })) {
+          if (grant.transferred_at !== null && grant.transferred_at >= timestamp) continue;
+          await tx.update('entitlements', grant.id, { account_id: destination, transferred_at: timestamp });
+          if (grant.kind === 'greenhouse_pass') carriedGreenhouse = true;
+        }
+        for (const purchase of purchases) {
+          if (purchase.transferred_at !== null && purchase.transferred_at >= timestamp) continue;
+          const grants = await tx.find('entitlements', { purchase_id: purchase.id, revoked_at: null, redeemed_at: null });
+          const active = grants.filter(grant => grant.expires_at === null || grant.expires_at > now);
+          const seeds = await tx.find('seed_inventory', { purchase_id: purchase.id, revoked_at: null, redeemed_at: null });
+          const items = await tx.find('item_inventory', { purchase_id: purchase.id, revoked_at: null, redeemed_at: null });
+          if (!active.length && !seeds.length && !items.length && !purchase.purchased_dewdrops) continue;
+          const scope = purchaseScope(purchase);
+          const [conflict] = scope ? await tx.find('purchases', { account_id: destination, purchase_scope: scope }, { limit: 1 }) : [];
+          await tx.update('purchases', purchase.id, { account_id: destination, purchase_scope: conflict ? null : scope,
+            transferred_at: timestamp });
+          purchased += Math.min(wallet.dewdrops_purchased - purchased, purchase.purchased_dewdrops);
+          for (const grant of active) {
+            await tx.update('entitlements', grant.id, { account_id: destination });
+            if (grant.kind === 'hatch_tickets') hatchTickets += grant.quantity;
+            if (grant.kind === 'greenhouse_pass') carriedGreenhouse = true;
+            for (const mail of await tx.find('mailbox', { entitlement_id: grant.id, claimed_at: null })) {
+              await tx.update('mailbox', mail.id, { account_id: destination });
+            }
+          }
+          for (const seed of seeds) await tx.update('seed_inventory', seed.id, { account_id: destination });
+          for (const item of items) await tx.update('item_inventory', item.id, { account_id: destination });
+        }
+        hatchTickets = Math.min(hatchTickets, wallet.hatch_tickets);
+        const destinationWallet = (await tx.get('wallets', destination))!;
+        await applyPostings(tx, { txId: deps.ids.next(), nowMs: now, reason: 'purchase_transfer' }, [
+          ...pair(source, 'hatch_ticket', -hatchTickets), ...pair(destination, 'hatch_ticket', hatchTickets),
+          ...pair(source, 'dewdrops', -purchased, 'purchased'), ...purchasedCredit(destinationWallet, purchased),
+        ]);
+        if (carriedGreenhouse) {
+          const claim = await tx.get('idempotency_keys', { account_id: source, scope: 'greenhouse.daily', key: String(utcDay(now)) });
+          if (claim) await tx.insertIfAbsent('idempotency_keys', { ...claim, account_id: destination });
+        }
+        await syncPasses(tx, source, now);
+      }
+      await syncPasses(tx, destination, now);
+    } else if (destinations.length > 1) {
+      await appendJob(tx, deps, { topic: 'revenuecat.transfer-ambiguous', dedupeKey: 'revenuecat:' + event.id,
+        payload: { eventId: event.id, reason: 'multiple_destination_accounts' } });
+    }
+    await tx.update('revenuecat_events', event.id, { processed_at: now });
+    return { received: true, duplicate: false };
+  });
+}
+
 export async function receiveRevenueCat(deps: AppDeps, event: RevenueCatEvent, payload: Json) {
   if (event.environment === 'SANDBOX' && deps.config.environment === 'production' && !deps.config.revenueCatAllowSandbox) {
     throw new HttpError(403, 'SANDBOX_REFUSED', 'Sandbox purchase events are disabled.');
   }
+  if (event.type === 'TRANSFER') return transferPurchases(deps, event, payload);
   const store = storeName(event.store);
   const product = event.product_id ? catalogProduct(event.product_id, store) : undefined;
   const kind = event.type === 'EXPIRATION' && product?.skuId !== passSku ? 'ignored' : eventKind(event);
@@ -213,8 +342,14 @@ export async function receiveRevenueCat(deps: AppDeps, event: RevenueCatEvent, p
     const prior = await tx.get('revenuecat_events', event.id);
     if (prior) return { received: true, duplicate: true };
     const eligible = kind !== 'ignored' && store && product && event.app_user_id;
-    const account = eligible ? await tx.get('accounts', eligible) : undefined;
-    const wallet = account ? (await lockEconomyAccounts(tx, [account.id])).wallets.get(account.id)! : undefined;
+    const existing = store && product && event.transaction_id && (kind === 'refund' || kind === 'expiry')
+      ? (await tx.find('purchases', { store, store_transaction_id: event.transaction_id }, { limit: 1 }))[0] : undefined;
+    const ownerId = existing?.transferred_at != null && existing.sku_id === product?.skuId &&
+      existing.item_id === product.itemId ? existing.account_id : eligible;
+    const candidate = ownerId ? await tx.get('accounts', ownerId) : undefined;
+    const locked = candidate ? await lockEconomyAccounts(tx, [candidate.id]) : undefined;
+    const account = candidate && locked?.accounts.get(candidate.id);
+    const wallet = account && locked?.wallets.get(account.id);
     const inserted = await tx.insertIfAbsent('revenuecat_events', {
       id: event.id, event_type: event.type, account_id: account?.id ?? null, payload, received_at: now,
     });
@@ -228,7 +363,7 @@ export async function receiveRevenueCat(deps: AppDeps, event: RevenueCatEvent, p
       payload: { eventId: event.id, reason, skuId: product?.skuId ?? null },
     });
     if (event.type === 'REFUND_REVERSED') await alert('refund-reversed', 'refund_reversed');
-    if (!account || !wallet || !store || !product || kind === 'ignored') {
+    if (!account || !wallet || !store || !product || kind === 'ignored' || (kind === 'purchase' && account.deleted_at !== null)) {
       if (kind === 'purchase') {
         await alert('unfulfilled', !store ? 'unknown_store' : !product ? 'unknown_product' : 'unknown_account');
       }
@@ -238,6 +373,8 @@ export async function receiveRevenueCat(deps: AppDeps, event: RevenueCatEvent, p
     const sku = SKU_REGISTRY[skuId];
     const transaction = { store, store_transaction_id: event.transaction_id! };
     const [previous] = await tx.find('purchases', transaction, { forUpdate: true, limit: 1 });
+    if (previous && previous.account_id !== account.id && previous.transferred_at != null &&
+        (kind === 'refund' || kind === 'expiry')) throw new Error('Concurrent RevenueCat transfer requires retry');
     const matches = previous && previous.account_id === account.id && previous.sku_id === skuId &&
       previous.item_id === product.itemId;
     if (previous && !matches) {
@@ -273,10 +410,7 @@ export async function receiveRevenueCat(deps: AppDeps, event: RevenueCatEvent, p
         subscriptionPack ? 'invalid_subscription_event' : 'missing_season');
       return finish();
     }
-    const scope = kind !== 'purchase' ? null :
-      'excludes' in sku ? 'starter' : sku.cap === 'once_per_account' ? skuId :
-      sku.cap === 'once_per_season' ? skuId + ':' + season!.id :
-      product.itemId ? skuId + ':' + product.itemId : null;
+    const scope = kind === 'purchase' ? purchaseScope({ sku_id: skuId, season_id: season?.id ?? null, item_id: product.itemId }) : null;
     const purchase = previous ?? await tx.insertIfAbsent('purchases', {
       id: deps.ids.next(), account_id: account.id, event_id: event.id, ...transaction, sku_id: skuId,
       item_id: product.itemId, purchased_at: purchasedAt, purchase_scope: scope, season_id: season?.id ?? null,

@@ -12,6 +12,7 @@ import { pushJobs } from './services/push.js';
 import { replayExportJobs } from './services/replay-exports.js';
 import { adRewardJobs } from './services/ads.js';
 import { pruneEvents } from './services/events.js';
+import { seasonJobs } from './services/seasons.js';
 
 const leaseMs = 30_000;
 const batchSize = 100;
@@ -67,7 +68,7 @@ export const periodicJobs: readonly PeriodicJob[] = [
   { name: 'event-outbox', intervalMs: 1_000, run: notifyEventOutbox },
   { name: 'event-retention', intervalMs: 5_000, run: pruneEvents },
   ...shopJobs, ...weatherJobs, ...raidJobs, ...auctionJobs,
-  ...guildJobs, ...dailyStormJobs, ...webhooksJobs, ...moderationJobs, ...pushJobs, ...adRewardJobs, ...replayExportJobs,
+  ...guildJobs, ...dailyStormJobs, ...webhooksJobs, ...moderationJobs, ...pushJobs, ...adRewardJobs, ...replayExportJobs, ...seasonJobs,
 ];
 
 export function startWorker(deps: AppDeps, onError: (name: string, error: unknown) => void,

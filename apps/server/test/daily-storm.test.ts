@@ -113,7 +113,7 @@ it('keeps the share and replay on the original season-relative day after midnigh
     const { shareCode } = share.json<{ shareCode: string }>();
     expect(share.json()).toMatchObject({ dayNumber: 41, utcDay: utc, shareUrl: '/d/41/' + shareCode,
       share: expect.stringContaining('Bloomshock Daily Storm #41') });
-    expect(share.json().share).toContain('bloomshock.app/d/41/' + shareCode);
+    expect(share.json().share).toContain('https://bloomshock.the9grounds.com/d/41/' + shareCode);
     const replay = await h.app.inject('/v1/public/replay/' + shareCode);
     expect(replay.json()).toMatchObject({ dayNumber: 41, utcDay: utc, dailyStormUrl: '/d/41/' + shareCode });
   } finally { await h.close(); }

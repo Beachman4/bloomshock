@@ -6,6 +6,12 @@ export const storage = storageWithFallback(() => new MMKV({ id: 'bloomshock' }))
 
 const deviceKey = 'auth.device.v1';
 
+export async function clearSecureGuestKey() {
+  storage.delete(deviceKey);
+  const { deleteItemAsync } = await import('expo-secure-store');
+  await deleteItemAsync(deviceKey);
+}
+
 export async function secureGuestKey(): Promise<string> {
   try {
     const { getItemAsync, setItemAsync, WHEN_UNLOCKED_THIS_DEVICE_ONLY } = await import('expo-secure-store');

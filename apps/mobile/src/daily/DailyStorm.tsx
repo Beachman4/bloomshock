@@ -575,7 +575,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
   const resolution = currentResult && stormOutcome(currentResult);
   const totals = phase === 'complete' && active ? plan ? competitionResult : runOutcome(active.storms) : undefined;
   const parFill = result && result.par > 0 ? Math.max(0, Math.min(100, result.score / result.par * 100)) : 0;
-  return <Screen gutter={overview ? space.md : 12} compact scroll={scroll} scrollFade={scroll}>
+  return <Screen gutter={overview ? space.md : 12} compact scroll={scroll} scrollFade={scroll} statusBarScrim={!!competition}>
     {overview && navigation}
     {(!overview || !competition) && (
     <View style={styles.heading} onLayout={phase === 'placement' ? () => {

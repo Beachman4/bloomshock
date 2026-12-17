@@ -3,12 +3,12 @@ import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
 import { startupCheckpoint } from './first-frame';
 
-const binaryModule: number = require('../../../../packages/art-pipeline/generated/art.bin');
+export const artModule: number = require('../../../../packages/art-pipeline/generated/art.bin');
 let loading: Promise<ReturnType<typeof decodeArtBin>> | undefined;
 
 export function loadArtPaths() {
   loading ??= (async () => {
-    const asset = await Asset.fromModule(binaryModule).downloadAsync();
+    const asset = await Asset.fromModule(artModule).downloadAsync();
     if (!asset.localUri) throw new Error('The bundled garden art is unavailable.');
     const result = decodeArtBin(await new File(asset.localUri).bytes());
     startupCheckpoint('art decoded');

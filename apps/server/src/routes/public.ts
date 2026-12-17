@@ -1,9 +1,17 @@
-import { publicReplay, publicSos, recordWebTelemetry } from '../services/public.js';
+import { publicReplay, publicSos, recordAccountDeletionRequest, recordWebTelemetry } from '../services/public.js';
+import type { AccountDeletionRequest } from '../services/public.js';
 import type { RoutePlugin } from './types.js';
 
 const code = { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' };
 
 export const publicRoutes: RoutePlugin = async (app, { deps }) => {
+  app.post<{ Body: AccountDeletionRequest }>('/v1/public/account-deletion-request', {
+    config: { externalAuthorization: true, strictRateLimit: 'account-deletion' },
+    schema: { body: { type: 'object', additionalProperties: false, required: ['email'], properties: {
+      email: { type: 'string', maxLength: 254 }, accountId: { type: 'string', maxLength: 128 },
+      handle: { type: 'string', maxLength: 64 }, reason: { type: 'string', maxLength: 2_000 },
+    } } },
+  }, async (request, reply) => reply.code(202).send(await recordAccountDeletionRequest(deps, request.body)));
   for (const path of ['/v1/public/sos/:token', '/v1/raid/sos/:token']) app.get<{ Params: { token: string } }>(path, {
     schema: { params: { type: 'object', required: ['token'], properties: { token: code } } },
   }, async (request, reply) => {

@@ -3,37 +3,43 @@ import { Asset } from 'expo-asset';
 import { Directory, File, Paths } from 'expo-file-system';
 import { useEffect, useMemo, useState } from 'react';
 import { PixelRatio } from 'react-native';
-import { loadArtPaths } from '../platform/art';
+import { artModule, loadArtPaths } from '../platform/art';
 import { drawArchitecture } from './architecture';
 import { ArtCache } from './artwork';
 import type { BoardScene } from './scene';
 
-const artModule: number = require('../../../../packages/art-pipeline/generated/art.bin');
-export const conservatoryFallback: number = require('./conservatory-fallback.png');
 const cacheDirectory = () => new Directory(Paths.cache, 'bloomshock-architecture-v2');
 
 export function rasterBoard(width: number, height: number, draw: (canvas: SkCanvas) => void, maxEdge = 1440): SkImage {
   const scale = Math.min(PixelRatio.get(), maxEdge / Math.max(width, height));
-  const pixelWidth = Math.max(1, Math.round(width * scale));
-  const pixelHeight = Math.max(1, Math.round(height * scale));
-  const surface = Skia.Surface.Make(pixelWidth, pixelHeight);
-  if (!surface) throw new Error('Could not allocate the board image.');
-  try {
-    const canvas = surface.getCanvas();
-    canvas.clear(Skia.Color('transparent'));
-    canvas.scale(pixelWidth / width, pixelHeight / height);
-    draw(canvas);
-    return surface.makeImageSnapshot();
-  } finally {
-    surface.dispose();
+  for (const resolution of [1, 0.65, 0.4]) {
+    const pixelWidth = Math.max(1, Math.round(width * scale * resolution));
+    const pixelHeight = Math.max(1, Math.round(height * scale * resolution));
+    let surface: ReturnType<typeof Skia.Surface.Make>;
+    try { surface = Skia.Surface.Make(pixelWidth, pixelHeight); }
+    catch { continue; }
+    if (!surface) continue;
+    try {
+      const canvas = surface.getCanvas();
+      canvas.clear(Skia.Color('transparent'));
+      canvas.scale(pixelWidth / width, pixelHeight / height);
+      draw(canvas);
+      try { return surface.makeImageSnapshot(); }
+      catch { continue; }
+    } finally {
+      surface.dispose();
+    }
   }
+  throw new Error('Could not allocate the board image.');
 }
 
 const stageImages = new ArtCache<SkImage>(4);
+export const STAGE_ART_TIMEOUT_MS = 1_500;
 
 export function useStageArchitecture(width: number, height: number, layout: BoardScene, ready: boolean) {
   const key = [width, height, ...layout.active].join(':');
   const [last, setLast] = useState<{ key: string; image: SkImage }>();
+  const [failedKey, setFailedKey] = useState<string>();
   const cached = ready ? stageImages.get(key) : undefined;
   useEffect(() => {
     if (!ready || width <= 0 || height <= 0) return;
@@ -47,10 +53,14 @@ export function useStageArchitecture(width: number, height: number, layout: Boar
       const image = stageImages.get(key) ?? stageImages.set(key,
         rasterBoard(width, height, canvas => drawArchitecture(canvas, width, height, layout, paths), 1120));
       setLast({ key, image });
-    }).catch(error => console.warn('Glasshouse art could not be drawn.', error));
+    }).catch(error => {
+      if (!mounted) return;
+      setFailedKey(key);
+      console.warn('Glasshouse art could not be drawn.', error);
+    });
     return () => { mounted = false; };
   }, [cached, height, key, layout, ready, width]);
-  return { image: cached ?? last?.image, current: !!cached || last?.key === key };
+  return { image: cached ?? last?.image, current: !!cached || last?.key === key, failed: failedKey === key && !cached };
 }
 
 export function useSkiaArchitecture(uri: string | undefined) {

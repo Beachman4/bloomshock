@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { GuildCup } from '../competition/Competition';
 import { api, gardenStore, useGarden } from '../game/native-store';
 import { decodeFtueReceipt } from '../game/server-sync';
+import { MODERATION_EMAIL, WEB_BASE_URL } from '../links/web-url';
 import { ApiError, ApiProtocolError, ApiUnavailableError, type ApiPath } from '../net/api';
 import { boolean, integer, object, text } from '../net/decode-fields';
 import { storage } from '../platform/native-storage';
@@ -36,7 +37,6 @@ const guildSections = [
   { key: 'membership', label: 'Membership', icon: 'guild' },
   { key: 'cup', label: 'Conservation Cup', icon: 'trophy' },
 ] as const;
-const termsUrl = 'https://bloomshock.the9grounds.com/terms';
 const handlePattern = /^[A-Za-z0-9_]{3,20}$/;
 
 type Card = Omit<DomeTrophy, 'mark'> & { mark: string };
@@ -50,12 +50,14 @@ function Field({ style, ...props }: TextInputProps) {
 function heading(pane: Pane, update: (pane: Pane) => void, offline: boolean) {
   return <View style={styles.group}>
     {offline && <OfflineLabel />}
-    <Title>Social</Title>
-    <SegmentedTabs items={sections} value={pane === 'Alerts' || pane === 'Safety' ? 'Trophy Dome' : pane} onChange={update} />
-    <View style={styles.panes}>
-      <Button label="Alerts" icon="alert" variant={pane === 'Alerts' ? 'secondary' : 'quiet'} compact onPress={() => update('Alerts')} />
-      <Button label="Safety" icon="shield" variant={pane === 'Safety' ? 'secondary' : 'quiet'} compact onPress={() => update('Safety')} />
+    <View style={styles.headingRow}>
+      <Title>Social</Title>
+      <View style={styles.headerActions}>
+        <Button label="Alerts" variant={pane === 'Alerts' ? 'secondary' : 'quiet'} compact onPress={() => update('Alerts')} />
+        <Button label="Safety" variant={pane === 'Safety' ? 'secondary' : 'quiet'} compact onPress={() => update('Safety')} />
+      </View>
     </View>
+    <SegmentedTabs items={sections} value={pane === 'Alerts' || pane === 'Safety' ? undefined : pane} onChange={update} />
   </View>;
 }
 
@@ -266,9 +268,9 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
   }
 
   function contactLink() {
-    return <Button label={contact.data ? `Contact ${contact.data}` : 'Moderation contact'} variant="quiet" onPress={() => {
-      const url = contact.data ? `mailto:${contact.data}` : termsUrl;
-      void Linking.openURL(url).catch(() => setMessage('Could not open moderation contact.'));
+    const email = contact.data ?? MODERATION_EMAIL;
+    return <Button label={`Contact ${email}`} variant="quiet" onPress={() => {
+      void Linking.openURL(`mailto:${email}`).catch(() => setMessage('Could not open moderation contact.'));
     }} />;
   }
 
@@ -351,7 +353,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
       <Body muted>Qualified referrals count once the invitee earns their Day 3 milestone.</Body>
       {me && <Button label={`Share invite · ${me.inviteCode}`} variant="secondary" disabled={busy} onPress={() => withHandle(async () => {
         const code = encodeURIComponent(me.inviteCode);
-        await Share.share({ message: `Join my Conservatory in Bloomshock. https://bloomshock.the9grounds.com/invite/${code}` });
+        await Share.share({ message: `Join my Conservatory in Bloomshock. ${WEB_BASE_URL}/invite/${code}` });
       })} />}
       {referral.isError && <Notice>{referral.error.message}</Notice>}
       {referral.isPending && <Body muted>Checking referral progress…</Body>}
@@ -491,6 +493,8 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
 
 const styles = StyleSheet.create({
   group: { gap: 12 },
+  headingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
+  headerActions: { flexDirection: 'row', gap: 4, flexShrink: 1 },
   dome: { flex: 1, backgroundColor: colors.obsidian },
   domeContent: { padding: 16, gap: 12, paddingBottom: 48 },
   panes: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },

@@ -1,3 +1,5 @@
+import { WEB_BASE_URL } from './web-url';
+
 export type PublicLink =
   | { kind: 'sos'; token: string }
   | { kind: 'replay'; code: string }
@@ -11,10 +13,14 @@ const invitePattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const dailyEntryAfterTutorialKey = 'daily.entry-after-ftue';
 
 export function parsePublicLink(raw: string): PublicLink | undefined {
-  const url = /^(?:bloomshock:\/\/\/?|https:\/\/(?:bloomshock\.the9grounds\.com|bloomshock\.app)\/)([^?#]+)(?:\?([^#]*))?(?:#.*)?$/i.exec(raw);
+  const scheme = /^bloomshock:\/\/\/?/i.exec(raw)?.[0];
+  const webPrefix = WEB_BASE_URL + '/';
+  const prefix = scheme ?? (raw.toLowerCase().startsWith(webPrefix.toLowerCase()) ? webPrefix : undefined);
+  if (!prefix) return;
+  const url = /^([^?#]+)(?:\?([^#]*))?(?:#.*)?$/.exec(raw.slice(prefix.length));
   if (!url?.[1]) return;
   const [route, value, code, extra] = url[1].split('/');
-  if (route === 'daily-storm' && value === undefined && raw.startsWith('bloomshock://')) {
+  if (route === 'daily-storm' && value === undefined && scheme) {
     const match = /^entryTicket=([^&]+)$/.exec(url[2] ?? '');
     if (match?.[1] && ticketPattern.test(match[1])) return { kind: 'ranked', entryTicket: match[1] };
   }

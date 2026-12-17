@@ -1,10 +1,81 @@
 import { SKU_REGISTRY } from '@bloomshock/engine';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
+import { bootstrapSeasonOne } from '../src/services/seasons.js';
 import { applyPostings, walletAccount } from '../src/services/wallet.js';
 import { createHarness } from './support.js';
 
 const authorization = 'Bearer revenuecat-test-secret';
+
+it.each(['memory', 'pglite'] as const)('transfers verified RevenueCat benefits once and follows the new owner for refunds (%s)', async store => {
+  const h = await createHarness({ store, overrides: { config: loadConfig({ NODE_ENV: 'test', REVENUECAT_WEBHOOK_AUTH: authorization }) } });
+  try {
+    const old = await h.guest(), next = await h.guest();
+    const now = h.clock.now();
+    const season = await bootstrapSeasonOne(h.store, now);
+    const webhook = (event: object) => h.app.inject({
+      method: 'POST', url: '/v1/webhooks/revenuecat', headers: { authorization }, payload: { event },
+    });
+    const expires = now + 24 * 86_400_000;
+    const event = (id: string, sku: string, type = 'NON_RENEWING_PURCHASE') => ({
+      id, type, app_user_id: old.accountId, product_id: sku, store: 'PLAY_STORE', transaction_id: id,
+      environment: 'PRODUCTION', purchased_at_ms: now, event_timestamp_ms: now, expiration_at_ms: expires,
+    });
+    for (const purchase of [event('pass', 'bs_gh_pass_999', 'INITIAL_PURCHASE'), event('season', 'bs_season_1499'),
+      event('starter', 'bs_starter_099'), event('pack', 'bs_petset_1999')]) {
+      const response = await webhook(purchase);
+      expect(response.statusCode, response.body).toBe(200);
+    }
+    const claim = () => ({ method: 'POST', url: '/v1/commerce/greenhouse-pass/claim' } as const);
+    expect((await h.authed(old, claim())).statusCode).toBe(200);
+    const transfer = { type: 'TRANSFER', id: 'transfer', transferred_from: ['$RCAnonymousID:legacy', old.accountId],
+      transferred_to: ['$RCAnonymousID:next', next.accountId], event_timestamp_ms: now + 1 };
+    expect((await webhook({ type: 'TRANSFER', id: 'bad-transfer', transferred_from: [old.accountId] })).statusCode).toBe(400);
+    expect((await webhook({ ...transfer, id: 'unknown-transfer', transferred_to: ['unknown-destination'] })).statusCode).toBe(503);
+    expect(await h.store.read(tx => tx.get('revenuecat_events', 'unknown-transfer'))).toBeUndefined();
+    const received = await Promise.all([webhook(transfer), webhook(transfer)]);
+    expect(received.map(response => response.json().duplicate).sort()).toEqual([false, true]);
+    expect(await h.store.read(tx => tx.get('accounts', old.accountId))).toMatchObject({ greenhouse_pass_until: null, season_pass_id: null });
+    expect(await h.store.read(tx => tx.get('accounts', next.accountId))).toMatchObject({ greenhouse_pass_until: expires, season_pass_id: season.id });
+    expect(await h.store.read(tx => tx.find('purchases', { account_id: next.accountId }))).toHaveLength(4);
+    expect(await h.store.read(tx => tx.find('seed_inventory', { account_id: next.accountId, purchased_entitlement: true }))).toHaveLength(2);
+    expect(await h.store.read(tx => tx.find('item_inventory', { account_id: next.accountId, item_id: 'epic_selector' }))).toHaveLength(1);
+    const wallet = () => h.store.read(tx => tx.get('wallets', next.accountId));
+    expect(await wallet()).toMatchObject({ hatch_tickets: 10, dewdrops_purchased: 2_400, dewdrops_promo: 0 });
+    expect((await h.authed(next, claim())).statusCode).toBe(200);
+    expect(await wallet()).toMatchObject({ dewdrops_promo: 0 });
+    await webhook({ ...transfer, id: 'stale-reverse', transferred_from: [next.accountId], transferred_to: [old.accountId],
+      event_timestamp_ms: now });
+    expect(await h.store.read(tx => tx.find('purchases', { account_id: old.accountId }))).toEqual([]);
+    const refund = await webhook({ ...event('refund-pack', 'bs_petset_1999', 'REFUND'), transaction_id: 'pack' });
+    expect(refund.statusCode, refund.body).toBe(200);
+    expect(await wallet()).toMatchObject({ hatch_tickets: 0, dewdrops_purchased: 100 });
+    const passRefund = await webhook({ ...event('refund-pass', 'bs_gh_pass_999', 'REFUND'), transaction_id: 'pass' });
+    expect(passRefund.statusCode).toBe(200);
+    expect(await h.store.read(tx => tx.get('accounts', next.accountId))).toMatchObject({ greenhouse_pass_until: null, season_pass_id: season.id });
+  } finally { await h.close(); }
+}, 30_000);
+
+it('preserves existing stored pass state when an older account has no purchase or entitlement rows', async () => {
+  const h = await createHarness({ overrides: { config: loadConfig({ NODE_ENV: 'test', REVENUECAT_WEBHOOK_AUTH: authorization }) } });
+  try {
+    const source = await h.guest(), destination = await h.guest();
+    const now = h.clock.now();
+    const season = await bootstrapSeasonOne(h.store, now);
+    await h.store.transaction(tx => tx.update('accounts', source.accountId, {
+      greenhouse_pass_until: now + 60_000, season_pass_id: season.id,
+    }));
+    const response = await h.app.inject({ method: 'POST', url: '/v1/webhooks/revenuecat', headers: { authorization }, payload: {
+      event: { type: 'TRANSFER', id: 'old-pass', transferred_from: [source.accountId], transferred_to: [destination.accountId] },
+    } });
+    expect(response.statusCode, response.body).toBe(200);
+    expect(await h.store.read(tx => tx.get('accounts', source.accountId))).toMatchObject({ greenhouse_pass_until: null, season_pass_id: null });
+    expect(await h.store.read(tx => tx.get('accounts', destination.accountId))).toMatchObject({
+      greenhouse_pass_until: now + 60_000, season_pass_id: season.id,
+    });
+    expect(await h.store.read(tx => tx.find('entitlements', { account_id: destination.accountId }))).toHaveLength(2);
+  } finally { await h.close(); }
+});
 
 for (const store of ['memory', 'pglite'] as const) describe('RevenueCat on ' + store, () => {
   it('dedupes event ids and transactions, reconciles refund debt and locks both starters together', async () => {

@@ -57,6 +57,6 @@ it('dedupes reports, alerts before and at the SLA, and ejects a repeat offender 
     expect((await action(second.json<{ reportId: string }>().reportId, secret)).json()).toMatchObject({ ejected: true });
     expect(await h.store.read(tx => publicHandle(tx, author.accountId))).toBeNull();
     expect((await h.authed(author, { method: 'GET', url: '/v1/me' })).statusCode).toBe(403);
-    expect((await h.app.inject('/v1/moderation/contact')).json()).toEqual({ email: 'moderation@bloomshock.app' });
+    expect((await h.app.inject('/v1/moderation/contact')).json()).toEqual({ email: 'moderation@bloomshock.the9grounds.com' });
   } finally { await h.close(); }
 }, 30_000);

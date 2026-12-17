@@ -85,6 +85,18 @@ export async function rowMembership(deps: AppDeps, actor: AccountsRow, action: '
   });
 }
 
+export async function leaveGuildMembership(tx: Transaction, guildId: string, accountId: string, now: number) {
+  await tx.get('guilds', guildId, { forUpdate: true });
+  const members = await tx.find('guild_members', { guild_id: guildId, left_at: null }, { orderBy: [['joined_at', 'asc']] });
+  const exiting = members.find(member => member.account_id === accountId);
+  if (!exiting) return;
+  await tx.update('guild_members', { guild_id: guildId, account_id: accountId, joined_at: exiting.joined_at }, { left_at: now });
+  const successor = exiting.role === 'owner' && members.find(member => member.account_id !== accountId);
+  if (successor) await tx.update('guild_members', {
+    guild_id: guildId, account_id: successor.account_id, joined_at: successor.joined_at,
+  }, { role: 'owner' });
+}
+
 export async function guildMembership(deps: AppDeps, actor: AccountsRow, input:
   { action: 'create'; name: string } | { action: 'join'; guildId: string } | { action: 'leave' },
 ) {
@@ -97,17 +109,7 @@ export async function guildMembership(deps: AppDeps, actor: AccountsRow, input:
 
     if (input.action === 'leave') {
       if (!account.guild_id) return { guildId: null };
-      const guildId = account.guild_id;
-      await tx.get('guilds', guildId, { forUpdate: true });
-      const members = await tx.find('guild_members', { guild_id: guildId, left_at: null }, { orderBy: [['joined_at', 'asc']] });
-      const exiting = members.find(member => member.account_id === actor.id);
-      if (exiting) {
-        await tx.update('guild_members', { guild_id: guildId, account_id: actor.id, joined_at: exiting.joined_at }, { left_at: now });
-        const successor = exiting.role === 'owner' && members.find(member => member.account_id !== actor.id);
-        if (successor) await tx.update('guild_members', {
-          guild_id: guildId, account_id: successor.account_id, joined_at: successor.joined_at,
-        }, { role: 'owner' });
-      }
+      await leaveGuildMembership(tx, account.guild_id, actor.id, now);
       await tx.update('accounts', actor.id, { guild_id: null });
       return { guildId: null };
     }

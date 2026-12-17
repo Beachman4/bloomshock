@@ -15,7 +15,12 @@ export const productionEnv = {
   NODE_ENV: 'production', DATABASE_URL: 'postgresql://localhost/bloomshock',
   JWT_SECRET: 'j'.repeat(32), SERVER_SECRET: 's'.repeat(32), REVENUECAT_WEBHOOK_AUTH: 'revenuecat',
   ADMOB_SSV_VERIFY_SIGNATURE: 'true', PUBLIC_BASE_URL: 'https://bloomshock.test',
-  ADMOB_AD_UNIT_MAP: '{"harvest_bonus":"100","incubator_boost":"200","contract_fragment":"300","post_raid_shield":"400"}',
+  ADMOB_AD_UNIT_MAP: JSON.stringify({
+    harvest_bonus: 'ca-app-pub-1111222233334444/1111222233',
+    incubator_boost: 'ca-app-pub-1111222233334444/1111222244',
+    contract_fragment: 'ca-app-pub-1111222233334444/1111222255',
+    post_raid_shield: 'ca-app-pub-1111222233334444/1111222266',
+  }),
 } satisfies NodeJS.ProcessEnv;
 
 export class TestClock implements Clock {

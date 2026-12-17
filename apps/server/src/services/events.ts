@@ -118,7 +118,7 @@ export function createEventFeed(deps: AppDeps) {
     const closeAccount = () => { for (const feed of accounts.get(accountId) ?? []) feed.close(); };
     void deps.store.transaction(async tx => {
       const account = (await lockAccounts(tx, [accountId])).get(accountId)!;
-      if (account.ejected_at !== null) return false;
+      if (account.ejected_at !== null || account.deleted_at !== null) return false;
       await renewPresence(tx, accountId, deps.clock.now());
       return true;
     }).then(active => { if (!active) closeAccount(); }, closeAccount).finally(() => { renewingAccounts.delete(accountId); });

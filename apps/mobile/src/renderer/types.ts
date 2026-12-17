@@ -39,6 +39,7 @@ export interface ConservatoryCanvasProps {
   readonly warmAtlas?: AtlasFrame | undefined;
   readonly onBoardPaint?: (() => void) | undefined;
   readonly memoryArchitecture?: boolean;
+  readonly foregroundFrost?: boolean;
   readonly bundledBoardArt?: boolean;
   readonly staticSpecimens?: boolean;
   readonly paused?: boolean;

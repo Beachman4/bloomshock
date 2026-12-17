@@ -11,6 +11,7 @@ declare module 'fastify' {
     rateLimitExempt?: boolean;
     revenueCatWebhook?: boolean;
     admobSsvWebhook?: boolean;
+    strictRateLimit?: 'guest' | 'account-deletion';
   }
   interface FastifyRequest {
     account: AccountsRow | null;
@@ -51,6 +52,7 @@ export function verifySession(secret: string, token: string, nowMs: number): str
 }
 
 export function assertAccountActive(account: AccountsRow): void {
+  if (account.deleted_at !== null) throw new HttpError(401, 'INVALID_SESSION', 'A valid bearer token is required.');
   if (account.ejected_at !== null) throw new HttpError(403, 'ACCOUNT_EJECTED', 'This account has been ejected.');
 }
 

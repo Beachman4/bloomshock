@@ -112,7 +112,8 @@ async function recentlySeparatedGuildmates(tx: Reader, a: string, b: string, now
 
 async function checkPair(tx: Reader, attacker: AccountsRow, defender: AccountsRow, now: number) {
   requireHandle(attacker);
-  if (defender.ejected_at !== null || linkedAccounts(attacker, defender) || await isBlocked(tx, attacker.id, defender.id)) missingRaid();
+  if (defender.ejected_at !== null || defender.deleted_at !== null ||
+      linkedAccounts(attacker, defender) || await isBlocked(tx, attacker.id, defender.id)) missingRaid();
   if (await recentlySeparatedGuildmates(tx, attacker.id, defender.id, now)) {
     throw new HttpError(409, 'INVALID_RAID_TRANSITION', 'Former guildmates are still within the raid exclusion window.');
   }
@@ -185,7 +186,7 @@ export async function queueRaid(deps: AppDeps, attacker: AccountsRow, input: Rai
   if (candidate && candidate.account_id !== attacker.id) {
     const visible = await deps.store.read(async tx => {
       const defender = await tx.get('accounts', candidate.account_id);
-      return defender && defender.ejected_at === null && !linkedAccounts(attacker, defender) &&
+      return defender && defender.ejected_at === null && defender.deleted_at === null && !linkedAccounts(attacker, defender) &&
         !await isBlocked(tx, attacker.id, defender.id);
     });
     if (visible) await refreshDefender(deps, candidate);
@@ -387,7 +388,7 @@ async function beaconCandidates(tx: Reader, actor: AccountsRow, pivot: string, n
   async function loadDefender(id: string) {
     if (id === actor.id) return undefined;
     const row = await tx.get('accounts', id);
-    if (!row || row.ejected_at !== null || row.first_voluntary_hold_at === null ||
+    if (!row || row.ejected_at !== null || row.deleted_at !== null || row.first_voluntary_hold_at === null ||
         (!includePrivate && row.privacy_enabled) || linkedAccounts(actor, row) ||
         await isBlocked(tx, actor.id, id) || await recentlySeparatedGuildmates(tx, actor.id, id, now)) return undefined;
     const state = await raidAccount(tx, row, now);
@@ -524,7 +525,7 @@ export async function configureDefense(deps: AppDeps, actor: AccountsRow, input:
 
 async function findToken(tx: Reader, deps: AppDeps, token: string) {
   const [found] = await tx.find('sos_tokens', { token_hash: tokenHash(deps, token) }, { limit: 1 });
-  return found;
+  if (found && (await tx.get('accounts', found.defender_id))?.deleted_at === null) return found;
 }
 
 async function sosPageView(tx: Reader, deps: AppDeps, token: string) {
@@ -605,7 +606,8 @@ export async function beginSosHold(deps: AppDeps, token: string, cookie: string,
     const now = deps.clock.now();
     if (!entry || entry.expires_at <= now) unavailableSos();
     await requireSeason(tx, now);
-    await lockRaidScope(tx, [entry.defender_id]);
+    const { accounts } = await lockRaidScope(tx, [entry.defender_id]);
+    if (accounts.get(entry.defender_id)?.deleted_at !== null) unavailableSos();
     const starts = await tx.find('sos_web_taps', { token_id: entry.id }, { gt: { hold_start_at: now - sosRateWindow } });
     if (starts.length >= provisional.sosVerification.startsPerMinute) {
       throw new HttpError(429, 'SOS_RATE_LIMITED', 'Try this SOS link again in a minute.');
@@ -671,7 +673,7 @@ export async function tapSos(deps: AppDeps, token: string, tap: Tap, arm = false
     if (!entry || entry.expires_at <= now) unavailableSos();
     await requireSeason(tx, now);
     const defender = accounts.get(entry.defender_id)!;
-    if (defender.ejected_at !== null) unavailableSos();
+    if (defender.ejected_at !== null || defender.deleted_at !== null) unavailableSos();
     let evidence: RaidSosVerification;
     let tapId: string | undefined;
     if ('account' in tap) {

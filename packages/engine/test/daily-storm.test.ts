@@ -173,7 +173,7 @@ it('uses emoji precedence, thresholds, exact share punctuation, and closed-day p
   expect(dailyStormEmoji(harvested, true)).toBe('🟨2');
   const storms = [held, held, harvested, shatter, glasswort];
   expect(dailyStormShare(41, 'replay_1', storms, 112, 100))
-    .toBe('Bloomshock Daily Storm #41 · 🟩🟩🟨💥🟪 · Storm (Par +12%) · bloomshock.app/d/41/replay_1');
+    .toBe('Bloomshock Daily Storm #41 · 🟩🟩🟨💥🟪 · Storm (Par +12%) · https://bloomshock.the9grounds.com/d/41/replay_1');
   expect(dailyStormMedal(99.6, 100)).toEqual({ medal: 'Gold', parDelta: -1 });
   expect([39, 40, 65, 85, 100].map(score => dailyStormMedal(score, 100).medal))
     .toEqual(['No Medal', 'Bronze', 'Silver', 'Gold', 'Storm']);

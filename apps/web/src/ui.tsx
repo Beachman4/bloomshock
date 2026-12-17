@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react';
 import { DAILY_STORM } from '@bloomshock/engine';
+import { validCode } from './api';
 import { art, specimenArt } from './art';
-import { dailyLink, installLink } from './links';
+import { dailyLink, installLink, inviteAppLink } from './links';
 import { emit } from './telemetry';
+
+const contactEmail = 'moderation@bloomshock.the9grounds.com';
 
 export function Brand() {
   return <a className="brand" href="/" aria-label="Bloomshock home">
@@ -25,8 +28,8 @@ export function Header({ home = false }: { home?: boolean }) {
 export function Footer() {
   return <footer className="site-footer wrap">
     <Brand />
-    <nav aria-label="Site policies"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/get">Get the app</a></nav>
-    <div><a href="mailto:moderation@bloomshock.app">moderation@bloomshock.app</a><small>Reports acted on within 24 hours</small></div>
+    <nav aria-label="Site policies"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/delete-account">Delete account</a><a href="/get">Get the app</a></nav>
+    <div><a href={'mailto:' + contactEmail}>{contactEmail}</a><small>Reports acted on within 24 hours</small></div>
   </footer>;
 }
 
@@ -85,28 +88,66 @@ export function NotFound({ title = 'Page not found' }: { title?: string }) {
 }
 
 export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
-  if (page === 'get') return <PageMessage title="Get Bloomshock">
-    <p>App store links are not live yet. You can play the Daily Storm in your browser.</p>
-    <a className="button primary" href={dailyLink()}>Play Daily Storm</a>
+  if (page === 'get') {
+    const invite = new URLSearchParams(location.search).get('invite');
+    return <PageMessage title="Get Bloomshock">
+      <p>App store links are not live yet. You can play the Daily Storm in your browser.</p>
+      <div className="button-row">
+        {invite && validCode(invite) && <a className="button primary" href={inviteAppLink(invite)}>Open Bloomshock with invite</a>}
+        <a className="button secondary" href={dailyLink()}>Play Daily Storm</a>
+      </div>
+    </PageMessage>;
+  }
+  if (page === 'privacy') return <PageMessage title="Privacy Policy">
+    <p>This policy explains how Bloomshock handles personal information in the mobile app and on this website.</p>
+    <a className="button secondary" href="/delete-account">Delete your Bloomshock account</a>
+    <h2>Guest accounts and game data</h2>
+    <p>The app creates a persistent guest account so your garden and progress can be saved. We process your account ID, session information, player handle, game progress, inventory, and social activity to operate the game. Your handle and game activity can appear to other players in social features, rankings, or shared links according to your privacy settings. We also process reports and blocks to moderate the community.</p>
+    <h2>In-app purchases</h2>
+    <p>Apple’s App Store and Google Play process purchases and handle payment details under their own privacy policies. RevenueCat helps us verify purchases, restore eligible purchases, and deliver items. We and RevenueCat process account and product identifiers, purchase receipts or transaction references, and purchase status for those purposes and for fraud prevention.</p>
+    <h2>Rewarded ads and consent</h2>
+    <p>Rewarded ads are optional and served through Google AdMob. Google and its ad partners may process device and advertising identifiers, network information, and ad interactions to deliver, measure, and protect ads against fraud. We receive ad completion information to verify and issue rewards.</p>
+    <p>Where applicable, Google’s User Messaging Platform (UMP) presents consent choices for ads. Use the app’s ad privacy options when they are available to review or change those choices. On iOS, App Tracking Transparency (ATT) controls permission for tracking across other companies’ apps and websites. You can change that permission in your device settings. Your choices and region determine which ads are available and whether they can be personalized.</p>
+    <h2>Telemetry, website cookies, and attribution</h2>
+    <p>The app sends gameplay and service events, which may include an account ID, event time, and game context, to measure performance, diagnose problems, and improve the game. The website uses a first-party cookie with a random identifier to recognize a returning browser. Web events include link opens, reinforcement attempts, practice completions, and install-link clicks on SOS, replay and Daily Storm pages, together with event times, share codes, and verification results where relevant. Practice runs play locally.</p>
+    <p>We use network information, cookies, and rate limits to protect the service and verify SOS reinforcements. When you choose a configured install link, AppsFlyer can receive the campaign and share or invite code to attribute the install or open the relevant place in the app. Demo SOS tokens are omitted from attribution links.</p>
+    <h2>Push notifications</h2>
+    <p>If you enable push notifications, we use your device’s push token and account preferences to send game updates through push delivery providers. You can change notification preferences in the app or revoke permission in your device settings.</p>
+    <h2 id="account-deletion">Retention and account deletion</h2>
+    <p>We keep account and game data while we need it to operate your account. Retention for logs, telemetry, and support records depends on their purpose, such as resolving an issue or preventing abuse. We keep limited records where needed for purchases, disputes, fraud prevention, security, or legal obligations. Store providers retain their purchase records under their own policies.</p>
+    <p>To delete immediately, go to <strong>Settings → Account Deletion</strong> in the app. You can also <a href="/delete-account">submit a deletion request on the web</a>. We use your contact email, account ID or handle, and any reason you provide to verify and process that request. The web receipt shows the retention window. Account deletion ends access to your account, removes your handle from it, and revokes push delivery. We process deletion of associated personal data subject to the limited retention purposes above. Copies of content that others have already shared or saved may remain available outside Bloomshock.</p>
+    <h2>Your privacy choices and contact</h2>
+    <p>You can manage player visibility, ad consent, and notifications using the controls above. Depending on where you live, you may also have rights to access, correct, delete, or restrict use of your personal information. Contact <a href={'mailto:' + contactEmail}>{contactEmail}</a> about privacy or player reports. We may ask for details needed to verify your request.</p>
   </PageMessage>;
-  if (page === 'privacy') return <PageMessage title="Privacy">
-    <p className="notice">Draft awaiting legal review</p>
-    <h2>Browser identifier</h2>
-    <p>When you open an SOS or replay link or complete a Daily Storm practice run, this site uses a first-party session cookie for a random browser identifier. The cookie lets the SOS service recognize a returning browser and supplies the identifier for anonymous web events.</p>
-    <h2>Web events and requests</h2>
-    <p>The site sends events for SOS and replay opens, reinforce attempts, completed practice runs and install-link clicks on SOS, replay and Daily Storm pages. These events include the browser identifier, event time, share code, artifact type and channel. Reinforce events include verification status, and practice events include the played day. The website has no account form. Practice runs are played locally.</p>
-    <p>The SOS service uses the cookie, network checks against the defender’s recent network and per-token limits to verify web reinforcement. When available, install links open the app attribution service and can pass along the shared link’s code. Demo SOS tokens are omitted from the attribution link.</p>
-    <h2>Contact</h2>
-    <p>Report player content to <a href="mailto:moderation@bloomshock.app">moderation@bloomshock.app</a>. Reports are acted on within 24 hours.</p>
-  </PageMessage>;
-  return <PageMessage title="Terms">
-    <p className="notice">Draft awaiting legal review</p>
+  return <PageMessage title="Terms of Service">
+    <p>These terms govern use of the Bloomshock mobile app and website. By using Bloomshock, you agree to these terms. If you need a parent or guardian’s permission under applicable law, obtain it before playing or making purchases.</p>
+    <h2>Accounts and access</h2>
+    <p>The app uses a persistent guest account to save your progress. Keep access to your device and account secure. Bloomshock grants you a personal, noncommercial license to use the app and website subject to these terms.</p>
+    <h2>In-app purchases and virtual items</h2>
+    <p>Purchases are optional. The App Store or Google Play shows the price and processes payments under its store terms. Bloomshock uses RevenueCat to verify purchases and restore eligible items. Use your store’s purchase history to manage payments and request refunds. Applicable consumer rights still apply. Virtual items, currencies, and rewards are for use in Bloomshock and have no cash redemption value.</p>
+    <h2>Rewarded ads and notifications</h2>
+    <p>Watching a Google AdMob rewarded ad is optional. Availability varies, and rewards are issued after we verify an eligible completion. Google’s UMP consent choices and Apple’s ATT permission, where applicable, are described in the <a href="/privacy">Privacy Policy</a> alongside our use of telemetry, push tokens, and account data. You can control push notifications through the app or your device settings.</p>
     <h2>Practice and shared links</h2>
     <p>Daily Storm web practice runs on the previous UTC day’s seed for the date in the link. Practice is unranked. Ranked Daily Storm permits one attempt per account per UTC day in the app.</p>
     <h2>Reinforcements</h2>
     <p>The SOS service verifies web reinforcements and applies the game’s shared limits to live SOS and Standing Guard extensions. Demo reinforcements leave live raids unchanged. A Revenge Assist is cosmetic.</p>
     <h2>Player conduct</h2>
-    <p>The game supports reporting, blocking and privacy controls for player-visible content. Repeat offenders may be removed. Report abusive content to <a href="mailto:moderation@bloomshock.app">moderation@bloomshock.app</a>. Reports are acted on within 24 hours.</p>
+    <p>Do not harass others, post unlawful or abusive content, impersonate other players, cheat, or exploit the game or its purchase, ad, or reward systems. We can remove content or restrict accounts that violate these terms. The game supports reporting, blocking, and privacy controls for player-visible content. Report abusive content to <a href={'mailto:' + contactEmail}>{contactEmail}</a>. We act on reports within 24 hours.</p>
+    <h2>Account deletion</h2>
+    <p>You can delete your account in <strong>Settings → Account Deletion</strong> or <a href="/delete-account">request deletion on the web</a>. Deletion ends access to your garden, progress, and virtual items. The <a href="/privacy#account-deletion">Privacy Policy</a> describes which records may be retained. Store refunds and payment arrangements are handled separately by the store.</p>
+    <h2>Service changes</h2>
+    <p>We may update features, events, and these terms as the game changes. We will post revised terms here and notify you of material changes where required. Your applicable consumer protections continue to apply.</p>
+  </PageMessage>;
+}
+
+export function InviteLanding({ code }: { code: string }) {
+  return <PageMessage title="You’re invited to Bloomshock">
+    <p>Join your friend’s Conservatory in the app.</p>
+    <p>Invite code <strong className="invite-code">{code}</strong></p>
+    <div className="button-row">
+      <a className="button primary" href={installLink('invite', code)}>Get or open Bloomshock</a>
+      <a className="button secondary" href={dailyLink()}>Play Daily Storm practice</a>
+    </div>
   </PageMessage>;
 }
 

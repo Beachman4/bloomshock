@@ -1,13 +1,13 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
-import { copyFile, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import type { StrikeWeather } from '@bloomshock/engine';
 import type { ReplayStep, StrikeEventLog } from '../src/services/replay-log.js';
 import { loadConfig } from '../src/config.js';
-import { processReplayExports, requestReplayExport } from '../src/services/replay-exports.js';
+import { cleanReplayStorage, processReplayExports, requestReplayExport } from '../src/services/replay-exports.js';
 import { createReplayRenderer } from '../src/services/replay-renderer.js';
 import { appraisalTransitionFrames, interpolateAppraisal, replayTimeline } from '../src/services/replay-timeline.js';
 import { createHarness } from './support.js';
@@ -96,7 +96,8 @@ it('eases between successive engine appraisals with monotonic integer values and
 });
 
 it.each(['memory', 'pglite'] as const)('retries share collisions without overwriting another share (%s)', async store => {
-  const config = loadConfig({ NODE_ENV: 'test', REPLAY_STORAGE_DIR: tmpdir() });
+  const storage = await mkdtemp(join(tmpdir(), 'replay-collision-'));
+  const config = loadConfig({ NODE_ENV: 'test', REPLAY_STORAGE_DIR: storage });
   const jobId = 'collision-fixture';
   let nextId: string | undefined;
   let sequence = 0;
@@ -104,7 +105,11 @@ it.each(['memory', 'pglite'] as const)('retries share collisions without overwri
   const h = await createHarness({ store, overrides: {
     config, ids: { next() { const value = nextId ?? 'collision-id-' + ++sequence; nextId = undefined; return value; } },
     replayFfmpegProbe: () => true,
-    async replayRenderer(_log, code) { rendered.push(code); return config.publicBaseUrl + '/v1/replays/media/' + code + '.mp4'; },
+    async replayRenderer(_log, code) {
+      rendered.push(code);
+      await writeFile(join(config.replayStorageDir, code + '.mp4'), 'fixture');
+      return config.publicBaseUrl + '/v1/replays/media/' + code + '.mp4';
+    },
   } });
   const candidate = (counter: number) => createHmac('sha256', config.serverSecret)
     .update('mp4-export\0' + jobId + (counter ? '\0' + counter : '')).digest('base64url').slice(0, 12);
@@ -132,9 +137,91 @@ it.each(['memory', 'pglite'] as const)('retries share collisions without overwri
     await processReplayExports(h.deps);
     expect(await h.store.read(tx => tx.get('share_replays', candidate(3)))).toMatchObject({ account_id: who.accountId });
     expect(rendered).toEqual([candidate(2), candidate(3)]);
-  } finally { await h.close(); }
+  } finally {
+    await h.close();
+    await rm(storage, { recursive: true, force: true });
+  }
 }, 20_000);
 
+it('reserves replay storage across workers, expires delivery and removes stale orphan files', async () => {
+  const storage = await mkdtemp(join(tmpdir(), 'replay-retention-'));
+  const config = loadConfig({ NODE_ENV: 'test', REPLAY_STORAGE_DIR: storage, REPLAY_STORAGE_MAX_BYTES: '16',
+    REPLAY_RETENTION_MS: '1000' });
+  let renders = 0;
+  let queuedRender!: () => void;
+  const started = new Promise<void>(resolve => { queuedRender = resolve; });
+  let finishRender!: () => void;
+  const pending = new Promise<void>(resolve => { finishRender = resolve; });
+  const h = await createHarness({ store: 'pglite', overrides: { config, replayFfmpegProbe: () => true,
+    async replayRenderer(_log, code) {
+      if (++renders === 1) {
+        queuedRender();
+        await pending;
+      }
+      await writeFile(join(storage, code + '.mp4'), Buffer.alloc(8));
+      return config.publicBaseUrl + '/v1/replays/media/' + code + '.mp4';
+    },
+  } });
+  try {
+    const first = await h.guest();
+    const second = await h.guest();
+    const a = await requestReplayExport(h.deps, first.accountId, strikeLog);
+    const b = await requestReplayExport(h.deps, second.accountId, strikeLog);
+    const rendering = processReplayExports(h.deps);
+    await started;
+    await processReplayExports(h.deps);
+    expect(renders).toBe(1);
+    finishRender();
+    await rendering;
+    await processReplayExports(h.deps);
+    expect(await h.store.read(tx => tx.get('replay_exports', b.jobId))).toMatchObject({ status: 'failed', error: 'REPLAY_STORAGE_QUOTA' });
+    const media = '/v1/replays/media/' + a.shareCode + '.mp4';
+    const response = await h.app.inject({ method: 'GET', url: media, headers: { range: 'bytes=0-1' } });
+    expect(response.statusCode, response.body).toBe(206);
+    expect(response.headers['cache-control']).toBe('private, max-age=1, must-revalidate');
+    const orphan = join(storage, 'stale.mp4');
+    const temporary = join(storage, '.11111111-1111-1111-1111-111111111111.mp4');
+    const staging = join(storage, '.render-ABC123');
+    await Promise.all([writeFile(orphan, 'orphan'), writeFile(temporary, 'temporary'), mkdir(staging), writeFile(join(storage, 'fresh.mp4'), '')]);
+    const past = new Date(Date.now() - 3_600_000);
+    await Promise.all([utimes(orphan, past, past), utimes(temporary, past, past), utimes(staging, past, past)]);
+    h.clock.advance(1_000);
+    expect((await h.app.inject(media)).statusCode).toBe(404);
+    expect((await h.app.inject('/v1/replays/' + a.shareCode)).statusCode).toBe(404);
+    await cleanReplayStorage(h.deps);
+    expect(await readdir(storage)).toEqual(['fresh.mp4']);
+    expect(await h.store.read(tx => tx.get('replay_exports', a.jobId))).toBeUndefined();
+    const replacement = await requestReplayExport(h.deps, first.accountId, strikeLog);
+    expect(replacement.shareCode).not.toBe(a.shareCode);
+    await processReplayExports(h.deps);
+    expect((await h.app.inject('/v1/replays/media/' + replacement.shareCode + '.mp4')).statusCode).toBe(200);
+  } finally {
+    finishRender();
+    await h.close();
+    await rm(storage, { recursive: true, force: true });
+  }
+}, 30_000);
+
+it('discards a rendered file that exceeds the storage limit', async () => {
+  const storage = await mkdtemp(join(tmpdir(), 'replay-over-quota-'));
+  const config = loadConfig({ NODE_ENV: 'test', REPLAY_STORAGE_DIR: storage, REPLAY_STORAGE_MAX_BYTES: '8' });
+  const h = await createHarness({ overrides: { config, replayFfmpegProbe: () => true,
+    async replayRenderer(_log, code) {
+      await writeFile(join(storage, code + '.mp4'), Buffer.alloc(9));
+      return config.publicBaseUrl + '/v1/replays/media/' + code + '.mp4';
+    },
+  } });
+  try {
+    const who = await h.guest();
+    const job = await requestReplayExport(h.deps, who.accountId, strikeLog);
+    await processReplayExports(h.deps);
+    expect(await h.store.read(tx => tx.get('replay_exports', job.jobId))).toMatchObject({ status: 'failed', error: 'REPLAY_STORAGE_QUOTA' });
+    expect(await readdir(storage)).toEqual([]);
+  } finally {
+    await h.close();
+    await rm(storage, { recursive: true, force: true });
+  }
+});
 it('keeps capabilities unavailable when storage is missing even with FFmpeg', async () => {
   const parent = await mkdtemp(join(tmpdir(), 'replay-capability-'));
   const config = loadConfig({ NODE_ENV: 'test', REPLAY_STORAGE_DIR: join(parent, 'missing') });
@@ -215,7 +302,7 @@ it.skipIf(!ffmpegAvailable)(ffmpegAvailable ? 'renders and serves a real FFmpeg 
     expect(head.rawPayload).toHaveLength(0);
     expect(head.headers).toMatchObject({
       'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff',
-      'cache-control': 'public, max-age=31536000, immutable',
+      'cache-control': 'private, max-age=300, must-revalidate',
     });
     const length = Number(head.headers['content-length']);
     expect(length).toBeGreaterThan(1000);

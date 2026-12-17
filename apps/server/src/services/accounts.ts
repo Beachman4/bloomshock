@@ -7,6 +7,7 @@ import { checkHandle } from '../moderation/filter.js';
 import type { AppDeps } from '../runtime.js';
 import { StoreError } from '../store/index.js';
 import type { AccountsRow, Transaction } from '../store/index.js';
+import { leaveGuildMembership } from './guild.js';
 import { dailyContractProgress } from './progress.js';
 import { reportUtcOffset } from './quiet-hours.js';
 import { currentSeason } from './seasons.js';
@@ -18,6 +19,39 @@ export async function addBed(tx: Transaction, accountId: string, number: number,
 }
 
 const starterSpecies = 'sp_common_01';
+export const accountDeletionRetentionDays = 30;
+
+export function deleteAccount(deps: AppDeps, accountId: string, confirm?: boolean) {
+  if (confirm === false) throw new HttpError(400, 'DELETION_NOT_CONFIRMED', 'Confirm account deletion to continue.');
+  return deps.store.transaction(async tx => {
+    const account = await tx.get('accounts', accountId, { forUpdate: true });
+    if (!account) throw new HttpError(401, 'INVALID_SESSION', 'A valid bearer token is required.');
+    assertAccountActive(account);
+    const deletedAtMs = deps.clock.now();
+    await tx.update('accounts', accountId, {
+      deleted_at: deletedAtMs, device_key_hash: null, handle: null, privacy_enabled: true,
+      invite_code: deps.ids.next(), link_group_id: null, row_id: null, guild_id: null,
+    });
+    for (const device of await tx.find('push_devices', { account_id: accountId })) {
+      const token = 'deleted:' + createHmac('sha256', deps.config.serverSecret).update(device.id).digest('hex');
+      await tx.update('push_devices', device.id, { token, revoked_at: device.revoked_at ?? deletedAtMs });
+    }
+    for (const share of await tx.find('share_replays', { account_id: accountId })) {
+      await tx.update('share_replays', share.code, { expires_at: Math.min(share.expires_at ?? deletedAtMs, deletedAtMs) });
+    }
+    for (const membership of await tx.find('guild_members', { account_id: accountId, left_at: null })) {
+      await leaveGuildMembership(tx, membership.guild_id, accountId, deletedAtMs);
+    }
+    for (const membership of await tx.find('row_members', { account_id: accountId, left_at: null })) {
+      await tx.update('row_members', { row_id: membership.row_id, account_id: accountId, joined_at: membership.joined_at },
+        { left_at: deletedAtMs });
+    }
+    for (const engraving of await tx.find('guild_monument_honor_roll', { sponsor_id: accountId })) {
+      await tx.update('guild_monument_honor_roll', engraving.id, { sponsor_handle: 'Deleted account' });
+    }
+    return { deleted: true, accountId, deletedAtMs, purgeByMs: deletedAtMs + accountDeletionRetentionDays * 86_400_000 };
+  });
+}
 
 export async function guestAccount(deps: AppDeps, deviceKey?: string, utcOffsetMinutes?: number): Promise<{ accountId: string; token: string }> {
   const now = deps.clock.now();
@@ -26,7 +60,7 @@ export async function guestAccount(deps: AppDeps, deviceKey?: string, utcOffsetM
   const account = await deps.store.transaction(async tx => {
     async function restore() {
       if (!hash) return undefined;
-      const [existing] = await tx.find('accounts', { device_key_hash: hash }, { limit: 1, forUpdate: utcOffsetMinutes !== undefined });
+      const [existing] = await tx.find('accounts', { device_key_hash: hash }, { limit: 1, forUpdate: true });
       if (!existing) return undefined;
       assertAccountActive(existing);
       if (utcOffsetMinutes !== undefined) await reportUtcOffset(tx, existing, utcOffsetMinutes, deps.clock.now());

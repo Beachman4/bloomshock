@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, createHmac } from 'node:crypto';
+import { lstat, readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { utcDay } from '@bloomshock/engine';
 import { assertAccountActive } from '../auth.js';
 import { HttpError } from '../errors.js';
@@ -7,15 +9,107 @@ import { provisional } from '../game-config.js';
 import type { PeriodicJob } from '../jobs.js';
 import type { AppDeps } from '../runtime.js';
 import { StoreError } from '../store/index.js';
-import type { ReplayExportsRow } from '../store/index.js';
+import type { ReplayExportsRow, ShareReplaysRow, Transaction } from '../store/index.js';
 import { isBlocked, matchesSecret } from './moderation.js';
-import { replayMediaPath, replayStorageWritable } from './replay-renderer.js';
+import { replayFilePattern, replayMediaPath, replayPeakBytes, replayStorageWritable } from './replay-renderer.js';
 import { replayFps, replayTimeline } from './replay-timeline.js';
 
 const settings = provisional.replayExport;
 export const replayFormat = { format: 'mp4', width: 720, height: 1280, fps: replayFps, dailyLimit: 3 } as const;
-export const replayPeakBytes = 16 * 1024 ** 2;
+export { replayPeakBytes };
 const probeCache = new WeakMap<AppDeps, { expiresAt: number; result: Promise<string | undefined> }>();
+const orphanGraceMs = Math.max(60_000, settings.leaseMs * 2);
+const tempReplay = /^\.[a-f0-9-]{36}\.mp4$/;
+const renderDirectory = /^\.(?:render|write)-[A-Za-z0-9]{6}$/;
+
+async function lockReplayStorage(tx: Transaction) {
+  const key = 'replay-storage';
+  await tx.insertIfAbsent('service_locks', { name: key });
+  await tx.get('service_locks', key, { forUpdate: true });
+}
+
+async function replayFiles(root: string) {
+  try {
+    return await readdir(root, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+async function fileStat(path: string) {
+  try {
+    return await lstat(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+}
+
+async function storedBytes(root: string) {
+  let bytes = 0;
+  for (const file of await replayFiles(root)) {
+    if (file.isFile() && replayFilePattern.test(file.name)) bytes += (await fileStat(join(root, file.name)))?.size ?? 0;
+  }
+  return bytes;
+}
+
+export function replayExpiresAt(deps: AppDeps, row: ReplayExportsRow, publishedAt?: number) {
+  return (row.completed_at ?? publishedAt ?? row.created_at) + deps.config.replayRetentionMs;
+}
+
+export function replayExpired(deps: AppDeps, row: ReplayExportsRow, publishedAt?: number) {
+  return row.status !== 'queued' && replayExpiresAt(deps, row, publishedAt) <= deps.clock.now();
+}
+
+async function removeReplayExport(tx: Transaction, deps: AppDeps, job: ReplayExportsRow, share?: ShareReplaysRow) {
+  const file = job.share_code + '.mp4';
+  if (share?.account_id === job.account_id && job.status === 'ready') {
+    const now = deps.clock.now();
+    await tx.update('share_replays', share.code, { expires_at: Math.min(share.expires_at ?? now, now) });
+    if (share.media_url === replayMediaPath + file && replayFilePattern.test(file)) {
+      await rm(join(deps.config.replayStorageDir, file), { force: true });
+    }
+  }
+  await tx.delete('replay_exports', job.id);
+}
+
+export async function cleanReplayStorage(deps: AppDeps) {
+  await deps.store.transaction(async tx => {
+    await lockReplayStorage(tx);
+    const now = deps.clock.now();
+    const cutoff = now - deps.config.replayRetentionMs;
+    const root = deps.config.replayStorageDir;
+    for (const status of ['ready', 'failed'] as const) {
+      const completed = await tx.find('replay_exports', { status }, { lte: { completed_at: cutoff }, limit: 100 });
+      const legacy = await tx.find('replay_exports', { status, completed_at: null }, { lte: { created_at: cutoff }, limit: 100 });
+      for (const job of [...completed, ...legacy]) {
+        const share = await tx.get('share_replays', job.share_code);
+        if (replayExpired(deps, job, share?.account_id === job.account_id ? share.created_at : undefined)) {
+          await removeReplayExport(tx, deps, job, share);
+        }
+      }
+    }
+    for (const entry of await replayFiles(root)) {
+      const final = replayFilePattern.test(entry.name);
+      const temporary = tempReplay.test(entry.name) || (entry.isDirectory() && renderDirectory.test(entry.name));
+      if (!final && !temporary) continue;
+      const path = join(root, entry.name);
+      const stat = await fileStat(path);
+      if (!stat || stat.mtimeMs > Date.now() - orphanGraceMs) continue;
+      if (final) {
+        const [job] = await tx.find('replay_exports', { share_code: entry.name.slice(0, -4) }, { limit: 1 });
+        if (job?.status === 'queued' && job.lease_token && job.available_at > now) continue;
+        if (job?.status === 'ready') {
+          const share = await tx.get('share_replays', job.share_code);
+          if (share?.account_id === job.account_id && share.media_url === replayMediaPath + entry.name) continue;
+        }
+        if (entry.isDirectory()) continue;
+      }
+      await rm(path, { force: true, recursive: entry.isDirectory() });
+    }
+  });
+}
 
 function probeFfmpeg() {
   return new Promise<boolean>(resolve => {
@@ -76,12 +170,19 @@ export async function requestReplayExport(deps: AppDeps, accountId: string, log:
   if (reason) throw new HttpError(503, 'REPLAY_EXPORT_UNAVAILABLE', reason);
   const replay_id = createHash('sha256').update(log).digest('hex');
   return deps.store.transaction(async tx => {
+    await lockReplayStorage(tx);
     const account = await tx.get('accounts', accountId, { forUpdate: true });
     if (!account) throw new StoreError('missing');
     assertAccountActive(account);
-    const [existing] = await tx.find('replay_exports', { account_id: accountId, replay_id }, { limit: 1, forUpdate: true });
-    if (existing && existing.status !== 'failed') return replayView(existing, true);
+    let [existing] = await tx.find('replay_exports', { account_id: accountId, replay_id }, { limit: 1, forUpdate: true });
     const now = deps.clock.now();
+    if (existing?.status === 'queued') return replayView(existing, true);
+    if (existing?.status === 'ready') {
+      const share = await tx.get('share_replays', existing.share_code);
+      if (!replayExpired(deps, existing, share?.created_at)) return replayView(existing, true);
+      await removeReplayExport(tx, deps, existing, share);
+      existing = undefined;
+    }
     const key = { account_id: accountId, day: utcDay(now) };
     const usage = await tx.get('replay_export_usage', key);
     if ((usage?.count ?? 0) >= replayFormat.dailyLimit) {
@@ -90,7 +191,7 @@ export async function requestReplayExport(deps: AppDeps, accountId: string, log:
     if (usage) await tx.update('replay_export_usage', key, { count: usage.count + 1 });
     else await tx.insert('replay_export_usage', { ...key, count: 1 });
     if (existing) return replayView(await tx.update('replay_exports', existing.id, {
-      status: 'queued', available_at: now, attempts: 0, error: null,
+      status: 'queued', available_at: now, attempts: 0, error: null, completed_at: null,
     }), true);
     const id = deps.ids.next();
     for (let counter = 0; counter < 64; counter++) {
@@ -113,9 +214,9 @@ export async function getReplayExport(deps: AppDeps, id: string, viewerId?: stri
   if (id.includes('\0')) throw replayNotFound();
   return deps.store.read(async tx => {
     const row = await tx.get('replay_exports', id);
-    if (!row) throw replayNotFound();
+    if (!row || replayExpired(deps, row, (await tx.get('share_replays', row.share_code))?.created_at)) throw replayNotFound();
     const account = await tx.get('accounts', row.account_id);
-    if (!account || account.ejected_at !== null) throw replayNotFound();
+    if (!account || account.ejected_at !== null || account.deleted_at !== null) throw replayNotFound();
     const owner = viewerId === row.account_id;
     if (!owner && (!matchesSecret(code, row.share_code) || account.privacy_enabled ||
       (viewerId && await isBlocked(tx, viewerId, account.id)))) throw replayNotFound();
@@ -127,13 +228,30 @@ export async function processReplayExports(deps: AppDeps) {
   const render = deps.replayRenderer;
   if (!render || await unavailableReason(deps)) return;
   const claimed = await deps.store.transaction(async tx => {
+    await lockReplayStorage(tx);
     const now = deps.clock.now();
     const [row] = await tx.find('replay_exports', { status: 'queued' }, {
       lte: { available_at: now }, orderBy: [['available_at', 'asc']], limit: 1, forUpdate: true,
     });
     if (!row) return;
+    const owner = await tx.get('accounts', row.account_id);
+    if (owner?.deleted_at !== null || owner.ejected_at !== null) {
+      await tx.delete('replay_exports', row.id);
+      return;
+    }
     if (row.attempts >= settings.maxAttempts) {
-      await tx.update('replay_exports', row.id, { status: 'failed', error: 'REPLAY_RENDER_TIMEOUT', lease_token: null });
+      await tx.update('replay_exports', row.id, {
+        status: 'failed', error: 'REPLAY_RENDER_TIMEOUT', lease_token: null, completed_at: now,
+      });
+      return;
+    }
+    const reserved = Math.min(replayPeakBytes, deps.config.replayStorageMaxBytes);
+    const active = await tx.find('replay_exports', { status: 'queued' }, { gt: { available_at: now } });
+    const running = active.filter(job => job.lease_token !== null).length;
+    if (await storedBytes(deps.config.replayStorageDir) + reserved * (running + 1) > deps.config.replayStorageMaxBytes) {
+      if (running === 0) await tx.update('replay_exports', row.id, {
+        status: 'failed', error: 'REPLAY_STORAGE_QUOTA', lease_token: null, completed_at: now,
+      });
       return;
     }
     return tx.update('replay_exports', row.id, {
@@ -162,17 +280,36 @@ export async function processReplayExports(deps: AppDeps) {
     clearTimeout(timeout);
   }
   await deps.store.transaction(async tx => {
+    await lockReplayStorage(tx);
+    const account = await tx.get('accounts', claimed.account_id, { forUpdate: true });
     const row = await tx.get('replay_exports', claimed.id, { forUpdate: true });
     if (row?.lease_token !== claimed.lease_token) return;
+    const now = deps.clock.now();
+    const localMedia = replayMediaPath + row.share_code + '.mp4';
+    const local = url === deps.config.publicBaseUrl + localMedia;
+    const path = join(deps.config.replayStorageDir, row.share_code + '.mp4');
+    const file = local ? await fileStat(path) : undefined;
+    let quotaExceeded = false;
+    if (local && ((file?.size ?? 0) > Math.min(replayPeakBytes, deps.config.replayStorageMaxBytes) ||
+        await storedBytes(deps.config.replayStorageDir) > deps.config.replayStorageMaxBytes)) {
+      quotaExceeded = true;
+      url = null;
+    }
+    if (local && (!file?.isFile() || file.size === 0)) url = null;
+    if (account?.deleted_at !== null || account.ejected_at !== null) {
+      await tx.delete('replay_exports', claimed.id);
+      if (local) await rm(path, { force: true });
+      return;
+    }
+    if (quotaExceeded) await rm(path, { force: true });
     if (url !== null && timeline) {
-      const localMedia = replayMediaPath + row.share_code + '.mp4';
       const share = {
         kind: timeline.kind, event_log: timeline.eventLog,
-        media_url: url === deps.config.publicBaseUrl + localMedia ? localMedia : url,
+        media_url: local ? localMedia : url,
       };
       // A share from another source can claim the code between allocation and publication.
       const published = await tx.insertIfAbsent('share_replays', {
-        ...share, code: row.share_code, account_id: row.account_id, created_at: deps.clock.now(),
+        ...share, code: row.share_code, account_id: row.account_id, created_at: now, expires_at: now + deps.config.replayRetentionMs,
       });
       if (!published) {
         for (let counter = 0; counter < 64; counter++) {
@@ -188,11 +325,13 @@ export async function processReplayExports(deps: AppDeps) {
       }
     }
     await tx.update('replay_exports', claimed.id, url === null
-      ? { status: 'failed', error: controller.signal.aborted ? 'REPLAY_RENDER_TIMEOUT' : 'REPLAY_RENDER_FAILED', lease_token: null }
-      : { status: 'ready', download_url: url, lease_token: null });
+      ? { status: 'failed', error: quotaExceeded ? 'REPLAY_STORAGE_QUOTA' : controller.signal.aborted
+        ? 'REPLAY_RENDER_TIMEOUT' : 'REPLAY_RENDER_FAILED', lease_token: null, completed_at: now }
+      : { status: 'ready', download_url: url, lease_token: null, completed_at: now });
   });
 }
 
-export const replayExportJobs: readonly PeriodicJob[] = [{
-  name: 'replay-exports', intervalMs: settings.sweepIntervalMs, run: processReplayExports,
-}];
+export const replayExportJobs: readonly PeriodicJob[] = [
+  { name: 'replay-exports', intervalMs: settings.sweepIntervalMs, run: processReplayExports },
+  { name: 'replay-storage-retention', intervalMs: 60_000, run: cleanReplayStorage },
+];

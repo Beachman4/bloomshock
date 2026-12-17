@@ -1,5 +1,5 @@
 import { requireAuth } from '../auth.js';
-import { getMe, guestAccount, setHandle } from '../services/accounts.js';
+import { deleteAccount, getMe, guestAccount, setHandle } from '../services/accounts.js';
 import { claimFtue } from '../services/ftue.js';
 import { ingestTelemetry } from '../telemetry.js';
 import type { RoutePlugin } from './types.js';
@@ -30,6 +30,7 @@ export const accountRoutes: RoutePlugin = async (app, { deps }) => {
     }
   });
   app.post<{ Body: { deviceKey?: string; utcOffsetMinutes?: number } }>('/v1/auth/guest', {
+    config: { strictRateLimit: 'guest' },
     schema: { body: guestBody },
     async preValidation(request) { if (request.body === undefined) request.body = {}; },
   },
@@ -41,6 +42,10 @@ export const accountRoutes: RoutePlugin = async (app, { deps }) => {
     } } },
   }, request => ingestTelemetry(deps, requireAuth(request).id, request.body.events));
   app.get('/v1/me', async request => getMe(deps, requireAuth(request).id));
+  app.delete<{ Body: { confirm?: boolean } }>('/v1/accounts/me', {
+    schema: { body: { type: 'object', additionalProperties: false, properties: { confirm: { type: 'boolean' } } } },
+    async preValidation(request) { if (request.body === undefined) request.body = {}; },
+  }, request => deleteAccount(deps, requireAuth(request).id, request.body.confirm));
   app.post<{ Body: { handle: string } }>('/v1/profile/handle', {
     schema: {
       body: { type: 'object', additionalProperties: false, required: ['handle'], properties: { handle: { type: 'string' } } },

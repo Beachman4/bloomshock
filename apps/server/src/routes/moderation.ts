@@ -2,7 +2,7 @@ import type { FastifyRequest } from 'fastify';
 import { requireAuth } from '../auth.js';
 import { HttpError } from '../errors.js';
 import { MemoryRateLimiter } from '../rate-limit.js';
-import { listOpenReports, matchesSecret, moderationContact, report, resolveReport, setBlock, setPrivacy } from '../services/moderation.js';
+import { listOpenReports, matchesSecret, report, resolveReport, setBlock, setPrivacy } from '../services/moderation.js';
 import type { BlockTarget, ReportInput } from '../services/moderation.js';
 import type { RoutePlugin } from './types.js';
 
@@ -20,7 +20,7 @@ export const moderationRoutes: RoutePlugin = async (app, { deps }) => {
       throw new HttpError(401, 'OPERATOR_AUTH_REQUIRED', 'Operator authorization is required.');
     }
   }
-  app.get('/v1/moderation/contact', async () => ({ email: moderationContact }));
+  app.get('/v1/moderation/contact', async () => ({ email: deps.config.moderationEmail }));
   app.post<{ Body: ReportInput }>('/v1/moderation/report', {
     schema: { body: { type: 'object', additionalProperties: false, required: ['targetType', 'targetId', 'reason'], properties: {
       targetType: { enum: ['handle', 'replay', 'wanted_poster', 'discovery_name', 'world_record'] },

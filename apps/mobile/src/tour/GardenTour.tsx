@@ -25,7 +25,8 @@ export function GardenTour({ tabNames, barHeight, bottomInset }: {
     else playCue('ui_tap');
     setState(next);
   };
-  return <View style={styles.overlay} pointerEvents="box-none">
+  return <View style={styles.overlay} pointerEvents="box-none" accessibilityViewIsModal>
+    <View importantForAccessibility="no" style={[styles.scrim, { bottom: barHeight }]} />
     <View pointerEvents="none" importantForAccessibility="no-hide-descendants"
       style={[styles.highlight, { start: tabStart + 3, width: tabWidth - 6, bottom: bottomInset + 3, height: barHeight - bottomInset - 6 }]} />
     <View style={[styles.card, { start: cardStart, width: cardWidth, bottom: barHeight + 10 }]}>
@@ -48,6 +49,7 @@ export function GardenTour({ tabNames, barHeight, bottomInset }: {
 
 const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFillObject, zIndex: 2 },
+  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: '#05080BBA' },
   highlight: { position: 'absolute', borderWidth: 1, borderColor: colors.gold, borderRadius: 7 },
   card: { position: 'absolute', padding: space.md, gap: space.sm, borderWidth: 1, borderColor: colors.brass,
     backgroundColor: colors.deep, borderRadius: 8 },

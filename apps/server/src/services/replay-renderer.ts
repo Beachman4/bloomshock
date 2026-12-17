@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -11,6 +11,7 @@ import { appraisalTransitionFrames, interpolateAppraisal, replayFps, replayTimel
 export const replayFilePattern = /^[A-Za-z0-9_-]{1,64}\.mp4(?![\s\S])/;
 export const replayMediaPath = '/v1/replays/media/';
 export const replayOgMediaPath = '/media/replays/';
+export const replayPeakBytes = 16 * 1024 ** 2;
 
 export async function replayStorageWritable(directory: string) {
   const probe = await mkdtemp(join(resolve(directory), '.write-'));
@@ -18,7 +19,7 @@ export async function replayStorageWritable(directory: string) {
   return true;
 }
 
-async function videoFilters(directory: string, timeline: ReplayTimeline, shareCode: string, font: string) {
+async function videoFilters(directory: string, timeline: ReplayTimeline, watermark: string, font: string) {
   const filters = ['setsar=1'];
   async function text(value: string, size: number, color: string, y: number, enable?: string) {
     const file = 'text-' + filters.length + '.txt';
@@ -40,8 +41,7 @@ async function videoFilters(directory: string, timeline: ReplayTimeline, shareCo
     await text(top, size, '0xf0e5ce', 90);
     await text(bottom, size, '0xf0e5ce', 131);
   }
-  const watermark = 'bloomshock.app/r/' + shareCode;
-  await text(watermark, 32, '0xf0e5ce', 1188);
+  await text(watermark, Math.min(32, Math.floor(1_050 / watermark.length)), '0xf0e5ce', 1188);
   for (const [index, state] of timeline.states.entries()) {
     const start = timeline.cues[index - 1]?.frame ?? 0;
     const end = (timeline.cues[index]?.frame ?? timeline.frames) - 1;
@@ -76,7 +76,7 @@ function audioSource(timeline: ReplayTimeline) {
   return "aevalsrc='" + wave + "':s=44100:d=" + timeline.durationMs / 1000;
 }
 
-async function encode(directory: string, output: string, timeline: ReplayTimeline, signal: AbortSignal) {
+async function encode(directory: string, output: string, timeline: ReplayTimeline, signal: AbortSignal, maxBytes: number) {
   signal.throwIfAborted();
   const child = spawn('ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-y', '-filter_threads', '1', '-max_alloc', '33554432',
@@ -84,7 +84,7 @@ async function encode(directory: string, output: string, timeline: ReplayTimelin
     '-framerate', String(replayFps), '-i', 'pipe:0',
     '-f', 'lavfi', '-i', audioSource(timeline),
     '-/filter:v', 'video.filters', '-c:v', 'libx264', '-threads:v', '1', '-preset', 'veryfast',
-    '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', output,
+    '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', '-fs', String(maxBytes), output,
   ], { cwd: directory, windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'], signal, killSignal: 'SIGKILL' });
   let stderr = '';
   child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-3000); });
@@ -115,9 +115,12 @@ export function createReplayRenderer(config: Config) {
     try {
       const localFont = config.replayFontPath ?? (process.platform === 'win32' ? join(process.env.WINDIR ?? 'C:\\Windows', 'Fonts', 'seguisym.ttf') : undefined);
       if (localFont) await copyFile(localFont, join(directory, 'replay.ttf'));
-      await videoFilters(directory, timeline, shareCode, localFont ? 'fontfile=replay.ttf' : 'font=DejaVu Sans');
-      await encode(directory, temporary, timeline, signal);
+      const watermark = new URL(config.publicBaseUrl).host + '/r/' + shareCode;
+      await videoFilters(directory, timeline, watermark, localFont ? 'fontfile=replay.ttf' : 'font=DejaVu Sans');
+      const maxBytes = Math.min(replayPeakBytes, config.replayStorageMaxBytes);
+      await encode(directory, temporary, timeline, signal, maxBytes);
       signal.throwIfAborted();
+      if ((await stat(temporary)).size >= maxBytes) throw new Error('Replay exceeds the size limit');
       await rename(temporary, join(storage, filename));
       return config.publicBaseUrl + replayMediaPath + filename;
     } finally {
