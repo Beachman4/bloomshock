@@ -12,7 +12,9 @@ const bool: Validator<boolean> = (value): value is boolean => typeof value === '
 const anonymousToken: Validator<string> = (value): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value);
 
-export const AD_PLACEMENTS = ['harvest_bonus', 'incubator_boost', 'contract_fragment', 'post_raid_shield'] as const;
+// Keep placements without fulfilment out of production configuration and /ads/start.
+export const ACTIVE_AD_PLACEMENTS = ['harvest_bonus', 'incubator_boost', 'contract_fragment', 'post_raid_shield'] as const;
+export const AD_PLACEMENTS = [...ACTIVE_AD_PLACEMENTS, 'restock_peek', 'shatter_seed'] as const;
 export const AD_REWARD_STATUSES = ['started', 'client_completed', 'ssv_verified', 'granted', 'compensated', 'expired'] as const;
 export type AdPlacement = typeof AD_PLACEMENTS[number];
 export type AdRewardStatus = typeof AD_REWARD_STATUSES[number];

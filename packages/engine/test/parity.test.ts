@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   advanceDailyStorm, completeDailyStorm, dailyStormEmoji, dailyStormForecast, dailyStormShare, dailyStormShatterRoll,
@@ -137,12 +138,18 @@ function assertParity(a: ReturnType<typeof resolveRanked>, b: ReturnType<typeof 
 describe('mandatory CI Competitive Parity (§5.2)', () => {
   for (const context of contexts) {
     it('preserves state, score, share and eligibility in ' + context.kind, () => {
+      const trace = createHash('sha256');
       for (let seed = 1; seed <= 64; seed++) {
         const first = resolveRanked(context, free, seed);
         const second = resolveRanked(context, maxSpend, seed);
         expect(first.eligibility).toBe(true);
         assertParity(first, second);
+        trace.update(JSON.stringify(first));
       }
+      // Full state, score, share and eligibility from the same 64 seeds at 9904501.
+      expect(trace.digest('hex')).toBe(context.kind === 'daily_storm'
+        ? 'f7c5d2c56acd56fbec710308758433743c5fa77767743445d7c7391de52279b2'
+        : 'f229400a069ab7858d1b685b0b3de6dd47dc40afdaacd73676756d2692488933');
       for (const specimen of maxSpend.specimens) {
         expect(specimenEligibility(context.kind, specimen).eligible).toBe(false);
       }

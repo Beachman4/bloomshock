@@ -1,12 +1,12 @@
 import { planStrike, harvestPlant, utcDay } from './chemistry.js';
 import type { FractureLedger, StrikePlan } from './chemistry.js';
-import { WEATHER } from './constants.js';
+import { STORM_RACK, WEATHER } from './constants.js';
 import { EngineError } from './errors.js';
 import { isFlora, pieceCell, resolveSingleStrike, resolveStorm } from './grid.js';
 import type { StrikeCandidate, StrikeTarget, StormEvent, StormOptions } from './grid.js';
 import { offlineStream } from './prng.js';
 import type { SeedKey } from './prng.js';
-import type { Board, CellId, ReactionId, Storm } from './types.js';
+import type { Board, CellId, ReactionId, Storm, StrikeWeather } from './types.js';
 
 export interface OfflineEpoch {
   readonly id: number;
@@ -20,6 +20,24 @@ export interface OfflineEpoch {
 export interface QueuedStrike extends StrikeTarget {
   readonly epoch: OfflineEpoch;
   readonly plantId: string;
+}
+
+/** Select from unclaimed offline epochs before replay. The caller must consume the returned
+ * epoch IDs atomically with the rack so they cannot also resolve as ordinary weather. */
+export function selectStormRack(missed: readonly Pick<OfflineEpoch, 'id' | 'storm'>[], accountAgeMs: number,
+  racksToday: number): { epochIds: number[]; jars: StrikeWeather[] } | null {
+  const day = utcDay(accountAgeMs);
+  if (!Number.isSafeInteger(racksToday) || racksToday < 0) throw new EngineError('INVALID_RACK_COUNT', 'Invalid rack count.');
+  if (racksToday >= STORM_RACK.racksPerUtcDay) return null;
+  const limit = day === 0 ? STORM_RACK.dayZeroMaxJars : STORM_RACK.maxJars;
+  const epochIds: number[] = [], jars: StrikeWeather[] = [];
+  for (const { id, storm } of missed) {
+    if (storm.weather === 'clear' || epochIds.includes(id)) continue;
+    epochIds.push(id);
+    jars.push(storm.weather);
+    if (jars.length === limit) break;
+  }
+  return jars.length < STORM_RACK.minJars ? null : { epochIds, jars };
 }
 
 export interface OfflineState {

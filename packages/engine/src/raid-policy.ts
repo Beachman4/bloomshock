@@ -61,6 +61,7 @@ export interface RaidAccount {
   readonly lastShieldEarned?: number;
   readonly lastShieldActivated?: number;
   readonly immunityUntil?: number;
+  readonly onboardingImmunityUntil?: number;
   readonly voluntaryHold: boolean;
   readonly row?: string;
   readonly sisterInviteRows?: readonly string[];
@@ -78,6 +79,7 @@ export interface StandingGuard {
 }
 
 export interface RaidFruit {
+  readonly privateGarden?: boolean;
   readonly owner: string;
   readonly bedId: string;
   readonly stacks: number;
@@ -103,7 +105,8 @@ export function raidBeacon(account: RaidAccount, fruit: RaidFruit, clock: Beacon
   const inQuiet = local < start + clock.quiet.durationMinutes * minute;
   const lantern = account.lanternBedId === fruit.bedId;
   return {
-    exposed: !fruit.terminal && account.voluntaryHold && fruit.stacks >= (lantern ? 2 : 3) &&
+    exposed: !fruit.privateGarden && !fruit.terminal && account.voluntaryHold && fruit.stacks >= (lantern ? 2 : 3) &&
+      now >= (account.onboardingImmunityUntil ?? -Infinity) &&
       now >= (fruit.cloakUntil ?? -Infinity) && now >= (account.immunityUntil ?? -Infinity) && (!inQuiet || !!fruit.overnight),
     lantern,
     overnightWindow: inQuiet ? start - clock.offsetMinutes * minute : null,

@@ -31,6 +31,7 @@ export interface AccountsRow {
   raid_charges: number;
   raid_charge_day: number | null;
   immunity_until: number | null;
+  onboarding_immunity_until: number | null;
   lantern_bed_id: string | null;
   greenhouse_pass_until: number | null;
   season_pass_id: string | null;
@@ -203,6 +204,7 @@ export const coreTables = {
     raid_charges: { type: "i", default: 5 },
     raid_charge_day: { type: "n", nullable: true },
     immunity_until: { type: "n", nullable: true },
+    onboarding_immunity_until: { type: "n", nullable: true },
     lantern_bed_id: { type: "s", nullable: true },
     greenhouse_pass_until: { type: "n", nullable: true },
     season_pass_id: { type: "s", nullable: true },

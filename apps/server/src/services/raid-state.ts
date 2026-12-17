@@ -33,6 +33,7 @@ export function raidFruit(row: PlantsRow, overnight = row.overnight_risk_hold): 
   const terminal = row.state in terminalByState ? terminalByState[row.state as keyof typeof terminalByState] : undefined;
   return {
     owner: row.account_id, bedId: row.bed_id, stacks: row.strikes.length,
+    ...(row.provenance === 'ordinary' ? {} : { privateGarden: true }),
     suncoins: spendableSuncoins(row.base_value, row.strikes.length, row.good_reactions, row.weight_grams),
     releasedTransfers: row.cumulative_transfers, overnight, hazardBonus: row.hazard_bonus,
     ...(row.cloak_until === null ? {} : { cloakUntil: row.cloak_until }),
@@ -61,6 +62,7 @@ export async function raidAccount(tx: Reader, account: AccountsRow, now: number,
     ...(account.last_shield_earned_at === null ? {} : { lastShieldEarned: account.last_shield_earned_at }),
     ...(account.last_shield_activated_at === null ? {} : { lastShieldActivated: account.last_shield_activated_at }),
     ...(account.immunity_until === null ? {} : { immunityUntil: account.immunity_until }),
+    ...(account.onboarding_immunity_until === null ? {} : { onboardingImmunityUntil: account.onboarding_immunity_until }),
     ...(account.row_id === null ? {} : { row: account.row_id }),
     ...(account.guild_id === null ? {} : { guild: account.guild_id }),
     ...(account.lantern_bed_id === null ? {} : { lanternBedId: account.lantern_bed_id }),
@@ -558,6 +560,7 @@ export async function noteTimedBeacons(tx: Transaction, ownerId: string, plants:
   const account: RaidAccount = {
     balance: 0, charges: 0, shields: 0, voluntaryHold: true,
     ...(owner.immunity_until === null ? {} : { immunityUntil: owner.immunity_until }),
+    ...(owner.onboarding_immunity_until === null ? {} : { onboardingImmunityUntil: owner.onboarding_immunity_until }),
     ...(owner.lantern_bed_id === null ? {} : { lanternBedId: owner.lantern_bed_id }),
   };
   const clock = beaconClock(owner);
@@ -566,7 +569,8 @@ export async function noteTimedBeacons(tx: Transaction, ownerId: string, plants:
     for (const row of rows) {
       const fruit = raidFruit(row, row.overnight_risk_hold || (await tx.get('beds', row.bed_id))?.overnight_risk_hold === true);
       let at = Math.max(earliest, receipt.issued_at, row.ready_at, row.last_strike_at ?? row.planted_at,
-        owner.first_voluntary_hold_at, owner.quiet_edited_at ?? 0, fruit.cloakUntil ?? 0, account.immunityUntil ?? 0);
+        owner.first_voluntary_hold_at, owner.quiet_edited_at ?? 0, fruit.cloakUntil ?? 0, account.immunityUntil ?? 0,
+        account.onboardingImmunityUntil ?? 0);
       if (at > through) continue;
       const initial = raidBeacon(account, fruit, clock, at);
       if (!initial.exposed && initial.overnightWindow !== null && !fruit.overnight) {

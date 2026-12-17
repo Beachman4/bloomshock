@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
-  bottleStorm, DAILY_STORM, ECONOMY, growthReadyAt, harvestPlant, isFlora, matchReaction, nextLoginPrompt,
-  plantAppraisal, RAID, raidHazardAppraisal, REACTIONS, resolveLoginChoice, rollWeight, unleashBottle, utcDay, validateBoard,
+  bottleStorm, DAILY_STORM, ECONOMY, FIRST_FRONT, growthReadyAt, harvestPlant, isFlora, matchReaction, nextLoginPrompt,
+  plantAppraisal, RAID, raidHazardAppraisal, REACTIONS, resolveLoginChoice, rollWeightAtLeast, unleashBottle, utcDay, validateBoard,
   WEIGHT_TIERS,
 } from '@bloomshock/engine';
 import type { BoardPiece, BottleState, OfflineState, TerminalState, Wind } from '@bloomshock/engine';
@@ -201,7 +201,8 @@ async function plantSeed(tx: Transaction, deps: AppDeps, garden: Garden, input: 
   const now = deps.clock.now();
   const bed = ownedBed(garden, input.bedId);
   const seed = await tx.get('seed_inventory', input.seedId, { forUpdate: true });
-  if (!seed || seed.account_id !== account.id || seed.revoked_at !== null || seed.redeemed_at !== null) {
+  if (!seed || seed.account_id !== account.id || seed.provenance === 'experiment' ||
+      seed.revoked_at !== null || seed.redeemed_at !== null) {
     throw new HttpError(404, 'SEED_NOT_FOUND', 'This seed is unavailable.');
   }
   if ((seed.kind === 'copper_reed') !== (input.redirect !== undefined)) {
@@ -209,7 +210,7 @@ async function plantSeed(tx: Transaction, deps: AppDeps, garden: Garden, input: 
   }
   if (seed.kind === 'titan') ensureUnlocked(account, 'titan', now);
   const flora = seed.kind === 'flora' || seed.kind === 'titan';
-  const weight_grams = flora ? rollWeight(deps.random) : DAILY_STORM.weightGrams;
+  const weight_grams = flora ? rollWeightAtLeast(deps.random, seed.weight_floor_grams ?? 0) : DAILY_STORM.weightGrams;
   const base = ECONOMY.seedClasses[flora ? (seed.rarity === 'prismatic' ? 'mythic' : seed.rarity) : 'support'];
   const { cell, footprint, beds } = placementFootprint(garden, bed, seed.kind, board.pieces);
   const fertilizer = input.fertilizerId === undefined ? undefined : await tx.get('item_inventory', input.fertilizerId, { forUpdate: true });
@@ -225,8 +226,9 @@ async function plantSeed(tx: Transaction, deps: AppDeps, garden: Garden, input: 
     growthReadyAt(now, seed.rarity, fertilizer !== undefined);
   const row = await tx.insert('plants', {
     id: deps.ids.next(), account_id: account.id, bed_id: bed.id, species_id: seed.species_id, rarity: seed.rarity,
-    kind: seed.kind, planted_at: now, ready_at, weight_grams,
-    base_value: base.baseValue * (seed.kind === 'titan' ? DAILY_STORM.titanMultiplier : 1),
+    kind: seed.kind, provenance: seed.provenance, planted_at: now, ready_at, weight_grams,
+    base_value: seed.provenance === 'first_front' ? FIRST_FRONT.baseValue :
+      base.baseValue * (seed.kind === 'titan' ? DAILY_STORM.titanMultiplier : 1),
     no_fracture_drop: seed.no_fracture_drop || seed.exhibition_only, overnight_risk_hold: bed.overnight_risk_hold,
     purchased_provenance: seed.purchased_entitlement, exhibition_only: seed.exhibition_only, bound: seed.bound,
     redirect: input.redirect ?? null,
@@ -328,7 +330,7 @@ async function graft(tx: Transaction, deps: AppDeps, garden: Garden, input: Graf
   const a = ownedPlant(garden, input.plantId, now);
   const b = ownedPlant(garden, input.partnerPlantId, now);
   const parents = [a, b];
-  if (parents.some(parent => parent.kind !== 'flora' && parent.kind !== 'titan')) {
+  if (parents.some(parent => parent.provenance !== 'ordinary' || (parent.kind !== 'flora' && parent.kind !== 'titan'))) {
     throw new HttpError(409, 'INVALID_GRAFT', 'You need two plants with fruit to graft.');
   }
   const rarityOrder = ['common', 'rare', 'epic', 'mythic', 'prismatic'];

@@ -53,6 +53,9 @@ export function assertPatch(table: TableName, patch: object): void {
   if (table === 'referrals' && Object.keys(patch).some(key => ['inviter_id', 'bound_at', 'invitee_device_hash'].includes(key))) {
     throw new StoreError('constraint');
   }
+  if ((table === 'plants' || table === 'seed_inventory') && Object.hasOwn(patch, 'provenance')) {
+    throw new StoreError('constraint');
+  }
 }
 
 export function decode<K extends TableName>(table: K, data: Data): Row<K> {

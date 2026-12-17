@@ -1,25 +1,12 @@
 ﻿import { artRecipes, reactionIds, type ArtRecipe, type Rarity, type ReactionId } from '@bloomshock/art-pipeline';
 
-import { REACTIONS, STRIKE_MATH } from '@bloomshock/engine';
+import { canonicalArtIdV1, REACTIONS, STRIKE_MATH } from '@bloomshock/engine';
 
 const recipes = new Map<string, ArtRecipe>(artRecipes.map(recipe => [recipe.id, recipe]));
-const floraByRarity = new Map<Rarity, string[]>();
-for (const recipe of artRecipes) {
-  if (recipe.category !== 'flora' || !recipe.rarity || recipe.footprint === 2) continue;
-  const roster = floraByRarity.get(recipe.rarity) ?? [];
-  roster.push(recipe.id);
-  floraByRarity.set(recipe.rarity, roster);
-}
 
 export function speciesArtId(speciesId: string, rarity: Rarity): string {
   if (recipes.has(speciesId)) return speciesId;
-  if (speciesId === 'ftue_starfruit' || speciesId === 'titan') return 'starfruit_titan';
-  const roster = floraByRarity.get(rarity) ?? ['brinewick'];
-  const numbered = /^sp_[a-z]+_(\d+)$/.exec(speciesId);
-  if (numbered) return roster[Math.max(0, Number(numbered[1]) - 1) % roster.length] ?? roster[0]!;
-  let hash = 0;
-  for (let i = 0; i < speciesId.length; i++) hash = (Math.imul(hash, 31) + speciesId.charCodeAt(i)) >>> 0;
-  return roster[hash % roster.length]!;
+  return canonicalArtIdV1(speciesId, rarity);
 }
 
 export function artRecipe(id: string): ArtRecipe | undefined {

@@ -59,7 +59,12 @@ export interface StrikeResult {
   readonly postings: readonly LedgerPosting[];
 }
 
+function canDropFracture(plant: Plant): boolean {
+  return !plant.noFractureDrop && (plant.provenance ?? 'ordinary') === 'ordinary';
+}
+
 function suncoins(plant: Plant): number {
+  if (plant.provenance === 'experiment') return 0;
   return spendableSuncoins(plant.baseValue, plant.strikes.length, plant.goodReactions, plant.weightGrams);
 }
 
@@ -121,7 +126,7 @@ export function applyStrike(plant: Plant, plan: StrikePlan, options: StrikeOptio
     weightGrams,
     ...(plan.reaction.id === 'eclipse' ? { eclipseFrame: true } : {}),
     ...(plan.reaction.id === 'black_ice' ? { beaconCloakedUntilMs: options.nowMs + REACTIONS.black_ice.cloakMinutes * 60_000 } : {}),
-    ...(plan.reaction.id === 'fracture' && !plant.noFractureDrop ? { fracturePending: true } : {}),
+    ...(plan.reaction.id === 'fracture' && canDropFracture(plant) ? { fracturePending: true } : {}),
   };
   return { ...result, plant: next, outcome: 'accepted' };
 }
@@ -161,7 +166,7 @@ export function harvestPlant(plant: Plant, options: HarvestOptions) {
     throw new EngineError('HARVEST_UNAVAILABLE', 'You can’t harvest this plant right now.');
   }
   const day = utcDay(options.nowMs);
-  const fractureEligible = plant.fracturePending && !plant.noFractureDrop;
+  const fractureEligible = plant.fracturePending && canDropFracture(plant);
   if (fractureEligible && !options.fracture) {
     throw new EngineError('MISSING_FRACTURE_LEDGER', 'Fracture harvest requires the account’s daily seed ledger.');
   }

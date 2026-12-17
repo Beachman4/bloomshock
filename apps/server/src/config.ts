@@ -1,4 +1,4 @@
-import { AD_PLACEMENTS } from '@bloomshock/telemetry';
+import { ACTIVE_AD_PLACEMENTS } from '@bloomshock/telemetry';
 import type { AdPlacement } from '@bloomshock/telemetry';
 import { isIP } from 'node:net';
 
@@ -14,10 +14,10 @@ function adUnitMap(raw: string, production: boolean): ReadonlyMap<AdPlacement, r
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { throw invalid(); }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
-      Object.keys(parsed).length !== AD_PLACEMENTS.length) throw invalid();
+      Object.keys(parsed).length !== ACTIVE_AD_PLACEMENTS.length) throw invalid();
   const map = new Map<AdPlacement, readonly string[]>();
   const seen = new Set<string>();
-  for (const placement of AD_PLACEMENTS) {
+  for (const placement of ACTIVE_AD_PLACEMENTS) {
     const value: unknown = Object.getOwnPropertyDescriptor(parsed, placement)?.value;
     const units = Array.isArray(value) ? value : [value];
     if (!units.length) throw invalid();

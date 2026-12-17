@@ -23,7 +23,7 @@ export function plantFromRow(row: PlantsRow): Plant {
   const terminal = row.state === 'GROWING' || row.state === 'LOCKED' || row.state === 'COMMITTED'
     ? undefined : terminalStates[row.state];
   return {
-    id: row.id, rarity: row.rarity, baseValue: row.base_value, weightGrams: row.weight_grams,
+    id: row.id, rarity: row.rarity, provenance: row.provenance, baseValue: row.base_value, weightGrams: row.weight_grams,
     strikes: row.strikes, checksUsed: row.checks_used, goodReactions: row.good_reactions,
     glassShell: row.glass_shell, overloadUsed: row.overload_used, releasedTransfers: row.cumulative_transfers,
     escrowClaim: row.escrow_claim, noFractureDrop: row.no_fracture_drop, fracturePending: row.fracture_pending,

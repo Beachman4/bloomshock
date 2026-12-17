@@ -1,3 +1,5 @@
+import type { SpeciesArtId } from './constants.js';
+
 export type Weather = 'clear' | 'rain' | 'frost' | 'lightning' | 'blood_moon' | 'aurora';
 export type StrikeWeather = Exclude<Weather, 'clear'>;
 export type Wind = 'N' | 'S' | 'E' | 'W';
@@ -15,8 +17,12 @@ export interface Storm {
   readonly wind: Wind;
 }
 
+export type PlantProvenance = 'ordinary' | 'first_front' | 'experiment';
+
 export interface Plant {
   readonly id: string;
+  /** Legacy boards and standardized trays omit this field and resolve as ordinary. */
+  readonly provenance?: PlantProvenance;
   readonly rarity: Rarity;
   /** Includes any Titan base-value multiplier. */
   readonly baseValue: number;
@@ -59,3 +65,59 @@ export interface LedgerPosting {
 }
 
 export type RandomSource = () => number;
+
+type StrikeBeat = {
+  readonly cell: CellId;
+  readonly from?: CellId;
+  readonly weather: StrikeWeather;
+  readonly depth: number;
+  readonly reaction: ReactionId | null;
+};
+
+/** A raw StrikeCandidate contains the private plant and its weight. */
+export type CascadeBeat =
+  | { readonly phase: 1; readonly kind: 'fern'; readonly cell: CellId; readonly from: CellId }
+  | { readonly phase: 2; readonly kind: 'shield'; readonly cell: CellId; readonly from: CellId }
+  | { readonly phase: 3; readonly kind: 'bolt'; readonly cell: CellId; readonly redirect?: CellId;
+      readonly outcome: 'hit' | 'absorbed' | 'fizzle' }
+  | (StrikeBeat & { readonly phase: 1 | 4 | 6; readonly kind: 'strike' | 'skip' | 'queue' })
+  | (StrikeBeat & { readonly phase: 1 | 5 | 6; readonly kind: 'reaction' })
+  | (StrikeBeat & { readonly phase: 1 | 7; readonly kind: 'resolution';
+      readonly outcome: 'accepted' | 'intercepted' | 'shattered'; readonly revealedGain?: number });
+
+export type GardenStormPayload = {
+  readonly version: 2;
+  readonly stormId: string;
+  readonly resolvedAtMs: number;
+  readonly weather: StrikeWeather;
+  readonly wind: Wind;
+  readonly source: 'epoch' | 'jar' | 'bottle' | 'queued';
+  readonly rows: number;
+  readonly columns: number;
+  readonly beats: readonly CascadeBeat[];
+  readonly preShatterSnapshots: readonly {
+    readonly plantId: string; readonly cells: readonly CellId[]; readonly artId: SpeciesArtId;
+    readonly strikes: readonly StrikeWeather[];
+  }[];
+  readonly settlements: readonly {
+    readonly plantId: string; readonly provenance: PlantProvenance; readonly netSuncoins: number;
+  }[];
+};
+
+export type ChallengePreview =
+  | { readonly kind: 'hold'; readonly artId: SpeciesArtId; readonly bankSuncoins: number;
+      readonly shatterPercent: number; readonly weather: StrikeWeather }
+  | { readonly kind: 'ghost'; readonly archivedDay: number };
+
+/** Public readers receive only the preview. The committed result stays server-side until play. */
+export type ChallengeRecord = {
+  readonly code: string;
+  readonly accountId: string;
+  readonly createdAtMs: number;
+  readonly version: 1;
+} & (
+  | { readonly preview: Extract<ChallengePreview, { kind: 'hold' }>;
+      readonly committedResult: { readonly outcome: 'accepted' | 'intercepted' | 'shattered'; readonly netSuncoins: number } }
+  | { readonly preview: Extract<ChallengePreview, { kind: 'ghost' }>;
+      readonly committedResult: { readonly score: number; readonly replayId: string } }
+);

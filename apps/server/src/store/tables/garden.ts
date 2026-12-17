@@ -1,3 +1,4 @@
+import type { PlantProvenance } from '@bloomshock/engine';
 import { table } from './definition.js';
 import type { Piece, PlantState, Provenance, Rarity, Reaction, SeasonRules, ShopSource, StrikeSource, StrikeWeather, Weather, Wind } from './definition.js';
 
@@ -12,6 +13,7 @@ export interface BedsRow {
 
 export interface PlantsRow {
   id: string;
+  provenance: PlantProvenance;
   account_id: string;
   bed_id: string;
   species_id: string;
@@ -62,6 +64,8 @@ export interface ArmedWeatherCursorRow {
 
 export interface SeedInventoryRow {
   id: string;
+  provenance: PlantProvenance;
+  weight_floor_grams: number | null;
   account_id: string;
   species_id: string;
   rarity: Rarity;
@@ -266,6 +270,7 @@ export const gardenTables = {
     ready_at: { type: "n" },
     base_value: { type: "n" },
     weight_grams: { type: "i" },
+    provenance: { type: 'plant_provenance', default: 'ordinary' },
     strikes: { type: "strikes", default: [] },
     checks_used: { type: "i", default: 0 },
     good_reactions: { type: "i", default: 0 },
@@ -310,6 +315,8 @@ export const gardenTables = {
     kind: { type: "piece" },
     buy_price: { type: "n", default: 0 },
     growth_override_ms: { type: "n", nullable: true },
+    weight_floor_grams: { type: 'i', nullable: true },
+    provenance: { type: 'plant_provenance', default: 'ordinary' },
     purchased_entitlement: { type: "b", default: false },
     no_fracture_drop: { type: "b", default: false },
     bound: { type: "b", default: false },

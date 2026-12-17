@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { FIRST_FRONT, STORM_RACK } from '@bloomshock/engine';
 import { flushEvents } from '../deferred-events.js';
 import { StoreError } from './errors.js';
 import type { FindOptions, LockOptions, Reader, Store, Transaction } from './index.js';
@@ -87,7 +88,7 @@ function range(value: unknown, min: number, max: number): boolean {
   return typeof value === 'number' && value >= min && value <= max;
 }
 
-function jsonObject(value: unknown): boolean {
+function jsonObject(value: unknown): value is Data {
   if (value === null || typeof value !== 'object') return false;
   const prototype: unknown = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
@@ -116,7 +117,33 @@ function adAttemptChecks(row: Data): boolean {
 }
 
 function domainChecks(table: TableName, row: Data): boolean {
+  if ((table === 'plants' || table === 'seed_inventory') && row.provenance === 'first_front' &&
+      !(row.bound && row.no_fracture_drop && row.rarity === 'common' && row.kind === 'flora')) return false;
   switch (table) {
+    case 'first_front':
+      return Number(row.expires_at) - Number(row.started_at) === FIRST_FRONT.expiryMs &&
+        compare(row.next_jar_at, row.started_at) >= 0 && compare(row.completed_at, row.started_at) >= 0 &&
+        Array.isArray(row.deck) && row.deck.length === FIRST_FRONT.deck.length &&
+        range(row.draw_index, FIRST_FRONT.handSize, row.deck.length) &&
+        Array.isArray(row.hand) && row.hand.length <= FIRST_FRONT.handSize &&
+        row.hand.length === Number(row.draw_index) - Number(row.hand_revision);
+    case 'storm_racks':
+      return range(row.rack_number, 1, STORM_RACK.racksPerUtcDay) && row.day === Math.floor(Number(row.created_at) / 86_400_000) &&
+        Array.isArray(row.jars) && range(row.jars.length, STORM_RACK.minJars, STORM_RACK.maxJars) &&
+        Array.isArray(row.epoch_ids) && row.epoch_ids.length === row.jars.length && range(row.hand_revision, 0, row.jars.length);
+    case 'recipe_discoveries':
+      return Number(row.serial) > 0;
+    case 'challenge_records': {
+      const { preview, committed_result: result } = row;
+      if (row.version !== 1 || !jsonObject(preview) || !jsonObject(result)) return false;
+      if (preview.kind === 'ghost') return Object.keys(preview).length === 2 && 'archivedDay' in preview &&
+        'score' in result && 'replayId' in result;
+      return preview.kind === 'hold' && Object.keys(preview).length === 5 && 'artId' in preview &&
+        'bankSuncoins' in preview && 'shatterPercent' in preview && 'weather' in preview &&
+        'outcome' in result && 'netSuncoins' in result;
+    }
+    case 'seed_inventory':
+      return row.weight_floor_grams === null || range(row.weight_floor_grams, 1, 4_500_000);
     case 'championship_attempts':
       return range(row.attempt_number, 1, 12) && range(row.score, 0, Number.MAX_VALUE);
     case 'championship_seasons':
@@ -194,7 +221,7 @@ class MemoryTransaction implements Transaction {
   }
 
   async raidBeaconCandidates(pivot: string, limit: number) {
-    const rows = await this.find('plants', { state: 'GROWING' });
+    const rows = await this.find('plants', { state: 'GROWING', provenance: 'ordinary' });
     return rows.filter(row => (row.kind === 'flora' || row.kind === 'titan') && row.strikes.length >= 2)
       .map(row => ({ row, key: createHash('md5').update(row.id).digest('hex') }))
       .sort((a, b) => Number(a.key < pivot) - Number(b.key < pivot) || compare(a.key, b.key) || compare(a.row.id, b.row.id))
@@ -261,6 +288,15 @@ class MemoryTransaction implements Transaction {
         const targetRows = this.rows(target as TableName);
         if (!targetRows.has(JSON.stringify([value]))) throw new StoreError('foreign_key');
       }
+    }
+    if (table === 'storm_racks') {
+      const account = this.rows('accounts').get(JSON.stringify([row.account_id]))!;
+      if (Number(row.created_at) - Number(account.created_at) < 86_400_000 &&
+          Array.isArray(row.jars) && row.jars.length > STORM_RACK.dayZeroMaxJars) throw new StoreError('constraint');
+    }
+    if (table === 'recipe_discoveries') {
+      const plant = this.rows('plants').get(JSON.stringify([row.plant_id]));
+      if (plant?.account_id !== row.account_id || plant?.provenance !== 'ordinary') throw new StoreError('foreign_key');
     }
     if (table === 'sos_ledger' && this.rows('raids').get(JSON.stringify([row.raid_id]))?.defender_id !== row.defender_id) {
       throw new StoreError('foreign_key');

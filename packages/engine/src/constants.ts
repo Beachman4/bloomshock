@@ -1,4 +1,4 @@
-import type { ReactionId, StrikeWeather } from './types.js';
+import type { Rarity, ReactionId, StrikeWeather } from './types.js';
 
 function freeze<const T>(value: T): T {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -25,6 +25,55 @@ export const WEATHER = freeze({
   fertilizerMinutes: 15, maxChecks: 6, maxStrikes: 5, offlineStackCap: 2,
   bottle: { dailyLimit: 1, capacity: 1, expiryHours: 24 },
 } as const);
+
+function sprintSeed(growthMs: number, floorGrams: number | null = null) {
+  return {
+    rarity: 'common', kind: 'flora', bound: true, no_fracture_drop: true, provenance: 'first_front',
+    growth_override_ms: growthMs, weight_floor_grams: floorGrams,
+  } as const;
+}
+
+export const FIRST_FRONT = freeze({
+  deck: ['rain', 'lightning', 'frost', 'blood_moon', 'aurora', 'rain', 'lightning', 'frost',
+    'blood_moon', 'rain', 'lightning', 'frost'] as const satisfies readonly StrikeWeather[],
+  handSize: 3, fastJars: 6, fastIntervalMs: 25_000, slowIntervalMs: 60_000, expiryMs: 86_400_000,
+  // Separate from shop Commons so a favourable deck can stay inside the issuance budget.
+  baseValue: 14,
+  seeds: [
+    sprintSeed(20_000), sprintSeed(20_000, 10_000), sprintSeed(20_000), sprintSeed(20_000),
+    sprintSeed(60_000), sprintSeed(60_000, 50_000), sprintSeed(60_000), sprintSeed(60_000),
+  ],
+});
+
+export const STORM_RACK = freeze({
+  source: 'missed_offline_storms', minJars: 3, dayZeroMaxJars: 3, maxJars: 5, racksPerUtcDay: 3,
+});
+
+// Launch art order. New artwork must not change an existing seed's recipe or passive.
+export const SPECIES_ART_V1 = freeze({
+  common: ['brinewick', 'gutter_umbel', 'rainspoon', 'sootlace_crozier'],
+  rare: ['blackglass_thistle', 'stormvein_orchid', 'undertow_bell'],
+  epic: ['ferric_lantern', 'red_maw'], mythic: ['fulmen_coil', 'night_sail'], prismatic: ['pearlstorm'],
+} as const satisfies Record<Rarity, readonly string[]>);
+export type SpeciesArtId = typeof SPECIES_ART_V1[Rarity][number] | 'starfruit_titan';
+const floraIds = Object.values(SPECIES_ART_V1).flat();
+
+export function canonicalArtIdV1(speciesId: string, rarity: Rarity): SpeciesArtId {
+  if (speciesId === 'ftue_starfruit' || speciesId === 'titan' || speciesId === 'starfruit_titan') return 'starfruit_titan';
+  const existing = floraIds.find(id => id === speciesId);
+  if (existing) return existing;
+  const roster = SPECIES_ART_V1[rarity];
+  const numbered = /^sp_[a-z]+_(\d+)$/.exec(speciesId);
+  let index = 0;
+  if (numbered) index = Math.max(0, Number(numbered[1]) - 1);
+  else for (let i = 0; i < speciesId.length; i++) index = (Math.imul(index, 31) + speciesId.charCodeAt(i)) >>> 0;
+  return roster[index % roster.length] ?? roster[0];
+}
+
+export const SPECIES_RULES = freeze({
+  fulmen_coil: 'double_arc', night_sail: 'clockwise_wind', stormvein_orchid: 'diagonal_arc',
+  gutter_umbel: 'shelter_downwind', blackglass_thistle: 'stop_frost', rainspoon: 'draw_arc',
+} as const satisfies Partial<Record<SpeciesArtId, string>>);
 
 export const REACTION_CLASSES = freeze({
   good: { appraisalMultiplier: 1.5, suncoinMultiplier: 1.15, shatterDeltaPoints: -15 },
@@ -169,7 +218,8 @@ export type SkuId = keyof typeof SKU_REGISTRY;
 
 export const OFFER_GOVERNANCE = freeze({
   unsolicitedPerDay: 2, cooldownMinutes: 15, declinedSuppressionHours: 48, interruptHarvest: false, fakeTimers: false,
-  rewardedAds: { perDay: 6, interstitials: false, harvest: 2, incubator: 2, incubatorMinutes: 15, contractFragment: 1, postRaidShield: 1, shieldHours: 2 },
+  rewardedAds: { perDay: 6, interstitials: false, harvest: 2, incubator: 2, incubatorMinutes: 15,
+    contractFragment: 1, postRaidShield: 1, shieldHours: 2, restockPeek: 1, shatterSeed: 1 },
 } as const);
 
 export const ECONOMY = freeze({

@@ -11,5 +11,6 @@ export * from './auction.js';
 export * from './rollover.js';
 export * from './chemistry.js';
 export * from './grid.js';
+export * from './cascade.js';
 export * from './offline.js';
 export * from './daily-storm.js';

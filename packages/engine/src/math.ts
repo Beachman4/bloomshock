@@ -87,6 +87,13 @@ export function rollWeight(random: RandomSource): number {
   throw new EngineError('INVALID_WEIGHT_TIER', 'Weight odds do not cover the draw.');
 }
 
+/** A floor changes the bottom of the distribution only. Consume exactly one weight roll. */
+export function rollWeightAtLeast(random: RandomSource, floorGrams: number): number {
+  assertMoney(floorGrams);
+  if (floorGrams > 4_500_000) throw new EngineError('INVALID_WEIGHT', 'Floor exceeds the maximum plant weight.');
+  return Math.max(floorGrams, rollWeight(random));
+}
+
 /** Keep the original draw or one independent additional draw, whichever is heavier. */
 export function overloadWeight(weightGrams: number, random: RandomSource): number {
   validateWeight(weightGrams);

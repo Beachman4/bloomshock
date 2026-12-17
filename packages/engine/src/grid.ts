@@ -1,8 +1,8 @@
-import { WEATHER } from './constants.js';
+import { SPECIES_RULES, WEATHER, type SpeciesArtId } from './constants.js';
 import { applyStrike, planStrike, utcDay } from './chemistry.js';
 import type { StrikePlan, StrikeResult } from './chemistry.js';
 import { EngineError } from './errors.js';
-import type { Board, BoardPiece, CellId, Plant, RandomSource, ReactionId, Storm, StrikeWeather, Wind } from './types.js';
+import type { Board, BoardPiece, CellId, Plant, PlantProvenance, RandomSource, ReactionId, Storm, StrikeWeather, Wind } from './types.js';
 
 export type FloraPiece = Extract<BoardPiece, { plant: Plant }>;
 
@@ -78,6 +78,8 @@ export interface StormOptions {
   readonly inversion?: ReactionId;
   readonly account?: string;
   readonly reservedArcTargets?: readonly CellId[];
+  /** Opt in only when resolving the open garden. Standardized trays have no species. */
+  readonly openGardenArt?: (plant: Plant) => SpeciesArtId;
 }
 
 export type StormEvent =
@@ -118,7 +120,8 @@ export interface StrikeTarget {
   readonly from?: CellId;
 }
 
-function resolve(board: Board, storm: Storm, options: StormOptions, single?: StrikeTarget, bottled = false): StormResult {
+function resolve(board: Board, storm: Storm, options: StormOptions, single?: StrikeTarget, bottled = false,
+  provenance: PlantProvenance = 'ordinary'): StormResult {
   utcDay(options.nowMs);
   const cells = validateAndIndex(board);
   if (!WEATHER.winds.includes(storm.wind) || !Object.hasOwn(WEATHER.odds, storm.weather)) {
@@ -126,9 +129,28 @@ function resolve(board: Board, storm: Storm, options: StormOptions, single?: Str
   }
   if (storm.weather === 'clear') return { board, events: [] };
   const weather = storm.weather;
-  const pieces = [...board.pieces].sort((a, b) => pieceCell(a) - pieceCell(b));
+  // Filter before spatial targeting. A strike gate alone would still let another garden
+  // block a lane, attract an arc or redirect a bolt through a support piece.
+  const eligible = (piece: BoardPiece) => {
+    if (!isFlora(piece)) return provenance === 'ordinary';
+    return (piece.plant.provenance ?? 'ordinary') === provenance &&
+      (provenance !== 'first_front' || (piece.kind === 'flora' && piece.plant.rarity === 'common'));
+  };
+  for (const [index, piece] of cells.entries()) if (piece && !eligible(piece)) cells[index] = undefined;
+  const pieces = board.pieces.filter(eligible).sort((a, b) => pieceCell(a) - pieceCell(b));
   const flora = pieces.filter(isFlora);
   const plants = new Map(flora.map(piece => [pieceCell(piece), piece.plant]));
+  const rules = new Map<CellId, typeof SPECIES_RULES[keyof typeof SPECIES_RULES]>();
+  if (provenance === 'ordinary' && !single && !options.fixedWeight && options.openGardenArt) {
+    for (const piece of flora) {
+      const plant = piece.plant;
+      if (plant.terminal || plant.weatherFrozen || (plant.readyAtMs ?? 0) > options.nowMs) continue;
+      const art = options.openGardenArt(plant);
+      if (Object.hasOwn(SPECIES_RULES, art)) rules.set(pieceCell(piece), SPECIES_RULES[art as keyof typeof SPECIES_RULES]);
+    }
+  }
+  const clockwise = { N: 'E', E: 'S', S: 'W', W: 'N' } as const;
+  const wind = [...rules.values()].includes('clockwise_wind') ? clockwise[storm.wind] : storm.wind;
   const events: StormEvent[] = [];
   const occupied = new Set(options.reservedArcTargets);
 
@@ -159,10 +181,15 @@ function resolve(board: Board, storm: Storm, options: StormOptions, single?: Str
   };
 
   const targets: StrikeTarget[] = [];
-  const [wr, wc] = vectors[storm.wind];
+  const [wr, wc] = vectors[wind];
   const downwind = (cell: CellId) => offset(board, cell, -wr, -wc);
   const windward = (cell: CellId) => offset(board, cell, wr, wc);
-  const shields = canopyCoverage(board, pieces, storm.wind);
+  const shields = canopyCoverage(board, pieces, wind);
+  for (const [from, rule] of rules) {
+    const cell = downwind(from);
+    if (rule === 'shelter_downwind' && cell !== undefined) shields.push({ cell, from });
+  }
+  shields.sort((a, b) => a.cell - b.cell);
   const covered = new Set(shields.map(({ cell }) => cell));
   const shielded = (cell: CellId) => {
     const occupant = cells[cell];
@@ -234,7 +261,7 @@ function resolve(board: Board, storm: Storm, options: StormOptions, single?: Str
       }
     } else if (weather === 'frost') {
       for (const cell of edge) {
-        if (!add(cell)) continue;
+        if (!add(cell) || rules.get(cell) === 'stop_frost') continue;
         if (options.season === 'S2') {
           add(offset(board, cell, -wr + wc, -wc + wr));
           add(offset(board, cell, -wr - wc, -wc - wr));
@@ -263,27 +290,52 @@ function resolve(board: Board, storm: Storm, options: StormOptions, single?: Str
       const piece = cells[cell];
       return piece && isFlora(piece) && !shielded(cell) ? [pieceCell(piece)] : [];
     }));
-    const cell = [...adjacent].sort((a, b) => a - b).find(target => {
+    const rule = rules.get(candidate.cell);
+    if (rule === 'diagonal_arc') {
+      for (const r of [-1, 1]) for (const c of [-1, 1]) {
+        const cell = offset(board, candidate.cell, r, c);
+        if (cell === undefined) continue;
+        const piece = cells[cell];
+        if (piece && isFlora(piece) && !shielded(cell)) adjacent.add(pieceCell(piece));
+      }
+    }
+    const draw = (cell: CellId) => Number(rules.get(cell) === 'draw_arc');
+    const arcTargets = [...adjacent].sort((a, b) => draw(b) - draw(a) || a - b).filter(target => {
       if (target === candidate.cell || occupied.has(target)) return false;
       const plant = plants.get(target)!;
       return plant.strikes.at(-1) === 'rain' && planStrike(plant, 'lightning', options.nowMs, options.inversion);
     });
-    if (cell === undefined) continue;
-    const arc = stage({ cell, weather: 'lightning', source: 'arc', from: candidate.cell }, 6);
-    if (!arc) continue;
-    events.push({ phase: 6, kind: 'reaction', candidate: arc });
-    arcs.push(arc);
+    for (const cell of arcTargets.slice(0, rule === 'double_arc' ? 2 : 1)) {
+      const arc = stage({ cell, weather: 'lightning', source: 'arc', from: candidate.cell }, 6);
+      if (!arc) continue;
+      events.push({ phase: 6, kind: 'reaction', candidate: arc });
+      arcs.push(arc);
+    }
   }
 
   for (const candidate of [...direct, ...arcs].sort((a, b) => a.cell - b.cell)) settle(candidate, 7);
   return {
-    board: { ...board, pieces: board.pieces.map(piece => isFlora(piece) ? { ...piece, plant: plants.get(pieceCell(piece))! } : piece) },
+    board: { ...board, pieces: board.pieces.map(piece => isFlora(piece) && eligible(piece)
+      ? { ...piece, plant: plants.get(pieceCell(piece))! } : piece) },
     events,
   };
 }
 
 export function resolveStorm(board: Board, storm: Storm, options: StormOptions): StormResult {
   return resolve(board, storm, options);
+}
+
+/** The caller owns the rack and hand revision. A missing scope must never default to an ordinary jar. */
+export function unleashJar(board: Board, storm: { weather: StrikeWeather; wind: Wind },
+  options: StormOptions & { readonly provenance: PlantProvenance }): StormResult {
+  if (!['ordinary', 'first_front', 'experiment'].includes(options.provenance) || !isStrikeWeather(storm.weather)) {
+    throw new EngineError('INVALID_STORM', 'Expected a scoped jar with non-clear weather.');
+  }
+  return resolve(board, storm, options, undefined, true, options.provenance);
+}
+
+function isStrikeWeather(weather: Storm['weather']): weather is StrikeWeather {
+  return weather !== 'clear' && Object.hasOwn(WEATHER.odds, weather);
 }
 
 /** The queued strike already passed spatial targeting in its recorded epoch. */

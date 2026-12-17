@@ -45,6 +45,7 @@ export const enumValues = {
   rarity: ["common","rare","epic","mythic","prismatic"],
   piece: ["flora","titan","copper_reed","mist_fern","canopy"],
   plant_state: ["GROWING","LOCKED","COMMITTED","HARVEST","SHATTER","PRESERVE","GRAFT"],
+  plant_provenance: ['ordinary', 'first_front', 'experiment'],
   wind: ["N","S","E","W"],
   provenance: ["earned","purchased","auction_purchase","exhibition","heirloom","ineligible"],
   weather: ["clear","rain","frost","lightning","blood_moon","aurora"],

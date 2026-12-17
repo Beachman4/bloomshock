@@ -84,7 +84,8 @@ class PostgresTransaction implements Transaction {
   async raidBeaconCandidates(pivot: string, limit: number) {
     const key = 'md5(id) COLLATE "C"';
     const order = ' ORDER BY ' + key + ', id COLLATE "C" LIMIT $2';
-    const query = "SELECT * FROM plants WHERE state = 'GROWING' AND kind IN ('flora','titan') AND cardinality(strikes) >= 2 AND ";
+    const query = "SELECT * FROM plants WHERE state = 'GROWING' AND provenance = 'ordinary' " +
+      "AND kind IN ('flora','titan') AND cardinality(strikes) >= 2 AND ";
     const leading = await this.query(query + key + ' >= $1' + order, [pivot, limit]);
     if (leading.rows.length === limit) return leading.rows.map(row => decode('plants', row));
     const wrapped = await this.query(query + key + ' < $1' + order, [pivot, limit - leading.rows.length]);

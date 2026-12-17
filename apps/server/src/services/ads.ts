@@ -19,6 +19,7 @@ const rules = OFFER_GOVERNANCE.rewardedAds;
 const placementCaps = {
   harvest_bonus: rules.harvest, incubator_boost: rules.incubator,
   contract_fragment: rules.contractFragment, post_raid_shield: rules.postRaidShield,
+  restock_peek: rules.restockPeek, shatter_seed: rules.shatterSeed,
 } satisfies Record<AdPlacement, number>;
 const dayMs = 86_400_000;
 const source = 'rewarded-ad';
@@ -47,7 +48,7 @@ function growingPlant(plant: PlantsRow | undefined, userId: string, now: number)
 }
 
 function ordinaryHarvest(plant: PlantsRow | undefined, userId: string): plant is PlantsRow {
-  return plant?.account_id === userId && plant.state === 'HARVEST' &&
+  return plant?.account_id === userId && plant.provenance === 'ordinary' && plant.state === 'HARVEST' &&
     (plant.kind === 'flora' || plant.kind === 'titan') && plant.strikes.length < WEATHER.maxStrikes;
 }
 
@@ -71,6 +72,9 @@ async function validHarvestGrant(tx: Reader, attempt: Attempt, now: number) {
 
 async function intendedReward(tx: Transaction, userId: string, input: StartRequest, now: number): Promise<AdReward> {
   switch (input.placement) {
+    case 'restock_peek':
+    case 'shatter_seed':
+      throw new HttpError(409, 'AD_REWARD_UNAVAILABLE', 'This reward is unavailable.');
     case 'harvest_bonus': {
       const held = await heldHarvests(tx, userId, now);
       const plants = await tx.find('plants', { account_id: userId, state: 'HARVEST',
