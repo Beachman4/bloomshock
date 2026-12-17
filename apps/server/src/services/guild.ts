@@ -76,7 +76,7 @@ export async function rowMembership(deps: AppDeps, actor: AccountsRow, action: '
       const row = await tx.get('rows', rowId, { forUpdate: true });
       if (row && await enrollRow(tx, actor.id, row, now)) return { rowId };
     }
-    if (id) unavailable('This Row has no available seat.');
+    if (id) unavailable('You can’t join this Row. It may be full.');
     const row = await tx.insert('rows', {
       id: deps.ids.next(), kind: 'standard', capacity: AUCTION.row.maxPlayers, utc_offset_bucket, install_week, created_at: now,
     });
@@ -124,7 +124,7 @@ export async function guildMembership(deps: AppDeps, actor: AccountsRow, input:
       : await tx.get('guilds', input.guildId, { forUpdate: true });
     if (!guild) unavailable('This guild is unavailable.');
     const members = await tx.find('guild_members', { guild_id: guild.id, left_at: null });
-    if (members.length >= AUCTION.guild.maxPlayers) unavailable('This guild has no available seat.');
+    if (members.length >= AUCTION.guild.maxPlayers) unavailable('This guild is full.');
     for (const member of members) if (await isBlocked(tx, member.account_id, actor.id)) unavailable('This guild is unavailable.');
 
     const [prior] = await tx.find('guild_members', { guild_id: guild.id, account_id: actor.id }, { orderBy: [['joined_at', 'desc']], limit: 1 });
@@ -143,7 +143,7 @@ function stormView(row: GuildStormSlotReservationsRow) {
   return {
     reservationId: row.id, sku: row.sku_id, guildId: row.guild_id, status: row.status, expiresAtMs: row.expires_at,
     sponsorshipOnly: row.sponsorship_only, activeUntilMs: row.active_until, weather: sku.entitlements.weather,
-    ...(row.sponsorship_only ? { disclosure: 'Tier X sponsorship adds a dated Honor Roll engraving.' } : {}),
+    ...(row.sponsorship_only ? { disclosure: 'Your guild monument is already at Tier 10, the highest. This adds a dated Honor Roll engraving.' } : {}),
   };
 }
 
@@ -163,7 +163,7 @@ export async function reserveGuildStorm(deps: AppDeps, actor: AccountsRow, sku: 
     const account = accounts.get(actor.id)!;
     const now = deps.clock.now();
     return withIdempotency(tx, { accountId: actor.id, scope: 'guild.storm.reserve', key, body: { sku }, nowMs: now }, async () => {
-      if (!account.guild_id) unavailable('Join a guild before sponsoring a storm.');
+      if (!account.guild_id) unavailable('Join a guild to call a storm.');
       const guildId = account.guild_id;
       await tx.get('guilds', guildId, { forUpdate: true });
       await releaseDueSlots(tx, guildId, now);
@@ -172,7 +172,7 @@ export async function reserveGuildStorm(deps: AppDeps, actor: AccountsRow, sku: 
         return { status: 200, body: stormView(reservation) };
       }
       const [active] = await tx.find('guild_storm_slot_reservations', { guild_id: guildId, status: 'active' }, { limit: 1 });
-      if (reservation || active) throw new HttpError(409, 'GUILD_STORM_SLOT_TAKEN', 'The guild storm slot is occupied.');
+      if (reservation || active) throw new HttpError(409, 'GUILD_STORM_SLOT_TAKEN', 'Your guild already has a storm on the way.');
       const tier = (await tx.get('guild_monuments', guildId))?.tier ?? 0;
       const row = await tx.insert('guild_storm_slot_reservations', {
         id: deps.ids.next(), guild_id: guildId, sponsor_id: actor.id, sku_id: sku, slot_at: now,
@@ -290,7 +290,7 @@ async function verifiedStormPurchase(tx: Transaction, deps: AppDeps, input: Guil
     account_id: input.accountId, sku_id: input.sku, store_transaction_id: input.transactionId, status: 'verified',
   }, { limit: 2 });
   if (!purchase || others.length || !isTotemSku(purchase.sku_id)) {
-    throw new HttpError(409, 'GUILD_STORM_PURCHASE_REQUIRED', 'A verified store purchase is required.');
+    throw new HttpError(409, 'GUILD_STORM_PURCHASE_REQUIRED', 'We couldn’t confirm that purchase yet. Try again in a moment.');
   }
   return applyGuildStorm(tx, deps, purchase, purchase.sku_id, input.reservationId, true);
 }

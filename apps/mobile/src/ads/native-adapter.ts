@@ -24,7 +24,7 @@ const adsSdk = () => import('react-native-google-mobile-ads');
 let consentFlight: Promise<AdsConsentInfo> | undefined;
 
 function checkCancellation(signal: AbortSignal) {
-  if (signal.aborted) throw new Error('The ad request ended. Try again.');
+  if (signal.aborted) throw new Error('The ad was interrupted. Try again.');
 }
 
 async function checkAdConsent(signal: AbortSignal) {
@@ -38,7 +38,7 @@ async function checkAdConsent(signal: AbortSignal) {
     : await (consentFlight ??= AdsConsent.gatherConsent().finally(() => { consentFlight = undefined; }));
   checkCancellation(signal);
   consentGathered = consent.canRequestAds;
-  if (!consent.canRequestAds) throw new Error('Ads are unavailable until your privacy choices allow ad requests.');
+  if (!consent.canRequestAds) throw new Error('Your privacy choices are blocking ads right now.');
   if (Platform.OS === 'ios' && AppState.currentState !== 'active') {
     throw new Error('Return to Bloomshock before watching an ad.');
   }
@@ -84,7 +84,7 @@ export const nativeRewardedAd: RewardedAdAdapter = {
       let settled = false;
       let showing = false;
       let timer = setTimeout(() => finish(new Error('The ad took too long to load. Try again.')), AD_LOAD_TIMEOUT_MS);
-      const abort = () => finish(new Error('The ad request ended. Try again.'));
+      const abort = () => finish(new Error('The ad was interrupted. Try again.'));
       function finish(error?: unknown) {
         if (settled) return;
         settled = true;
@@ -110,7 +110,7 @@ export const nativeRewardedAd: RewardedAdAdapter = {
         }));
         subscriptions.push(ad.addAdEventListener(AdEventType.CLOSED, () => finish()));
         subscriptions.push(ad.addAdEventListener(AdEventType.ERROR, error => finish('code' in error && typeof error.code === 'string' && error.code.endsWith('no-fill')
-          ? new Error('No rewarded ad is available right now. Try again later.') : error)));
+          ? new Error('No ads right now. Try again later.') : error)));
         ad.load();
       } catch (error) { finish(error); }
     });

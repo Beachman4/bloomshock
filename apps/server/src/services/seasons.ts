@@ -45,7 +45,7 @@ export async function currentSeason(tx: Reader, now: number) {
 
 export async function requireSeason(tx: Reader, now: number) {
   const season = await currentSeason(tx, now);
-  if (!season) throw new HttpError(409, 'SEASON_UNAVAILABLE', 'There is no active season.');
+  if (!season) throw new HttpError(409, 'SEASON_UNAVAILABLE', 'There’s no season running right now.');
   return season;
 }
 

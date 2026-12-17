@@ -58,13 +58,13 @@ export function dailyStormBoard(placements: readonly TrayPlacement[]): Board {
   const pieces: BoardPiece[] = [];
   for (const { pieceId, cell, redirect } of placements) {
     const kind = tray.get(pieceId);
-    if (!kind) throw new EngineError('INVALID_TRAY_PIECE', 'Each Daily Storm tray piece may be placed at most once.');
+    if (!kind) throw new EngineError('INVALID_TRAY_PIECE', 'You already placed that piece.');
     tray.delete(pieceId);
     if (kind === 'flora' || kind === 'titan') {
       const cells = kind === 'flora' ? [cell] : [cell, cell + 1, cell + config.columns, cell + config.columns + 1];
       pieces.push({ kind, cells, plant: trayPlant(pieceId, kind === 'titan') });
     } else if (kind === 'copper_reed') {
-      if (!redirect) throw new EngineError('MISSING_REDIRECT', 'Choose an orthogonal redirect for the Reed.');
+      if (!redirect) throw new EngineError('MISSING_REDIRECT', 'Pick a direction for the Reed.');
       pieces.push({ kind, cell, redirect });
     } else {
       pieces.push({ kind, cell });
@@ -331,7 +331,7 @@ export function revealDailyStorm(mode: DailyStormAttempt['mode'], day: number, s
   const today = utcDay(nowMs);
   if (!Number.isSafeInteger(day) || day < 0 ||
       (mode === 'ranked' ? day !== today || day <= (ledger.attemptedDay ?? -1) : day >= today)) {
-    throw new EngineError('ATTEMPT_UNAVAILABLE', 'Ranked reveal is once today, and practice is available on past days.');
+    throw new EngineError('ATTEMPT_UNAVAILABLE', 'Ranked is once a day. Practice uses past storms.');
   }
   const board = dailyStormBoard([]);
   const attempt: DailyStormAttempt = {
@@ -343,7 +343,7 @@ export function revealDailyStorm(mode: DailyStormAttempt['mode'], day: number, s
 
 export function advanceDailyStorm(state: DailyStormAttempt, nowMs: number): DailyStormAttempt {
   utcDay(nowMs);
-  if (nowMs < state.updatedAtMs) throw new EngineError('TIME_REVERSED', 'Server timestamps must be nondecreasing.');
+  if (nowMs < state.updatedAtMs) throw new EngineError('TIME_REVERSED', 'That got out of sync. Try again.');
   if (state.finishedAtMs !== undefined) return state;
   let attempt = { ...state, updatedAtMs: nowMs };
   const placementEnd = attempt.revealedAtMs + placementMs;
@@ -398,7 +398,7 @@ export function dailyStormClientView(state: DailyStormAttempt, nowMs: number) {
 export function updateDailyStormPlacement(state: DailyStormAttempt, placements: readonly TrayPlacement[],
   nowMs: number): DailyStormAttempt {
   const attempt = advanceDailyStorm(state, nowMs);
-  if (attempt.submittedAtMs !== undefined) throw new EngineError('PLACEMENT_CLOSED', 'The submitted board is immutable.');
+  if (attempt.submittedAtMs !== undefined) throw new EngineError('PLACEMENT_CLOSED', 'Your board is locked in.');
   const board = dailyStormBoard(placements);
   return { ...attempt, placement: board, board };
 }
@@ -413,18 +413,18 @@ export function decideDailyStorm(state: DailyStormAttempt, cell: CellId, choice:
   if (dailyStormPhase(attempt, nowMs) !== 'decision' ||
       !living(attempt.board).some(piece => pieceCell(piece) === cell) ||
       (choice !== 'harvest' && choice !== 'hold')) {
-    throw new EngineError('DECISION_UNAVAILABLE', 'Only a live bed can receive a decision during its 8-second window.');
+    throw new EngineError('DECISION_UNAVAILABLE', 'You can’t choose for that bed now.');
   }
   return { ...attempt, pending: { ...attempt.pending, [cell]: choice } };
 }
 
 export function completeDailyStorm(attempt: DailyStormAttempt, ledger: RankedStormLedger = {}) {
-  if (attempt.finishedAtMs === undefined) throw new EngineError('ATTEMPT_IN_PROGRESS', 'All five storms must resolve.');
+  if (attempt.finishedAtMs === undefined) throw new EngineError('ATTEMPT_IN_PROGRESS', 'Wait for all five storms to finish.');
   let ranked = ledger;
   if (attempt.mode === 'ranked') {
     const previous = ledger.completedDay ?? -1;
     if (ledger.attemptedDay !== attempt.day || previous > attempt.day) {
-      throw new EngineError('ATTEMPT_UNAVAILABLE', 'Ranked completion requires its locked UTC attempt.');
+      throw new EngineError('ATTEMPT_UNAVAILABLE', 'We couldn’t match this to your ranked run.');
     }
     if (previous !== attempt.day) {
       const streak = previous >= 0 && previous === attempt.day - 1 ? (ledger.streak ?? 0) + 1 : 1;
@@ -499,6 +499,6 @@ export function dailyStormShare(day: number, code: string, storms: readonly Real
   const delta = parDelta < 0 ? `−${-parDelta}` : `+${parDelta}`;
   const ladder = options.leaderboard;
   const percentile = ladder ? dailyStormPercentile(ladder.utcDay, ladder.nowMs, score, ladder.entrantScores) : null;
-  const rank = percentile == null ? '' : ` · ${percentile}% Percentile`;
-  return `Bloomshock Daily Storm #${day} · ${storms.map(storm => dailyStormEmoji(storm, options.counts)).join('')} · ${medal} (Par ${delta}%)${rank} · https://bloomshock.the9grounds.com/d/${day}/${code}`;
+  const rank = percentile == null ? '' : ` · Matched or beat ${percentile}% of players`;
+  return `Bloomshock Daily Storm #${day} · ${storms.map(storm => dailyStormEmoji(storm, options.counts)).join('')} · ${medal} (${delta}% vs par)${rank} · https://bloomshock.the9grounds.com/d/${day}/${code}`;
 }

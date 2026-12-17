@@ -23,7 +23,7 @@ const placementCaps = {
 const dayMs = 86_400_000;
 const source = 'rewarded-ad';
 const compensationType = 'ad_reward_compensated';
-const compensationMessage = "We caught a delivery hiccup on your ad reward — it's been credited!";
+const compensationMessage = 'Your ad reward got stuck. It’s in your account now!';
 
 type StartRequest = { placement: AdPlacement; plantId?: string };
 type Attempt = AdRewardAttemptsRow;
@@ -38,7 +38,7 @@ function attemptView(attempt: Attempt) {
 }
 
 function missingAttempt(): never {
-  throw new HttpError(404, 'AD_REWARD_ATTEMPT_NOT_FOUND', 'The ad reward attempt does not exist.');
+  throw new HttpError(404, 'AD_REWARD_ATTEMPT_NOT_FOUND', 'We couldn’t find that ad reward.');
 }
 
 function growingPlant(plant: PlantsRow | undefined, userId: string, now: number): plant is PlantsRow {
@@ -78,7 +78,7 @@ async function intendedReward(tx: Transaction, userId: string, input: StartReque
       }, { gt: { terminal_at: now - ads.harvestStartWindowMs - 1 }, lte: { terminal_at: now },
         orderBy: [['terminal_at', 'desc'], ['id', 'asc']] });
       const plant = plants.find(row => ordinaryHarvest(row, userId) && !held.has(row.id));
-      if (!plant) throw new HttpError(409, 'AD_HARVEST_UNAVAILABLE', 'An eligible ordinary harvest is required.');
+      if (!plant) throw new HttpError(409, 'AD_HARVEST_UNAVAILABLE', 'Harvest a plant first, then watch the ad.');
       return { kind: 'suncoins', amount: ads.harvestSuncoins, plant_id: plant.id };
     }
     case 'incubator_boost': {
@@ -94,7 +94,7 @@ async function intendedReward(tx: Transaction, userId: string, input: StartReque
       const raids = await tx.find('raids', { defender_id: userId, state: 'RESOLVED' }, {
         gt: { resolved_at: now - ads.shieldWindowMs }, lte: { resolved_at: now }, limit: 1,
       });
-      if (raids.length === 0) throw new HttpError(409, 'AD_SHIELD_UNAVAILABLE', 'A recent resolved raid is required.');
+      if (raids.length === 0) throw new HttpError(409, 'AD_SHIELD_UNAVAILABLE', 'You can claim this shield after you’ve been raided.');
       return { kind: 'raid_shield', extension_ms: ads.shieldExtensionMs };
     }
   }
@@ -149,7 +149,7 @@ export function startAd(deps: AppDeps, userId: string, input: StartRequest, key?
     const run = async () => {
       const caps = await remainingCaps(tx, userId, input.placement, now, now);
       if (caps.global <= 0 || caps.placement <= 0) {
-        throw new HttpError(429, 'AD_REWARD_CAP_REACHED', 'The daily ad reward limit has been reached.');
+        throw new HttpError(429, 'AD_REWARD_CAP_REACHED', 'No more ad rewards today. Come back tomorrow.');
       }
       const intended = await intendedReward(tx, userId, input, now);
       const attempt = await tx.insert('ad_reward_attempts', { attempt_id: deps.ids.next(), user_id: userId,

@@ -7,6 +7,8 @@ import { colors } from '../theme';
 import { Body, Button, Label } from '../ui';
 import type { RaidReplay } from './controller';
 
+const cutLabels = { real: 'Clean cut', decoy: 'Decoy', trap: 'Trap', cut: 'Cut' };
+
 export function DefenderReplay({ replay, autoplay = false }: { replay: RaidReplay; autoplay?: boolean }) {
   const [start, setStart] = useState<number | null>(() => autoplay ? Date.now() : null);
   const [now, setNow] = useState(Date.now);
@@ -37,17 +39,17 @@ export function DefenderReplay({ replay, autoplay = false }: { replay: RaidRepla
     sound(raidCutCues(trap ? 'trap' : undefined));
   }, [cutCount, replay, listening, audible, sound]);
   return <View style={styles.frame}>
-    <Label>Defender replay · {RAID.replaySeconds}s</Label>
+    <Label>Raid replay · {RAID.replaySeconds}s</Label>
     {visible && <>
       <View style={styles.vines}>{Array.from({ length: RAID.vines.real + RAID.vines.decoy + RAID.vines.trap }, (_, slot) => (
         <View key={slot} style={styles.vine}><Label>{replay.cuts.slice(0, cutCount).includes(slot)
-          ? replay.cutOutcomes?.[replay.cuts.indexOf(slot)] ?? 'Cut' : '│'}</Label></View>
+          ? cutLabels[replay.cutOutcomes?.[replay.cuts.indexOf(slot)] ?? 'cut'] : '│'}</Label></View>
       ))}</View>
       <View style={styles.track}><View style={[styles.progress, { width: (100 * elapsed / duration + '%') as `${number}%` }]} /></View>
-      <Body>{elapsed >= duration ? replay.trapped ? 'Trap sprung · haul forfeited' : 'Raid resolved'
-        : cutCount ? 'Cut ' + Math.min(cutCount, replay.cuts.length) : 'The attacker approaches'}</Body>
+      <Body>{elapsed >= duration ? replay.trapped ? 'Trap sprung. Haul lost.' : 'Raid over'
+        : cutCount ? 'Cut ' + Math.min(cutCount, replay.cuts.length) : 'Here they come'}</Body>
     </>}
-    {(!visible || elapsed >= duration) && <Button label={visible ? 'Replay again' : 'Watch ' + RAID.replaySeconds + 's replay'}
+    {(!visible || elapsed >= duration) && <Button label={visible ? 'Watch again' : 'Watch ' + RAID.replaySeconds + 's replay'}
       variant="secondary" onPress={() => {
         const time = Date.now();
         heard.current = { count: 0, audible };

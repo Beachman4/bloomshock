@@ -214,21 +214,21 @@ it('limits extended Revenge to the first beacon fruit through the seventh day', 
     locked(current, { attacker: 'd', fruitId, now: at, revenge: 'loss' });
   const late = now + 30 * 60 * minute;
   expect(lock(state, 'f', now + minute).raids.r?.status).toBe('LOCKED');
-  expect(() => lock(state, 'f', late)).toThrow('Invalid Revenge receipt');
+  expect(() => lock(state, 'f', late)).toThrow('This Revenge raid is no longer available');
   const noted = noteRevengeBeacon(state, 'a', late, 'f');
   expect(noted.receipts.loss).toMatchObject({ nextBeaconAt: late, nextBeaconFruitId: 'f' });
   expect(lock(noted, 'f', late + 5 * minute).raids.r?.status).toBe('LOCKED');
   const another = noteRevengeBeacon(noted, 'a', late + minute, 'later');
-  expect(() => lock(another, 'later', late + 5 * minute)).toThrow('Invalid Revenge receipt');
+  expect(() => lock(another, 'later', late + 5 * minute)).toThrow('This Revenge raid is no longer available');
   const early = noteRevengeBeacon(state, 'a', now + minute, 'f');
-  expect(() => lock(early, 'f', now + 25 * 60 * minute)).toThrow('Invalid Revenge receipt');
+  expect(() => lock(early, 'f', now + 25 * 60 * minute)).toThrow('This Revenge raid is no longer available');
   expect(revengeValid(state.receipts.loss!, now + 7 * day)).toBe(false);
-  expect(() => lock(noted, 'f', now + 7 * day)).toThrow('Invalid Revenge receipt');
+  expect(() => lock(noted, 'f', now + 7 * day)).toThrow('This Revenge raid is no longer available');
 });
 
 it('rejects a Quiet Hours change that would combine too much old and new quiet time', () => {
   const noon = 12 * 60 * minute;
-  expect(() => editQuietHours(clock.quiet, 720, 510, noon)).toThrow('rolling day');
+  expect(() => editQuietHours(clock.quiet, 720, 510, noon)).toThrow('more than 8.5 quiet hours in one day');
 });
 
 it.each(['none', 'transfer', 'lantern'] as const)('agrees on Harvest and Shatter settlement after %s', mode => {

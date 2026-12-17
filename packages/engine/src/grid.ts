@@ -34,7 +34,7 @@ function validateAndIndex(board: Board): (BoardPiece | undefined)[] {
     if (footprint.length !== (piece.kind === 'titan' ? 4 : 1)) throw new EngineError('INVALID_FOOTPRINT', 'Wrong footprint size.');
     for (const cell of footprint) {
       if (!Number.isInteger(cell) || cell < 0 || cell >= cells.length || cells[cell]) {
-        throw new EngineError('INVALID_CELL', 'Cells must be in bounds and free of overlap.');
+        throw new EngineError('INVALID_CELL', 'Pick a free bed.');
       }
       cells[cell] = piece;
     }
@@ -42,7 +42,7 @@ function validateAndIndex(board: Board): (BoardPiece | undefined)[] {
       const anchor = pieceCell(piece);
       if (!footprint.includes(anchor + 1) || !footprint.includes(anchor + board.columns) ||
           !footprint.includes(anchor + board.columns + 1) || anchor % board.columns === board.columns - 1) {
-        throw new EngineError('INVALID_TITAN', 'Titan must occupy a contiguous 2×2 footprint.');
+        throw new EngineError('INVALID_TITAN', 'Titan needs a clear 2×2 space.');
       }
     }
     if (isFlora(piece)) {
@@ -50,7 +50,7 @@ function validateAndIndex(board: Board): (BoardPiece | undefined)[] {
       ids.add(piece.plant.id);
     }
     if (piece.kind === 'copper_reed' && !WEATHER.winds.includes(piece.redirect)) {
-      throw new EngineError('INVALID_WIND', 'Reed redirect must be orthogonal.');
+      throw new EngineError('INVALID_WIND', 'Point the Reed north, south, east or west.');
     }
   }
   return cells.map(piece => piece && isFlora(piece) && piece.plant.terminal ? undefined : piece);
@@ -356,7 +356,7 @@ export interface BottleState {
 
 function checkBottleMode(mode: BottleMode): void {
   if (mode !== 'personal' && mode !== 'open_exhibition') {
-    throw new EngineError('BOTTLE_DISABLED', 'Bottled weather gameplay is unavailable in this mode.');
+    throw new EngineError('BOTTLE_DISABLED', 'You can’t use bottled storms here.');
   }
 }
 
@@ -367,7 +367,7 @@ export function bottleStorm(state: BottleState, active: Storm, nowMs: number, mo
     throw new EngineError('INVALID_STORM', 'Expected a supported weather and wind.');
   }
   if (active.weather === 'clear' || day <= (state.lastBottledDay ?? -1) || (state.jar && state.jar.expiresAtMs > nowMs)) {
-    throw new EngineError('BOTTLE_UNAVAILABLE', 'A non-Clear storm, a free jar, and an unused daily capture are required.');
+    throw new EngineError('BOTTLE_UNAVAILABLE', 'You need an active storm and an empty jar. You can bottle one storm a day.');
   }
   return { lastBottledDay: day, jar: { weather: active.weather, expiresAtMs: nowMs + WEATHER.bottle.expiryHours * 3_600_000 } };
 }
@@ -375,7 +375,7 @@ export function bottleStorm(state: BottleState, active: Storm, nowMs: number, mo
 export function unleashBottle(state: BottleState, board: Board, wind: Wind, mode: BottleMode, options: StormOptions) {
   checkBottleMode(mode);
   utcDay(options.nowMs);
-  if (!state.jar || state.jar.expiresAtMs <= options.nowMs) throw new EngineError('BOTTLE_EMPTY', 'There is no unexpired storm to unleash.');
+  if (!state.jar || state.jar.expiresAtMs <= options.nowMs) throw new EngineError('BOTTLE_EMPTY', 'There’s no storm in your jar.');
   return {
     ...resolve(board, { weather: state.jar.weather, wind }, options, undefined, true),
     bottle: state.lastBottledDay === undefined ? {} : { lastBottledDay: state.lastBottledDay },

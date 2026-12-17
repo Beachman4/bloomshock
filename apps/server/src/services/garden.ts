@@ -46,7 +46,7 @@ type GardenAction =
 
 const replayPending = {
   status: 409,
-  body: { error: { code: 'GARDEN_CATCH_UP', message: 'Weather replay is still catching up. Sync the garden and retry.' } },
+  body: { error: { code: 'GARDEN_CATCH_UP', message: 'Your garden is catching up on the weather. Try again in a moment.' } },
 };
 
 function gardenAge(account: AccountsRow, now: number): number {
@@ -55,7 +55,7 @@ function gardenAge(account: AccountsRow, now: number): number {
 
 function ensureUnlocked(account: AccountsRow, feature: keyof typeof provisional.garden.unlockDay, now: number): void {
   if (gardenAge(account, now) < provisional.garden.unlockDay[feature]) {
-    throw new HttpError(409, 'FEATURE_LOCKED', 'This feature unlocks as your conservatory progresses.');
+    throw new HttpError(409, 'FEATURE_LOCKED', 'This unlocks later. Keep growing!');
   }
 }
 
@@ -104,7 +104,7 @@ function ownedPlant(garden: Garden, id: string, now: number): PlantsRow {
   const row = garden.plants.get(id);
   if (!row) throw new HttpError(404, 'PLANT_NOT_FOUND', 'This plant is unavailable.');
   if (row.state === 'COMMITTED' || row.harvest_disabled) {
-    throw new HttpError(409, 'PLANT_COMMITTED', 'The plant is locked by a committed raid.');
+    throw new HttpError(409, 'PLANT_COMMITTED', 'This plant is being raided. Wait for the raid to end.');
   }
   if (row.ready_at > now) throw new HttpError(409, 'PLANT_GROWING', 'This plant is still growing.');
   return row;
@@ -138,7 +138,7 @@ function placementFootprint(garden: Garden, bed: BedsRow, kind: PlantsRow['kind'
   const occupied = new Set(pieces.flatMap(piece => isFlora(piece) ? [...piece.cells] : [piece.cell]));
   if (footprint.some(part => !beds.has(part) || occupied.has(part)) ||
       (kind === 'titan' && cell % board.columns === board.columns - 1)) {
-    throw new HttpError(409, 'BED_UNAVAILABLE', 'The specimen needs an unlocked and unoccupied footprint.');
+    throw new HttpError(409, 'BED_UNAVAILABLE', 'That won’t fit. Pick an empty, unlocked bed.');
   }
   return { cell, footprint, beds };
 }
@@ -154,15 +154,15 @@ async function movePlant(tx: Transaction, deps: AppDeps, garden: Garden, input: 
   const row = garden.plants.get(input.plantId);
   if (!row) throw new HttpError(404, 'PLANT_NOT_FOUND', 'This plant is unavailable.');
   if (row.state === 'COMMITTED' || row.harvest_disabled) {
-    throw new HttpError(409, 'PLANT_COMMITTED', 'The plant is locked by a committed raid.');
+    throw new HttpError(409, 'PLANT_COMMITTED', 'This plant is being raided. Wait for the raid to end.');
   }
   const target = garden.beds.find(bed => bed.id === input.targetBedId && bed.unlocked_at !== null);
-  if (!target) throw new HttpError(409, 'BED_UNAVAILABLE', 'The target bed is unavailable.');
+  if (!target) throw new HttpError(409, 'BED_UNAVAILABLE', 'You can’t use that bed.');
   let updated = row;
   let cells = plantCells(garden, row);
   if (row.bed_id !== target.id) {
     if (garden.offline.queue.some(strike => strike.plantId === row.id)) {
-      throw new HttpError(409, 'QUEUED_STRIKE_PENDING', 'Answer the queued weather decision before moving this plant.');
+      throw new HttpError(409, 'QUEUED_STRIKE_PENDING', 'A strike is waiting on this plant. Deal with it first.');
     }
     const sourceCell = bedCell(ownedBed(garden, row.bed_id).number, garden.board.columns);
     const pieces = garden.board.pieces.filter(piece => isFlora(piece) ? piece.plant.id !== row.id : piece.cell !== sourceCell);
@@ -205,7 +205,7 @@ async function plantSeed(tx: Transaction, deps: AppDeps, garden: Garden, input: 
     throw new HttpError(404, 'SEED_NOT_FOUND', 'This seed is unavailable.');
   }
   if ((seed.kind === 'copper_reed') !== (input.redirect !== undefined)) {
-    throw new HttpError(422, 'INVALID_REDIRECT', 'Choose a redirect direction when planting a Copper Reed.');
+    throw new HttpError(422, 'INVALID_REDIRECT', 'Pick a direction for your Copper Reed.');
   }
   if (seed.kind === 'titan') ensureUnlocked(account, 'titan', now);
   const flora = seed.kind === 'flora' || seed.kind === 'titan';
@@ -218,7 +218,7 @@ async function plantSeed(tx: Transaction, deps: AppDeps, garden: Garden, input: 
     if (!flora || seed.growth_override_ms !== null || !fertilizer || fertilizer.account_id !== account.id ||
         fertilizer.item_id !== 'speed_grow_fertilizer' || fertilizer.revoked_at !== null ||
         fertilizer.redeemed_at !== null || fertilizer.quantity < 1) {
-      throw new HttpError(409, 'FERTILIZER_UNAVAILABLE', 'This fertilizer cannot be used on the selected seed.');
+      throw new HttpError(409, 'FERTILIZER_UNAVAILABLE', 'That fertilizer won’t work on this seed.');
     }
   }
   const ready_at = !flora ? now : seed.growth_override_ms !== null ? now + seed.growth_override_ms :
@@ -324,12 +324,12 @@ async function finishPlant(tx: Transaction, deps: AppDeps, account: AccountsRow,
 async function graft(tx: Transaction, deps: AppDeps, garden: Garden, input: GraftAction): Promise<Json> {
   const now = deps.clock.now();
   ensureUnlocked(garden.account, 'graft', now);
-  if (input.plantId === input.partnerPlantId) throw new HttpError(422, 'INVALID_GRAFT', 'Choose two different specimens.');
+  if (input.plantId === input.partnerPlantId) throw new HttpError(422, 'INVALID_GRAFT', 'Pick two different plants.');
   const a = ownedPlant(garden, input.plantId, now);
   const b = ownedPlant(garden, input.partnerPlantId, now);
   const parents = [a, b];
   if (parents.some(parent => parent.kind !== 'flora' && parent.kind !== 'titan')) {
-    throw new HttpError(409, 'INVALID_GRAFT', 'Grafting requires two fruit-bearing specimens.');
+    throw new HttpError(409, 'INVALID_GRAFT', 'You need two plants with fruit to graft.');
   }
   const rarityOrder = ['common', 'rare', 'epic', 'mythic', 'prismatic'];
   const rarity = rarityOrder.indexOf(a.rarity) <= rarityOrder.indexOf(b.rarity) ? a.rarity : b.rarity;
@@ -369,7 +369,7 @@ async function bottle(tx: Transaction, deps: AppDeps, garden: Garden, input: Bot
       ...liveStormOptions({ ...epoch, seed }, id, now),
       strikeGate: ({ plant }) => {
         if (pending.has(plant.id)) {
-          throw new HttpError(409, 'QUEUED_STRIKE_PENDING', 'Answer the queued weather decision for this plant before unleashing the bottle.');
+          throw new HttpError(409, 'QUEUED_STRIKE_PENDING', 'A strike is waiting on this plant. Deal with it before you open the bottle.');
         }
         return 'apply';
       },
@@ -430,7 +430,7 @@ export async function mutateGarden(deps: AppDeps, accountId: string, key: string
         default: {
           const row = ownedPlant(garden, action.input.plantId, deps.clock.now());
           if (action.kind === 'preserve' && row.kind !== 'flora' && row.kind !== 'titan') {
-            throw new HttpError(409, 'PRESERVE_UNAVAILABLE', 'Only a fruit-bearing specimen can be preserved.');
+            throw new HttpError(409, 'PRESERVE_UNAVAILABLE', 'You can only preserve a plant with fruit.');
           }
           body = await finishPlant(tx, deps, garden.account, row, action.kind, action.kind === 'preserve' ? provisional.preserveFee : 0);
         }
@@ -473,7 +473,7 @@ export async function resolveQueuedStrike(deps: AppDeps, accountId: string, acti
     if ((!prompt || promptIdentity(accountId, prompt) !== action.promptId) &&
         !await tx.get('idempotency_keys', { account_id: accountId, scope, key: action.promptId })) {
       return { status: 409, body: {
-        error: { code: 'STALE_PROMPT', message: 'This queued strike is no longer the next decision.' },
+        error: { code: 'STALE_PROMPT', message: 'That strike already passed.' },
         nextPrompt: promptView(accountId, prompt),
       } };
     }

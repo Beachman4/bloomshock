@@ -86,7 +86,7 @@ function validateState(state: HatchState): void {
 
 function validateTarget(state: HatchState, target: string): void {
   if (!target.startsWith('pet_m_') || !hatchRoster(state.rosterVersion).includes(target) || (state.copies[target] ?? 0) >= maxCopies) {
-    throw new EngineError('INVALID_HATCH_TARGET', 'Select an incomplete Mythic in the active roster.');
+    throw new EngineError('INVALID_HATCH_TARGET', 'Pick a Mythic you haven’t finished yet.');
   }
 }
 
@@ -190,29 +190,29 @@ function rollPet(c: number, target: string, random: RandomSource): { petId: stri
 export function resolveHatch(state: HatchState, request: HatchRequest, receipts: readonly HatchReceipt[], random: RandomSource): HatchResult {
   const { accountId, idempotencyKey, rosterVersion, probTableVersion, count } = request;
   if (accountId !== state.accountId || !accountId.trim() || !idempotencyKey.trim()) {
-    throw new EngineError('INVALID_HATCH_REQUEST', 'Expected matching account and nonempty idempotency key.');
+    throw new EngineError('INVALID_HATCH_REQUEST', 'That pull didn’t go through. Try again.');
   }
   const previous = receipts.find(({ request: saved }) => saved.accountId === accountId && saved.idempotencyKey === idempotencyKey);
   if (previous) {
     const saved = previous.request;
     if (saved.rosterVersion !== rosterVersion || saved.probTableVersion !== probTableVersion || saved.count !== count || saved.target !== request.target) {
-      throw new EngineError('IDEMPOTENCY_CONFLICT', 'This key already belongs to a different request.');
+      throw new EngineError('IDEMPOTENCY_CONFLICT', 'That pull was already used. Start a new one.');
     }
     return { state, receipt: previous, replayed: true };
   }
   validateState(state);
   if (probTableVersion !== HATCH_PROB_TABLE_VERSION || rosterVersion !== state.rosterVersion) {
-    throw new EngineError('STALE_HATCH_TABLE', 'Refresh hatch probabilities and roster before purchasing.');
+    throw new EngineError('STALE_HATCH_TABLE', 'The hatch odds changed. Refresh before you pull.');
   }
-  if (hatchBannerLocked(state)) throw new EngineError('HATCH_LOCKED', 'The active Mythic roster is complete.');
+  if (hatchBannerLocked(state)) throw new EngineError('HATCH_LOCKED', 'You’ve finished every Mythic here.');
   validateTarget(state, request.target);
   assertMoney(count);
-  if (count === 0) throw new EngineError('INVALID_PULL_COUNT', 'Expected at least one pull.');
+  if (count === 0) throw new EngineError('INVALID_PULL_COUNT', 'Pick at least one pull.');
 
   const balances = { ...state.balances };
   const required = BigInt(Math.max(0, count - balances.tickets)) * BigInt(GACHA.dewdropsPerPull);
   if (required > BigInt(balances.promo) + BigInt(balances.purchased)) {
-    throw new EngineError('INSUFFICIENT_HATCH_FUNDS', 'The entire batch must be fundable.');
+    throw new EngineError('INSUFFICIENT_HATCH_FUNDS', 'You don’t have enough Dewdrops or tickets for that.');
   }
 
   const pulls: HatchPull[] = [];
@@ -267,10 +267,10 @@ export function resolveHatch(state: HatchState, request: HatchRequest, receipts:
 export function craftMythic(state: HatchState, target: string) {
   validateState(state);
   if (!target.startsWith('pet_m_') || !hatchRoster(state.rosterVersion).includes(target)) {
-    throw new EngineError('INVALID_HATCH_TARGET', 'Select a Mythic in the active roster.');
+    throw new EngineError('INVALID_HATCH_TARGET', 'Pick a Mythic from the current Hatchery.');
   }
   const { targetCraft, overflow } = GACHA.essence;
-  if (state.balances.essence < targetCraft) throw new EngineError('INSUFFICIENT_ESSENCE', 'Crafting requires 400 Mythic Essence.');
+  if (state.balances.essence < targetCraft) throw new EngineError('INSUFFICIENT_ESSENCE', 'You need 400 Mythic Essence to craft this.');
   const owned = state.copies[target] ?? 0;
   const delta = -targetCraft + (owned === maxCopies ? overflow : 0);
   const postings: HatchPosting[] = [];

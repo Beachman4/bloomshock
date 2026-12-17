@@ -451,7 +451,7 @@ export function claimGreenhouseDewdrops(deps: AppDeps, accountId: string) {
       accountId, scope: 'greenhouse.daily', key: String(day), body: {}, nowMs: now,
     }, async () => {
       if (account.greenhouse_pass_until === null || now >= account.greenhouse_pass_until) {
-        throw new HttpError(409, 'PASS_INACTIVE', 'An active Greenhouse Pass is required.');
+        throw new HttpError(409, 'PASS_INACTIVE', 'You need a Greenhouse Pass to claim this.');
       }
       const amount = SKU_REGISTRY[passSku].entitlements.dewdrops.amountPerDay;
       await applyPostings(tx, { txId: deps.ids.next(), nowMs: now, reason: 'greenhouse_daily_claim' },

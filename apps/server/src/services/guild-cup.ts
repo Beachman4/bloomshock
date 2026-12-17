@@ -93,7 +93,7 @@ export function contributeGuildCup(deps: AppDeps, accountId: string, key: string
     const guild = account.guild_id ? await tx.get('guilds', account.guild_id, { forUpdate: true }) : undefined;
     const now = deps.clock.now();
     return withIdempotency(tx, { accountId, scope: 'guild-cup.contribute', key, body: competitiveJson(input), nowMs: now }, async () => {
-      if (!guild) throw new HttpError(409, 'GUILD_REQUIRED', 'Join a guild before contributing.');
+      if (!guild) throw new HttpError(409, 'GUILD_REQUIRED', 'Join a guild to play the Guild Cup.');
       requireHandle(account);
       const season = await requireSeason(tx, now);
       const window = await guildWindow(tx, accountId, season, now);

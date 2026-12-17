@@ -30,11 +30,11 @@ const sosRateWindow = 60_000;
 const tokenLifetime = RAID.sos.guardHours * hourMs;
 
 function missingRaid(): never {
-  throw new HttpError(404, 'RAID_NOT_FOUND', 'The raid is unavailable.');
+  throw new HttpError(404, 'RAID_NOT_FOUND', 'This raid is gone.');
 }
 
 function unavailableSos(): never {
-  throw new HttpError(409, 'SOS_UNAVAILABLE', 'The SOS tap could not be verified.');
+  throw new HttpError(409, 'SOS_UNAVAILABLE', 'That tap didn’t count. Try again.');
 }
 
 function sign(deps: AppDeps, purpose: string, value: string) {
@@ -115,7 +115,7 @@ async function checkPair(tx: Reader, attacker: AccountsRow, defender: AccountsRo
   if (defender.ejected_at !== null || defender.deleted_at !== null ||
       linkedAccounts(attacker, defender) || await isBlocked(tx, attacker.id, defender.id)) missingRaid();
   if (await recentlySeparatedGuildmates(tx, attacker.id, defender.id, now)) {
-    throw new HttpError(409, 'INVALID_RAID_TRANSITION', 'Former guildmates are still within the raid exclusion window.');
+    throw new HttpError(409, 'INVALID_RAID_TRANSITION', 'You were guildmates too recently. Try again in a few days.');
   }
 }
 
@@ -155,11 +155,11 @@ async function lockPlayerRaid(
   const slice = await loadRaidSlice(tx, deps, [attacker.id, defender.id], [plant.id], now);
   if (input.receiptId) {
     const loss = await tx.get('loss_receipts', input.receiptId);
-    if (!loss || loss.season_id !== slice.context.seasonId) throw new HttpError(409, 'REVENGE_EXPIRED', 'The Revenge receipt is unavailable.');
+    if (!loss || loss.season_id !== slice.context.seasonId) throw new HttpError(409, 'REVENGE_EXPIRED', 'This Revenge raid is no longer available.');
   }
   if (input.breakPact && !Object.values(slice.pacts ?? {}).some(pact => pact.startAt <= now && now < pact.endAt &&
       pact.members.includes(attacker.id) && pact.members.includes(defender.id))) {
-    throw new HttpError(409, 'PACT_UNAVAILABLE', 'There is no active Pact with this defender.');
+    throw new HttpError(409, 'PACT_UNAVAILABLE', 'You don’t have a Pact with this player.');
   }
   const id = deps.ids.next();
   const trap = (await tx.get('beds', plant.bed_id))?.raid_trap_slot;
@@ -217,7 +217,7 @@ async function queueNpcRaid(tx: Transaction, deps: AppDeps, attackerId: string) 
   const now = deps.clock.now();
   const slice = await loadRaidSlice(tx, deps, [attackerId], [], now);
   const account = slice.accounts[attackerId]!;
-  if (account.charges < 1) throw new HttpError(409, 'RAID_CHARGES_EMPTY', 'No raid charges are available today.');
+  if (account.charges < 1) throw new HttpError(409, 'RAID_CHARGES_EMPTY', 'You’re out of raids for today.');
   const id = deps.ids.next();
   // NPC sessions use the same engine board and cut handling, with a server-owned virtual fruit.
   const endow = { ...slice, accounts: { ...slice.accounts, [attackerId]: { ...account, charges: account.charges - 1 } } };
@@ -239,7 +239,7 @@ async function updateNpcRaid(
     id, status: 'RESOLVED', amount: row.amount, replay: row.replay, raidReserve: RAID.npcPoolPerDay,
     cutOutcomes: npcCutOutcomes(row),
   };
-  if (row.commit_at > now) throw new HttpError(409, 'RAID_NOT_COMMITTED', 'The raid is still locked.');
+  if (row.commit_at > now) throw new HttpError(409, 'RAID_NOT_COMMITTED', 'The raid hasn’t started yet.');
   const npc = 'npc-collector';
   const due = raidDeadline(row);
   const slice = await loadRaidSlice(tx, deps, [actor.id], [], now, [Math.min(now, due)]);
@@ -329,7 +329,7 @@ export async function playRaid(
     if (raid.status === 'CANCELLED' || raid.status === 'RESOLVED') return playerRaidResponse(tx, raid, actor.id);
     if (operation !== 'shield' && !slice.context.seasonId) await requireSeason(tx, now);
     if (operation === 'commit') {
-      if (raid.status === 'LOCKED') throw new HttpError(409, 'RAID_NOT_COMMITTED', 'The raid is still locked.');
+      if (raid.status === 'LOCKED') throw new HttpError(409, 'RAID_NOT_COMMITTED', 'The raid hasn’t started yet.');
       if (raid.game) return playerRaidResponse(tx, raid, actor.id);
       const next = startRaidGame(slice, id, now, deps.random);
       await saveRaidSlice(tx, slice, next);
@@ -517,7 +517,7 @@ export async function configureDefense(deps: AppDeps, actor: AccountsRow, input:
     const bed = await tx.get('beds', input.bedId, { forUpdate: true });
     if (!bed || bed.account_id !== actor.id || bed.unlocked_at === null) missingRaid();
     const plants = (await Promise.all(livePlantStates.map(state => tx.find('plants', { bed_id: bed.id, state })))).flat();
-    if (plants.some(plant => plant.state === 'COMMITTED')) throw new HttpError(409, 'RAID_COMMITTED', 'A raid is committed on this bed.');
+    if (plants.some(plant => plant.state === 'COMMITTED')) throw new HttpError(409, 'RAID_COMMITTED', 'This bed is being raided. Try again after.');
     await tx.update('beds', bed.id, { raid_trap_slot: input.trapSlot });
     return { bedId: bed.id };
   });
@@ -706,7 +706,7 @@ export async function tapSos(deps: AppDeps, token: string, tap: Tap, arm = false
     } else {
       const current = before.raids[raid.id];
       if (current?.status === 'LOCKED' && current.extended && now < current.commitAt) {
-        throw new HttpError(409, 'SOS_ALREADY_EXTENDED', 'This raid has already been extended.');
+        throw new HttpError(409, 'SOS_ALREADY_EXTENDED', 'This raid has already been delayed.');
       }
       await saveRaidSlice(tx, before, reinforceRaid(before, raid.id, evidence, entry.expires_at, now), { sosTokenId: entry.id });
     }

@@ -23,10 +23,10 @@ export async function loadBilling(
   nativeAvailable: boolean,
   open: (key: string, accountId: string) => Promise<BillingAdapter>,
 ): Promise<BillingAdapter> {
-  if (!accountId) return unavailableBilling('Connect to Bloomshock to make store purchases.');
-  if (!key?.trim()) return unavailableBilling('Store billing is unavailable in this build.');
-  if (!nativeAvailable) return unavailableBilling('This version of the app does not include store billing.');
+  if (!accountId) return unavailableBilling('Connect to Bloomshock to shop.');
+  if (!key?.trim()) return unavailableBilling('The store isn’t available in this version.');
+  if (!nativeAvailable) return unavailableBilling('This version does not include purchases.');
   try { return await open(key.trim(), accountId); } catch {
-    return unavailableBilling('Store billing could not connect. Try again later.');
+    return unavailableBilling('Can’t reach the app store. Try again later.');
   }
 }

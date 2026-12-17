@@ -87,7 +87,7 @@ export default function SettingsRoute() {
     setBusy(true);
     setMessage('');
     void task().catch(error => {
-      const message = error instanceof Error ? error.message : 'Settings could not be saved.';
+      const message = error instanceof Error ? error.message : 'Couldn’t save your settings.';
       setMessage(message);
       onError?.(message);
     })
@@ -100,7 +100,7 @@ export default function SettingsRoute() {
       const hours = Number(match?.[1]);
       const minutes = Number(match?.[2]);
       if (!match || hours > 23 || minutes > 59 || !/^\d+$/.test(durationInput.trim())) {
-        throw new Error('Enter a start time as HH:MM and a duration in minutes.');
+        throw new Error('Enter a start time like 23:00 and a length in minutes.');
       }
       const time = gardenStore.getState().nowMs;
       const utcOffsetMinutes = online ? clock?.utcOffsetMinutes ?? -new Date().getTimezoneOffset() : -new Date().getTimezoneOffset();
@@ -135,7 +135,7 @@ export default function SettingsRoute() {
         const confirmation = 'Your Bloomshock account has been deleted.';
         setMessage(confirmation);
         Alert.alert('Account deleted', confirmation);
-      }, message => Alert.alert('Account deletion failed', message)) },
+      }, message => Alert.alert('Couldn’t delete your account', message)) },
     ]);
   }
 
@@ -161,10 +161,10 @@ export default function SettingsRoute() {
   return <Screen compact gutter={16} scrollFade onBack={() => router.canGoBack() ? router.back() : router.replace('/')}>
     <Title>Settings</Title>
     {message ? <Notice>{message}</Notice> : null}
-    <Panel heading="Local Quiet Hours">
-      <Body muted>Raid beacons go dark for up to {RAID.quietHours.maxHours} hours per rolling day.
-        Changes are available every {RAID.quietHours.editCooldownDays} days.</Body>
-      {!canEdit && <Body muted>Next edit {new Date(nextEdit).toLocaleString()}.</Body>}
+    <Panel heading="Quiet Hours">
+      <Body muted>Your raid beacon goes dark for up to {RAID.quietHours.maxHours} hours in any 24.
+        You can change this every {RAID.quietHours.editCooldownDays} days.</Body>
+      {!canEdit && <Body muted>You can change this again {new Date(nextEdit).toLocaleString()}.</Body>}
       <View style={styles.timeRow}>
         <View style={styles.fill}>
           <Label>Start</Label>
@@ -172,23 +172,23 @@ export default function SettingsRoute() {
             value={startInput} placeholder="23:00" maxLength={5} onChangeText={setStart} autoCorrect={false} />
         </View>
         <View style={styles.fill}>
-          <Label>Minutes</Label>
+          <Label>Length (min)</Label>
           <TextInput accessibilityLabel="Quiet Hours duration in minutes" editable={canEdit && !busy} style={styles.input}
             value={durationInput} maxLength={3} keyboardType="number-pad" onChangeText={setDuration} />
         </View>
       </View>
-      <Body muted>{timeLabel(quiet.startMinute)}–{timeLabel((quiet.startMinute + quiet.durationMinutes) % 1440)} local</Body>
+      <Body muted>{timeLabel(quiet.startMinute)}–{timeLabel((quiet.startMinute + quiet.durationMinutes) % 1440)} your time</Body>
       <Button label="Save Quiet Hours" disabled={busy || !canEdit || (start === undefined && duration === undefined)} onPress={saveQuiet} />
     </Panel>
     <Panel heading="Alerts">
       {online ? <AlertPreferences showQuietHours={false} /> : <>
-        <Body muted>Saved on this device. Push delivery is managed when connected.</Body>
+        <Body muted>Saved on this device. Connect to get push alerts.</Body>
         <Label>Weather</Label>
         {Object.keys(WEATHER.odds).map(weather => localAlert(displayName(weather), 'weather:' + weather))}
       </>}
-      <Label>{online ? 'Device rarity preferences' : 'Rarity'}</Label>
+      <Label>Rarity</Label>
       {(online ? alertRarities.slice(0, 3) : alertRarities).map(rarity => localAlert(displayName(rarity), 'rarity:' + rarity))}
-      {online && <Body muted>The server currently sends rarity-filtered alerts for Mythic and Prismatic Bell Jar seeds.</Body>}
+      {online && <Body muted>For now, rarity alerts only cover Mythic and Prismatic Bell Jar seeds.</Body>}
     </Panel>
     <Panel heading="Sound">
       {toggleRow('All sound', preferences.soundEnabled, soundEnabled => updateDevicePreferences({ soundEnabled }))}
@@ -202,15 +202,15 @@ export default function SettingsRoute() {
     <Panel heading="Display and privacy">
       {toggleRow('Reduced motion', preferences.reducedMotion, enabled => updateDevicePreferences({ reducedMotion: enabled }))}
       {online ? toggleRow('Private profile', privacy ?? profile?.privacyEnabled ?? false, togglePrivacy, busy || !profile) :
-        <Body muted>Connect to manage profile visibility.</Body>}
-      <Body muted>GPU tier {benchmark.tier} · {gpuTarget(benchmark.tier)} fps target</Body>
-      <Body muted>{benchmark.ramGb === null ? 'Device RAM unavailable' : benchmark.ramGb.toFixed(1) + ' GB RAM'} · {
-        benchmark.p95FrameMs === null ? 'Awaiting startup sample' : benchmark.p95FrameMs.toFixed(2) + ' ms p95 frame time'}</Body>
+        <Body muted>Connect to make your profile private.</Body>}
+      <Body muted>Graphics level {benchmark.tier} · up to {gpuTarget(benchmark.tier)} fps</Body>
+      <Body muted>{benchmark.ramGb === null ? 'Memory unknown' : benchmark.ramGb.toFixed(1) + ' GB RAM'} · {
+        benchmark.p95FrameMs === null ? 'Checking speed…' : benchmark.p95FrameMs.toFixed(2) + ' ms per frame'}</Body>
     </Panel>
     <Panel heading="Account and legal">
       <Button label="Privacy Policy" variant="quiet" onPress={() =>
         openLink(WEB_BASE_URL + '/privacy', 'Could not open the Privacy Policy.')} />
-      <Button label="Terms" variant="quiet" onPress={() => openLink(WEB_BASE_URL + '/terms', 'Could not open the Terms.')} />
+      <Button label="Terms of Service" variant="quiet" onPress={() => openLink(WEB_BASE_URL + '/terms', 'Could not open the Terms.')} />
       {showAdPrivacyOptions && <Button label="Ad privacy choices" variant="quiet" disabled={busy}
         onPress={() => run(openAdPrivacyOptions)} />}
       <Button label={MODERATION_EMAIL} variant="quiet" onPress={() =>

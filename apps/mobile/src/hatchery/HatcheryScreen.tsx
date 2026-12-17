@@ -222,7 +222,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
         }
         storage.delete(pendingKey);
         setPending(undefined);
-        await refreshPaidData().catch(() => setMessage('Refresh the hatchery to check your balance before spending again.'));
+        await refreshPaidData().catch(() => setMessage('Refresh to see your new balance before you spend again.'));
       }
     } catch (error) {
       const uncertain = error instanceof ApiUnavailableError || error instanceof ApiProtocolError ||
@@ -232,8 +232,8 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
         setPending(undefined);
         void refreshPaidData().catch(() => undefined);
       }
-      setMessage(uncertain ? 'The response was interrupted. Retry the same hatchery request to recover its result.'
-        : error instanceof Error ? error.message : 'Hatchery unavailable.');
+      setMessage(uncertain ? 'Connection dropped. Tap Retry to see your result. You won’t be charged twice.'
+        : error instanceof Error ? error.message : 'Couldn’t reach the Hatchery. Try again.');
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -251,29 +251,29 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
     !balanceBlocked && !disclosure.isFetching && !disclosure.isError);
   return <Screen compact gutter={16} scrollFade statusBarScrim>
     <Title>Hatchery</Title>
-    {offline && <Notice>Practice only. Practice tickets, pets and pity stay in this offline collection.</Notice>}
+    {offline && <Notice>Practice mode. Tickets, pets and Mythic progress here stay offline.</Notice>}
     {message ? <Notice>{message}</Notice> : null}
     {!offline && disclosure.isError && <Notice tone="danger">{disclosure.error.message}
-      {target && <Body onPress={() => void refreshTarget()} accessibilityRole="button"> Refresh target</Body>}
+      {target && <Body onPress={() => void refreshTarget()} accessibilityRole="button"> Try again</Body>}
     </Notice>}
-    {!banner && !disclosure.isError && <Body muted>Loading the current banner…</Body>}
-    {pending && <Button label={pending.kind === 'pull' ? `Retry ${pending.count} for ${petName(pending.target)}` : 'Retry Mythic craft'}
+    {!banner && !disclosure.isError && <Body muted>Loading hatch odds…</Body>}
+    {pending && <Button label={pending.kind === 'pull' ? `Retry ${pending.count}× ${petName(pending.target)}` : 'Retry craft'}
       disabled={!online || busy} onPress={() => void submit(pending)} />}
     {balanceBlocked && !pending && <Button label="Refresh hatchery" disabled={!online || busy}
-      onPress={() => void refreshPaidData().catch(error => setMessage(error instanceof Error ? error.message : 'Refresh unavailable.'))} />}
+      onPress={() => void refreshPaidData().catch(error => setMessage(error instanceof Error ? error.message : 'Couldn’t refresh. Try again.'))} />}
     <View style={styles.stats}>
       <Body>{balances.tickets.toLocaleString()} {offline ? 'practice tickets' : 'hatch tickets'}</Body>
-      {!offline && <Body>{balances.promo.toLocaleString()} promo <CurrencyGlyph kind="dewdrops" /> · {balances.purchased.toLocaleString()} purchased <CurrencyGlyph kind="dewdrops" /></Body>}
+      {!offline && <Body>{balances.promo.toLocaleString()} bonus <CurrencyGlyph kind="dewdrops" /> · {balances.purchased.toLocaleString()} purchased <CurrencyGlyph kind="dewdrops" /></Body>}
       <Body><CurrencyGlyph kind="dust" /> {balances.dust.toLocaleString()} Dust · <CurrencyGlyph kind="essence" /> {balances.essence.toLocaleString()} Essence</Body>
     </View>
-    {banner?.locked && <Notice>Banner complete. Every Mythic in this active roster has reached ★{GACHA.fusionCopies.length}.</Notice>}
+    {banner?.locked && <Notice>Set complete! Every Mythic here is maxed at ★{GACHA.fusionCopies.length}.</Notice>}
     {banner && !banner.locked && <>
       <Surface tone="raised" style={styles.target}>
         <TrophyCloche artId={petArt(banner.target, petArchetypes)} size={120} />
         <View style={styles.grow}>
           <Label>Mythic target</Label>
           <Title style={styles.targetName} accessibilityRole="text">{petName(banner.target)}</Title>
-          <Body muted>{percentage.format(banner.targetDelivery)} of Mythic pulls</Body>
+          <Body muted>{percentage.format(banner.targetDelivery)} of Mythic pulls are this pet</Body>
         </View>
       </Surface>
       <Button label="Choose Mythic target" variant="secondary" disabled={!canAct} onPress={() => setSelector(true)} />
@@ -283,14 +283,14 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
           <Body>{displayName(rarity)}</Body>
           <Body style={{ color: colors.rarity[rarity] }}>{percentage.format(banner.rarityOdds[rarity])}</Body>
         </View>)}</View>
-        <Body muted>Non-Mythic streak {banner.c} · Next pull {banner.n} · Guarantee in {banner.pullsToGuarantee}</Body>
+        <Body muted>Pulls since last Mythic: {banner.c} · Next pull: #{banner.n} · Mythic guaranteed within: {banner.pullsToGuarantee}</Body>
         {!offline && <Body><CurrencyText>{banner.localizedPrice}</CurrencyText> per pull</Body>}
       </View>
       <View style={styles.oddsRow}>
       {pullCounts.map(count => {
         const funding = previewFunding(balances, count, offline);
         return <View key={count} style={styles.cost}>
-          <Body><CurrencyText>{fundingLabel(funding, offline)}</CurrencyText>{funding.affordable ? '' : ' · insufficient balance'}</Body>
+          <Body><CurrencyText>{fundingLabel(funding, offline)}</CurrencyText>{funding.affordable ? '' : ' · not enough'}</Body>
           <Button label={offline ? `Practice ${count === 1 ? '1 pull' : '10 pulls'}` : `Hatch ${count === 1 ? '1 companion' : '10 companions'}`}
             compact cue={false} disabled={!canAct || !funding.affordable}
             onPress={() => void submit({ key: randomUUID(), kind: 'pull', target: banner.target, count,
@@ -298,7 +298,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
         </View>;
       })}
       </View>
-      <Button compact label={showItemOdds ? 'Hide individual odds' : 'Individual companion odds'} variant="secondary"
+      <Button compact label={showItemOdds ? 'Hide odds' : 'Odds for each companion'} variant="secondary"
         onPress={() => setShowItemOdds(value => !value)} />
       {showItemOdds && <View style={styles.oddsLedger}>{banner.itemOdds.map(item => <View key={item.petId} style={styles.itemOdds}>
         <View style={styles.itemName}>
@@ -306,16 +306,16 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
           <Body muted>{displayName(item.rarity)}</Body>
         </View>
         <Body style={{ color: colors.rarity[item.rarity] }}>{percentage.format(item.probability)}</Body>
-      </View>)}<Body muted>Odds table {banner.probTableVersion} · {banner.rosterVersion} roster · {displayedRoster.length} companions</Body></View>}
-      <Button compact label={showRules ? 'Hide funding, pity and overflow' : 'Funding, pity and overflow'} variant="quiet"
+      </View>)}<Body muted>{displayedRoster.length} companions in this set</Body></View>}
+      <Button compact label={showRules ? 'Hide rules' : 'How hatching works'} variant="quiet"
         onPress={() => setShowRules(value => !value)} />
       {showRules && <View style={styles.oddsLedger}>
-      <Label>Funding and overflow</Label>
-      <Body><CurrencyText>{offline ? 'Each practice pull uses a practice ticket.' : `${banner.localizedPrice} per pull. Funding uses hatch tickets, then promo Dewdrops, then purchased Dewdrops.`}</CurrencyText></Body>
-      <Body muted>Ten-pull odds rise with c after pull {GACHA.pity.baseThrough} as pity advances. A Mythic resets c. Pity carries over to future seasons and rosters.</Body>
-      <Body muted>Copies needed for ★1–★{GACHA.fusionCopies.length} · {banner.fusionCopies.join(' / ')}. Maxed Common, Rare and Epic copies grant {banner.dust.common} / {banner.dust.rare} / {banner.dust.epic} <CurrencyGlyph kind="dust" /> for cosmetic furniture only.</Body>
-      <Body muted>Maxed Mythic copies grant {banner.essence.overflow} <CurrencyGlyph kind="essence" />. Spend {banner.essence.targetCraft} <CurrencyGlyph kind="essence" /> to craft one selected Mythic.</Body>
-      <Body muted>If your target completes during a batch, the next incomplete Mythic is selected in ascending pet_id order. When the roster completes, the banner locks and unused pulls return to their original funding.</Body>
+      <Label>How it works</Label>
+      <Body><CurrencyText>{offline ? 'Each practice pull costs 1 practice ticket.' : `${banner.localizedPrice} per pull. Hatch tickets go first, then bonus Dewdrops, then purchased Dewdrops.`}</CurrencyText></Body>
+      <Body muted>After {GACHA.pity.baseThrough} pulls without a Mythic, your Mythic odds rise with every pull, even inside a ten-pull. Getting a Mythic resets the count. Your count carries over to new seasons and new companions.</Body>
+      <Body muted>Copies needed for ★1–★{GACHA.fusionCopies.length}: {banner.fusionCopies.join(' / ')}. Extra copies of a maxed Common, Rare or Epic give {banner.dust.common} / {banner.dust.rare} / {banner.dust.epic} <CurrencyGlyph kind="dust" />, spent only on cosmetic furniture.</Body>
+      <Body muted>Extra copies of a maxed Mythic give {banner.essence.overflow} <CurrencyGlyph kind="essence" />. Spend {banner.essence.targetCraft} <CurrencyGlyph kind="essence" /> to craft the Mythic you picked.</Body>
+      <Body muted>If you max your target partway through a ten-pull, the first unfinished Mythic in the collection becomes your new target. Once every Mythic is maxed, hatching closes and unused pulls are refunded as the same tickets or Dewdrops you spent.</Body>
       <Button label={<>Craft {petName(banner.target)} · {banner.essence.targetCraft} <CurrencyGlyph kind="essence" /></>} variant="secondary"
         disabled={!canAct || balances.essence < banner.essence.targetCraft}
         onPress={() => void submit({ key: randomUUID(), kind: 'craft', target: banner.target })} />
@@ -324,7 +324,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
     {banner && <Button label={collection ? 'Hide collection' : 'Open collection'} variant="quiet" onPress={() => setCollection(value => !value)} />}
     {collection && banner && <>
       <Label>Companion collection</Label>
-      {!offline && <Body muted>Shows stars confirmed on this device and completed Mythics from the active banner.</Body>}
+      {!offline && <Body muted>Shows stars from hatches on this device, plus Mythics you’ve maxed.</Body>}
       <View style={styles.collection}>
         {displayedRoster.map(id => {
           const count = practice.copies[id] ?? 0;
@@ -333,7 +333,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
           return <View style={styles.companion} key={id}>
             <SpecimenImage artId={petArt(id, petArchetypes)} size={58} />
             <Body>{petName(id)}</Body>
-            <Body muted>{offline ? `★${confirmed} · ${count}/${copyCap}` : confirmed ? `★${confirmed}` : 'Unconfirmed'}</Body>
+            <Body muted>{offline ? `★${confirmed} · ${count}/${copyCap}` : confirmed ? `★${confirmed}` : 'Not hatched here'}</Body>
           </View>;
         })}
       </View>

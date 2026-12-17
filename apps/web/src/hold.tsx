@@ -44,7 +44,7 @@ export function HoldButton({ disabled, onStart, children }: {
   function cancel() {
     if (!stop()) return;
     setProgress(0);
-    setAnnouncement('Hold reset.');
+    setAnnouncement('You let go too soon. Try again.');
   }
 
   function finish() {
@@ -57,7 +57,7 @@ export function HoldButton({ disabled, onStart, children }: {
     }
     stop();
     setProgress(0);
-    setAnnouncement('Hold complete.');
+    setAnnouncement('Done.');
     timing.finish();
   }
 
@@ -85,7 +85,7 @@ export function HoldButton({ disabled, onStart, children }: {
 
     const result = onStart(press.controller.signal);
     if (result instanceof Promise) {
-      setAnnouncement('Keep holding while the signal connects.');
+      setAnnouncement('Keep holding while we connect.');
       void result.then(acknowledged);
     } else acknowledged(result);
     return true;

@@ -26,8 +26,8 @@ function useCompetitionStatus<T>(key: readonly unknown[], query: (signal: AbortS
     refetchInterval: 30_000,
   });
   const failure = result.error ? competitionFailure(result.error)
-    : connection === 'offline' ? { kind: 'offline', message: 'You’re offline. Reconnect to load the competition.' }
-    : connection === 'error' ? { kind: 'unavailable', message: 'The competition could not connect. Try again.' } : undefined;
+    : connection === 'offline' ? { kind: 'offline', message: 'You’re offline. Reconnect to play ranked.' }
+    : connection === 'error' ? { kind: 'unavailable', message: 'Couldn’t connect. Try again.' } : undefined;
   return {
     data: connection === 'online' && !result.error ? result.data : undefined,
     loading: connection === 'connecting' || (connection === 'online' && !!account && result.isFetching),
@@ -52,7 +52,7 @@ function useCompetitionTime() {
 type StartRound = (round?: CompetitionRound) => void;
 
 function PracticeAction({ start, starting, primary = false }: { start: StartRound; starting: boolean; primary?: boolean }) {
-  return <Button label={starting ? 'Preparing board…' : 'Practice unranked'} icon="daily"
+  return <Button label={starting ? 'Getting ready…' : 'Practice'} icon="daily"
     variant={primary ? 'primary' : 'secondary'} disabled={starting} onPress={() => start()} />;
 }
 
@@ -80,11 +80,11 @@ function StartRanked({ round, begin, label, busy }: { round: CompetitionRound; b
     }
   }
   return <>
-    <Body muted>Plan your harvests, then submit to see how the storms played out.</Body>
-    {!handle && <TextInput accessibilityLabel="Player handle" placeholder="Choose a player handle" placeholderTextColor={colors.muted}
+    <Body muted>Make your choices, then submit to see what survived.</Body>
+    {!handle && <TextInput accessibilityLabel="Player handle" placeholder="Pick a handle" placeholderTextColor={colors.muted}
       style={styles.input} autoCapitalize="none" autoCorrect={false} maxLength={20} value={name} onChangeText={setName} />}
     {error && <Notice>{error}</Notice>}
-    <Button label={saving || busy ? 'Preparing board…' : label} disabled={saving || busy || (!handle && !/^[A-Za-z0-9_]{3,20}$/.test(name.trim()))}
+    <Button label={saving || busy ? 'Getting ready…' : label} disabled={saving || busy || (!handle && !/^[A-Za-z0-9_]{3,20}$/.test(name.trim()))}
       onPress={() => { void start(); }} />
   </>;
 }
@@ -93,10 +93,10 @@ function SavedSubmission({ submission }: { submission: ReturnType<typeof useComp
   const { pending, busy, error, receipt, retry } = submission;
   return <>
     {error !== undefined && <Notice>{competitionFailure(error).message}</Notice>}
-    {pending && <Button label={busy ? 'Submitting…' : 'Retry saved submission'} variant="secondary"
+    {pending && <Button label={busy ? 'Submitting…' : 'Send score again'} variant="secondary"
       disabled={busy} onPress={() => { void retry(); }} />}
     {receipt && <Body accessibilityLiveRegion="polite">{receipt.points === undefined
-      ? `Attempt recorded · Strategy Score ${scoreNumber(receipt.score)}` : `${receipt.points.toLocaleString()} points contributed to your guild`}</Body>}
+      ? `Score saved: ${scoreNumber(receipt.score)}` : `${receipt.points.toLocaleString()} points for your guild`}</Body>}
   </>;
 }
 
@@ -123,7 +123,7 @@ function ChampionshipOverview({ start, starting, submission }: {
   const { board } = championshipLoadout;
   return <>
     <CompetitionHero title="Botanical Championship">
-      Everyone plays the same {board.rows}×{board.columns} board. Your best {championshipCountingAttempts} ranked attempts make up your daily score.
+      Same {board.rows}×{board.columns} board for everyone. Your best {championshipCountingAttempts} ranked runs count each day.
     </CompetitionHero>
     <Surface tone="raised" style={styles.panel}>
       <AttemptBudget cap={championshipAttemptCap} remaining={current?.remainingAttempts}
@@ -131,11 +131,11 @@ function ChampionshipOverview({ start, starting, submission }: {
       {failure && <Body muted>{failure.message}</Body>}
       {loading && !current && <Body muted>Checking the Championship…</Body>}
       {needsTutorial && <Notice>Finish the garden tutorial to enter the Championship.</Notice>}
-      {current && !current.unlocked && <Notice>Ranked play unlocks on account Day 4 · {new Date(current.unlocksAtMs).toLocaleString()}.</Notice>}
-      {current?.unlocked && !current.remainingAttempts && <Notice>You’ve used today’s ranked attempts. Come back after the reset.</Notice>}
+      {current && !current.unlocked && <Notice>Ranked unlocks {new Date(current.unlocksAtMs).toLocaleString()}.</Notice>}
+      {current?.unlocked && !current.remainingAttempts && <Notice>No ranked runs left. You get more when the timer runs out.</Notice>}
       <SavedSubmission submission={submission} />
       {current?.next && !submission.pending && <StartRanked round={{ ...current.next, day: current.day }}
-        begin={start} busy={starting} label="Play ranked attempt" />}
+        begin={start} busy={starting} label="Play ranked" />}
       <PracticeAction start={start} starting={starting} primary={!!failure} />
       {failure && <Button label="Retry" variant="secondary" compact onPress={retry} />}
     </Surface>
@@ -179,7 +179,7 @@ function GuildCupOverview({ guildId, onGuilds, start, starting, submission }: Om
   const contribution = guild?.contributions.find(entry => entry.handle === profile?.handle)?.points;
   return <>
     <CompetitionHero title="Guild Conservation Cup" guild>
-      Play a shared {board.rows}×{board.columns} board. Earn guild points based on how your Strategy Score compares with par.
+      Same {board.rows}×{board.columns} board for everyone. Higher scores earn more points for your guild.
     </CompetitionHero>
     <Surface tone="raised" style={styles.panel}>
       <AttemptBudget cap={cupAttemptCap} remaining={current?.remainingAttempts}
@@ -188,21 +188,21 @@ function GuildCupOverview({ guildId, onGuilds, start, starting, submission }: Om
       {(failure?.kind === 'offline' || failure?.kind === 'unavailable') && <PracticeAction start={start} starting={starting} primary />}
       {failure && <Button label="Retry" variant="secondary" compact onPress={retry} />}
       {needsGuild && <>
-        <Label>Join a guild to contribute</Label>
-        <Body muted>Your Cup runs help your guild reach shared milestones.</Body>
+        <Label>Join a guild to play</Label>
+        <Body muted>Every run moves your guild toward its next milestone.</Body>
         <Button label="View guilds" variant="secondary" onPress={onGuilds} />
       </>}
       {needsTutorial && <Notice>Finish the garden tutorial to join a guild.</Notice>}
       {loading && !current && <Body muted>Checking the Cup…</Body>}
       {guild && <>
         <Label>{guild.name ?? 'Your guild'}</Label>
-        {profile?.privacyEnabled ? <Body muted>Your contribution total is hidden while privacy mode is on.</Body>
-          : profile?.handle && <Body>Your contribution · {(contribution ?? 0).toLocaleString()} points</Body>}
+        {profile?.privacyEnabled ? <Body muted>Your points are hidden while privacy mode is on.</Body>
+          : profile?.handle && <Body>Your points: {(contribution ?? 0).toLocaleString()}</Body>}
       </>}
-      {guild && !current.remainingAttempts && <Notice>You’ve used today’s Cup attempts. Come back after the reset.</Notice>}
+      {guild && !current.remainingAttempts && <Notice>No Cup runs left. You get more when the timer runs out.</Notice>}
       <SavedSubmission submission={submission} />
       {current?.next && !needsGuild && !submission.pending && <StartRanked round={{ ...current.next, day: current.day }}
-        begin={start} busy={starting} label="Play Cup attempt" />}
+        begin={start} busy={starting} label="Play Cup" />}
     </Surface>
     <VirtualPool />
     <GuildMilestones guild={guild} needsGuild={needsGuild} />

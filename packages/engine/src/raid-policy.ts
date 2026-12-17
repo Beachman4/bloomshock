@@ -40,7 +40,7 @@ function quietIntervals(schedule: QuietHours, from: number, to: number): readonl
 export function editQuietHours(previous: QuietHours, startMinute: number, durationMinutes: number, now: number, offsetMinutes = 0): QuietHours {
   if (!Number.isInteger(startMinute) || startMinute < 0 || startMinute >= 1440 ||
       !Number.isInteger(durationMinutes) || durationMinutes < 0 || durationMinutes > 510 ||
-      (previous.editedAt !== undefined && now < previous.editedAt + 7 * day)) reject('Invalid Quiet Hours edit.');
+      (previous.editedAt !== undefined && now < previous.editedAt + 7 * day)) reject('You can change Quiet Hours once every 7 days, up to 8.5 hours.');
   const next = { startMinute, durationMinutes, editedAt: now };
   const local = now + offsetMinutes * minute;
   const intervals = [...quietIntervals(previous, local - day, local), ...quietIntervals(next, local, local + day)];
@@ -49,7 +49,7 @@ export function editQuietHours(previous: QuietHours, startMinute: number, durati
     if (end < local || end > local + day) continue;
     const quietMs = intervals.reduce((total, [left, right]) =>
       total + Math.max(0, Math.min(end, right) - Math.max(end - day, left)), 0);
-    if (quietMs > 510 * minute) reject('Edit would exceed 8.5 hours in a rolling day.');
+    if (quietMs > 510 * minute) reject('That’s more than 8.5 quiet hours in one day. Pick a closer time.');
   }
   return next;
 }

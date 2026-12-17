@@ -52,17 +52,17 @@ const rateLimited = 'Too many attempts. Wait a moment, then try again.';
 const messages: Readonly<Record<string, string>> = {
   RATE_LIMITED: rateLimited,
   SOS_RATE_LIMITED: rateLimited,
-  SAME_NETWORK: 'The server could not verify a distinct network for this tap.',
+  SAME_NETWORK: 'You need to be on a different network from your friend. Try mobile data.',
   TOKEN_EXPIRED: 'This SOS link has expired.',
-  SOS_LIMIT_REACHED: 'This raid or conservatory has reached its SOS extension limit.',
-  SOS_ALREADY_EXTENDED: 'This raid has already been extended.',
-  SOS_UNAVAILABLE: 'This SOS tap could not be verified.',
+  SOS_LIMIT_REACHED: 'No more SOS help for this raid or garden today.',
+  SOS_ALREADY_EXTENDED: 'This raid has already been delayed.',
+  SOS_UNAVAILABLE: 'That tap didn’t count. Try again.',
 };
 const errorMessage = (code: string, fallback: string) =>
   (Object.hasOwn(messages, code) ? messages[code] : undefined) ?? fallback;
 
 const headings: Record<RaidSosPage, string> = {
-  armed: 'Standing Guard', live: 'Raid inbound', saved: 'Vine secured', raided: 'A raid got through', expired: 'This signal has faded',
+  armed: 'Standing Guard', live: 'Raid inbound', saved: 'Plant saved', raided: 'A raid got through', expired: 'This SOS has expired',
 };
 
 function clock(ms: number) {
@@ -141,12 +141,12 @@ function SosSignal({ token }: { token: string }) {
   function handleActionFailure(answer: Exclude<ApiResult<unknown>, { kind: 'ok' }>, ready: Extract<Snapshot, { kind: 'ready' }>) {
     if (answer.kind === 'error') {
       if (answer.error === 'TOKEN_EXPIRED') setSnapshot({ ...ready, view: { ...ready.view, page: 'expired' } });
-      setActionError(errorMessage(answer.error, 'The server declined this reinforcement.'));
+      setActionError(errorMessage(answer.error, 'That didn’t go through. Try again.'));
     } else {
       const receivedAt = Date.now();
       setNow(receivedAt);
       setSnapshot({ kind: 'ready', view: demoView(ready.view.page, receivedAt, false), receivedAt, demo: true });
-      setActionError('The server did not confirm your tap. You can try the local demo or retry the connection.');
+      setActionError('We couldn’t confirm your tap. Retry, or play the demo.');
     }
   }
 
@@ -161,7 +161,7 @@ function SosSignal({ token }: { token: string }) {
       const updated = demoTap(ready.view, current);
       setSnapshot({ kind: 'ready', view: { ...updated, serverNowMs: current }, receivedAt, demo: true });
       emit('sos', token, { event: 'web_reinforce_tap', properties: { verified: false } });
-      setStatus('Demo hold complete.');
+      setStatus('Nice. That’s how it works.');
     };
 
     return beginSosHold(token, signal).then(answer => {
@@ -187,71 +187,71 @@ function SosSignal({ token }: { token: string }) {
     const receivedAt = Date.now();
     setNow(receivedAt);
     setSnapshot({ kind: 'ready', view: answer.data, receivedAt, demo: false });
-    setStatus(answer.data.verified ? 'The server verified your tap.' : 'The server did not verify your tap.');
+    setStatus(answer.data.verified ? 'Your tap counted!' : 'Your tap didn’t count.');
   }
 
-  if (snapshot.kind === 'loading') return <PageMessage title="Opening the signal"><p role="status">Checking the SOS link…</p></PageMessage>;
+  if (snapshot.kind === 'loading') return <PageMessage title="Opening SOS"><p role="status">Checking the SOS link…</p></PageMessage>;
   if (snapshot.kind === 'error') return <PageMessage title="SOS unavailable">
-    <p role="alert">{errorMessage(snapshot.error, 'The SOS link could not be opened.')}</p>
+    <p role="alert">{errorMessage(snapshot.error, 'We couldn’t open this SOS link.')}</p>
     {snapshot.error === 'TOKEN_EXPIRED' && <a className="button primary" href={dailyLink()}>Play Daily Storm</a>}
     <button className="button secondary" onClick={retry}>Retry</button>
   </PageMessage>;
 
   const info = snapshot.view;
   const page = expired ? 'expired' : info.page;
-  const subject = info.specimenName ?? 'the specimen';
-  const defender = info.defenderName ?? 'the defender';
+  const subject = info.specimenName ?? 'their plant';
+  const defender = info.defenderName ?? 'your friend';
   const extended = page === 'saved' && commitAt !== undefined;
   const raidClock = commitAt !== undefined && !expired && <>
-    <div className="raid-clock" role="timer" aria-label="Time until the raid commits">{clock(commitAt - serverNow)}</div>
-    {boundary !== undefined && <button className="button secondary" onClick={retry}>Check raid status</button>}
+    <div className="raid-clock" role="timer" aria-label="Time until the raid starts">{clock(commitAt - serverNow)}</div>
+    {boundary !== undefined && <button className="button secondary" onClick={retry}>Check raid</button>}
   </>;
-  const action = page === 'armed' && !info.guardArmed ? 'Arm Standing Guard'
-    : page === 'live' && boundary === undefined ? 'Reinforce the vine'
+  const action = page === 'armed' && !info.guardArmed ? 'Stand Guard'
+    : page === 'live' && boundary === undefined ? 'Hold them off'
     : page === 'raided' && !info.revengeAssist ? 'Send Revenge Assist' : undefined;
   return <><Header /><main className={'wrap sos-layout sos-' + page}>
     <PlantPlate species="stormvein_orchid" {...(info.specimenName ? { caption: info.specimenName } : {})} className="sos-plate" />
     <section className="sos-copy" aria-labelledby="sos-title">
-      <p className="kicker">{page === 'armed' || !info.defenderName ? 'Conservatory SOS' : 'Signal from ' + defender}</p>
+      <p className="kicker">{page === 'armed' || !info.defenderName ? 'Conservatory SOS' : 'SOS from ' + defender}</p>
       <h1 id="sos-title">{extended ? 'Raid delayed' : headings[page]}</h1>
       {page === 'armed' && <>
-        <p>Arm one automatic {extension.minutes}-minute extension for {defender}’s next raid. Your guard is active for {extension.guardHours} hours once armed.</p>
-        <p className="subtle">Up to {extension.maxGuards} armed guards. {extension.perRaid} extension per raid and {extension.perDay} per UTC day across guards and live taps.</p>
-        {info.guardArmed && <p className="confirmed" role="status">✦ Standing Guard is armed.</p>}
+        <p>Stand guard for {defender}. If a raid comes in the next {extension.guardHours} hours, you’ll delay it by {extension.minutes} minutes.</p>
+        <p className="subtle">Up to {extension.maxGuards} guards at once. {extension.perRaid} delay per raid, {extension.perDay} a day in total.</p>
+        {info.guardArmed && <p className="confirmed" role="status">✦ You’re standing guard.</p>}
       </>}
       {page === 'live' && <>
-        <p>A rival is closing in on {subject}. A verified reinforcement buys {defender} {extension.minutes} more minutes.</p>
+        <p>A rival is closing in on {subject}. Hold the button to buy {defender} {extension.minutes} more minutes.</p>
         {raidClock}
       </>}
       {page === 'saved' && <>
         {extended ? <>
-          <p>A reinforcement bought {defender} {extension.minutes} more minutes.{' '}
-            {boundary === undefined ? 'The raid is still inbound.' : 'The scheduled raid time has arrived.'}</p>
+          <p>That bought {defender} {extension.minutes} more minutes.{' '}
+            {boundary === undefined ? 'The raid is still coming.' : 'The raid is starting now.'}</p>
           {raidClock}
         </> : <>
-          <p className="confirmed">✦ The conservatory held.</p>
-          <p>{subject} made it through the signal. Join {defender} in Bloomshock and grow a conservatory of your own.</p>
+          <p className="confirmed">✦ The garden held.</p>
+          <p>The raid missed {subject}. Join {defender} in Bloomshock and grow your own garden.</p>
         </>}
         <Invite token={token} demo={!!explicitDemo} />
       </>}
       {page === 'raided' && <>
-        <p>The raid has already begun or resolved. Send a cosmetic Revenge Assist for {defender}’s {RAID.revenge.validHours}-hour revenge window.</p>
-        {info.revengeAssist && <p className="confirmed" role="status">✦ Revenge Assist attached.</p>}
+        <p>The raid already started. Send {defender} a Revenge Assist during their {RAID.revenge.validHours}-hour revenge window. It’s just for show.</p>
+        {info.revengeAssist && <p className="confirmed" role="status">✦ Revenge Assist sent.</p>}
       </>}
       {page === 'expired' && <>
-        <p>This SOS link has expired. You can still practice on yesterday’s Daily Storm seed.</p>
+        <p>You can still practice on yesterday’s Daily Storm.</p>
         <a className="button primary" href={dailyLink()}>Play Daily Storm <span aria-hidden="true">↗</span></a>
       </>}
       {action && <HoldButton key={page} disabled={busy} onStart={startHold}>{action}</HoldButton>}
-      <div role="status" className="action-status">{busy ? 'Checking reinforcement…' : status}</div>
+      <div role="status" className="action-status">{busy ? 'Checking your tap…' : status}</div>
       {actionError && <p role="alert" className="error">{actionError}</p>}
       {page === 'armed' && <div className="guard-invite">
         <Invite token={token} demo={!!explicitDemo} className="button secondary" />
-        <p className="subtle">Get a push notification in the app when your guard extends a raid.</p>
+        <p className="subtle">Get the app and we’ll tell you when your guard delays a raid.</p>
       </div>}
       {snapshot.demo && <aside className="notice demo-notice">
-        <span>{!explicitDemo && <><strong>We couldn’t reach the conservatory.</strong>{' '}</>}
-          <strong>{explicitDemo ? 'Local demo.' : 'This is a demonstration.'}</strong> No real raid has changed.</span>
+        <span>{!explicitDemo && <><strong>We couldn’t reach your friend’s garden.</strong>{' '}</>}
+          <strong>{explicitDemo ? 'Demo.' : 'This is a demo.'}</strong> No real raid has changed.</span>
         <button className="text-button" disabled={busy} onClick={retry}>{explicitDemo ? 'Reset demo' : 'Retry'}</button>
       </aside>}
     </section>

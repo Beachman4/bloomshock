@@ -51,7 +51,7 @@ for (const store of ['memory', 'pglite'] as const) describe('Daily Storm on ' + 
       h.clock.set(start + runMs);
       const finished = await post('submit', { attemptId });
       expect(finished.statusCode, finished.body).toBe(200);
-      expect(finished.json()).toMatchObject({ phase: 'complete', streak: 1, result: { percentile: null, share: expect.stringContaining('Par') } });
+      expect(finished.json()).toMatchObject({ phase: 'complete', streak: 1, result: { percentile: null, share: expect.stringContaining('% vs par)') } });
       expect((await post('submit', { attemptId })).body).toEqual(finished.body);
       const events = await h.store.read(tx => tx.find('telemetry_events', { event: 'daily_storm_completed' }));
       expect(events).toHaveLength(1);
@@ -147,7 +147,7 @@ it('publishes percentiles only at 200 entrants after close', async () => {
     await addEntrants(199, 200);
     expect((await leaderboard()).json()).toMatchObject({ entrants: 200, entries: [{ handle: 'ParGrower', percentile: 100 }] });
     const submitted = await post('submit');
-    expect(submitted.json()).toMatchObject({ result: { percentile: 100, share: expect.stringContaining('100% Percentile') } });
+    expect(submitted.json()).toMatchObject({ result: { percentile: 100, share: expect.stringContaining('Matched or beat 100% of players') } });
     const attemptId = submitted.json<{ attemptId: string }>().attemptId;
     for (let index = 0; index < 2; index++) expect((await post('share', { attemptId })).statusCode).toBe(200);
     expect(await h.store.read(tx => tx.find('telemetry_events', { event: 'daily_storm_shared' }))).toHaveLength(1);

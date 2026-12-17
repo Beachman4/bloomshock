@@ -25,7 +25,7 @@ export function deleteAccount(deps: AppDeps, accountId: string, confirm?: boolea
   if (confirm === false) throw new HttpError(400, 'DELETION_NOT_CONFIRMED', 'Confirm account deletion to continue.');
   return deps.store.transaction(async tx => {
     const account = await tx.get('accounts', accountId, { forUpdate: true });
-    if (!account) throw new HttpError(401, 'INVALID_SESSION', 'A valid bearer token is required.');
+    if (!account) throw new HttpError(401, 'INVALID_SESSION', 'Your session expired. Restart the app to sign back in.');
     assertAccountActive(account);
     const deletedAtMs = deps.clock.now();
     await tx.update('accounts', accountId, {
@@ -108,7 +108,7 @@ export async function guestAccount(deps: AppDeps, deviceKey?: string, utcOffsetM
 export async function getMe(deps: AppDeps, accountId: string) {
   return deps.store.read(async reader => {
     const account = await reader.get('accounts', accountId);
-    if (!account) throw new HttpError(401, 'INVALID_SESSION', 'A valid bearer token is required.');
+    if (!account) throw new HttpError(401, 'INVALID_SESSION', 'Your session expired. Restart the app to sign back in.');
     assertAccountActive(account);
     const wallet = await reader.get('wallets', accountId);
     if (!wallet) throw new StoreError('missing');
@@ -157,7 +157,7 @@ export async function setHandle(deps: AppDeps, accountId: string, handle: string
     });
   } catch (error) {
     if (error instanceof StoreError && error.code === 'unique') {
-      throw new HttpError(409, 'HANDLE_TAKEN', 'That handle is already in use.');
+      throw new HttpError(409, 'HANDLE_TAKEN', 'That handle is taken.');
     }
     throw error;
   }

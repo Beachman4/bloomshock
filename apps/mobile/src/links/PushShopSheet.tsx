@@ -22,19 +22,19 @@ export default function PushShopSheet() {
   if (!destination) return null;
   const slot = quote?.kind === 'reservation' ? quote.reservation : quote?.slot;
   return <Screen scroll={false}>
-    <Sheet visible title={ended ? 'Bell Jar reservation' : 'Seed drop'} onClose={() => router.replace('/')}>
+    <Sheet visible title={ended ? 'Saved in your Bell Jar' : 'Seed drop'} onClose={() => router.replace('/')}>
       {error && <Notice tone="danger">{error}</Notice>}
-      {!quote && <Notice>{state.connection === 'online' ? 'This offer is no longer available.' : 'Connect to check this offer.'}</Notice>}
+      {!quote && <Notice>{state.connection === 'online' ? 'This seed is gone.' : 'Connect to see this seed.'}</Notice>}
       {quote && slot && <>
         <Body>{slot.rarity} seed</Body>
         <Currency kind="suncoins" amount={slot.price} />
         <Countdown nowMs={state.nowMs} endsAtMs={quote.kind === 'reservation' ? quote.reservation.expiresAtMs : quote.stock.expiresAtMs} />
-        <Button label={quote.kind === 'reservation' ? 'Buy reserved seed' : 'Buy seed'}
+        <Button label={quote.kind === 'reservation' ? 'Buy saved seed' : 'Buy seed'}
           disabled={state.pending || slot.price > selectSuncoins(state)} onPress={() => {
           void state.dispatch(quote.kind === 'reservation' ? { type: 'buyBellJar', reservationId: quote.reservation.reservationId }
             : { type: 'buySeed', epochId: quote.stock.shopEpochId, slot: slot.slot }).then(() => {
             router.replace('/(tabs)/shop');
-          }).catch(failure => setError(failure instanceof Error ? failure.message : 'Seed unavailable.'));
+          }).catch(failure => setError(failure instanceof Error ? failure.message : 'Couldn’t buy that seed.'));
         }} />
       </>}
       <Button label={ended ? 'Open Bell Jar' : 'Open Seed Exchange'} onPress={() => router.replace({

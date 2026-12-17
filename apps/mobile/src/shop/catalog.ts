@@ -1,12 +1,12 @@
 import { OFFER_GOVERNANCE, SKU_REGISTRY, type SkuId } from '@bloomshock/engine';
 
-export const catalogGroups = ['Dewdrops', 'Passes', 'Contextual offers', 'Permanent Prestige', 'Guild Storm Totems'] as const;
+export const catalogGroups = ['Dewdrops', 'Passes', 'Contextual offers', 'Permanent Collection', 'Guild Storm Totems'] as const;
 export type CatalogGroup = typeof catalogGroups[number];
 const names = {
-  bs_gh_pass_999: 'Greenhouse Pass', bs_season_1499: 'Season Pass', bs_starter_099: 'Welcome Consignment',
+  bs_gh_pass_999: 'Greenhouse Pass', bs_season_1499: 'Season Pass', bs_starter_099: 'Welcome Crate',
   bs_starter_299: 'Starter Collection', bs_hatch_499: 'Hatchery Bundle', bs_petset_1999: 'Companion Collection',
   bs_gallery_4999: 'Themed Gallery', bs_arch_9999: 'Conservatories', bs_gal_4999: 'Galleries',
-  bs_petevo_4999: 'Pet Evolutions', bs_wx_9999: 'Weather Presentations', bs_set_4999: 'Collector Sets',
+  bs_petevo_4999: 'Pet Evolutions', bs_wx_9999: 'Weather Effects', bs_set_4999: 'Collector Sets',
   bs_totem_1999: 'Blood Moon Totem', bs_totem_4999: 'Aurora Totem', bs_totem_9999: 'Prismatic Totem',
 } as const;
 
@@ -16,7 +16,7 @@ export function catalogGroup(id: SkuId): CatalogGroup {
   const sku = SKU_REGISTRY[id];
   if (id.startsWith('bs_dew_')) return 'Dewdrops';
   if (isTotem(id)) return 'Guild Storm Totems';
-  if (sku.cap === 'once_per_item') return 'Permanent Prestige';
+  if (sku.cap === 'once_per_item') return 'Permanent Collection';
   return sku.cap === 'auto_renew' || sku.cap === 'once_per_season' ? 'Passes' : 'Contextual offers';
 }
 

@@ -99,9 +99,9 @@ export function buildApp(runtime: AppDeps) {
         allowed = await limiter.allow(bucket, now, maximum, 60_000);
       } catch (error) {
         request.log.warn({ errorName: error instanceof Error ? error.name : 'UnknownError' }, 'Rate limiter unavailable');
-        throw new HttpError(503, 'RATE_LIMIT_UNAVAILABLE', 'Try again shortly.');
+        throw new HttpError(503, 'RATE_LIMIT_UNAVAILABLE', 'Something went wrong. Try again in a moment.');
       }
-      if (!allowed) throw new HttpError(429, 'RATE_LIMITED', 'Too many requests. Try again shortly.');
+      if (!allowed) throw new HttpError(429, 'RATE_LIMITED', 'Slow down a little. Try again in a minute.');
     };
     if (accountId) await limited('account:' + accountId, config.rateLimit);
     await limited(key, limit);
@@ -113,7 +113,7 @@ export function buildApp(runtime: AppDeps) {
   registerAuth(app, deps);
 
   app.setNotFoundHandler((_request, reply) => {
-    return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'The requested route does not exist.' } });
+    return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'We couldn’t find that.' } });
   });
   app.setErrorHandler((error, request, reply) => {
     const send = (status: number, code: string, message: string) => reply.code(status).send({ error: { code, message } });
@@ -123,17 +123,17 @@ export function buildApp(runtime: AppDeps) {
       return send(status, error.code, error.message);
     }
     if (error instanceof StoreError) {
-      if (error.code === 'unique') return send(409, 'CONFLICT', 'This record already exists.');
-      if (error.code === 'missing') return send(404, 'NOT_FOUND', 'The requested record does not exist.');
-      if (error.code === 'constraint' || error.code === 'foreign_key') return send(409, 'CONSTRAINT', 'The change could not be applied.');
+      if (error.code === 'unique') return send(409, 'CONFLICT', 'That’s already done.');
+      if (error.code === 'missing') return send(404, 'NOT_FOUND', 'We couldn’t find that.');
+      if (error.code === 'constraint' || error.code === 'foreign_key') return send(409, 'CONSTRAINT', 'That didn’t save. Try again.');
     }
     if (typeof error === 'object' && error !== null && 'statusCode' in error && typeof error.statusCode === 'number') {
-      if (error.statusCode === 413) return send(413, 'BODY_TOO_LARGE', 'The request body is too large.');
-      if (error.statusCode === 415) return send(415, 'UNSUPPORTED_MEDIA_TYPE', 'Send the request body as JSON.');
-      if (error.statusCode === 400) return send(400, 'INVALID_REQUEST', 'The request body or parameters are invalid.');
+      if (error.statusCode === 413) return send(413, 'BODY_TOO_LARGE', 'That’s too long. Shorten it and try again.');
+      if (error.statusCode === 415) return send(415, 'UNSUPPORTED_MEDIA_TYPE', 'Something went wrong. Update the app and try again.');
+      if (error.statusCode === 400) return send(400, 'INVALID_REQUEST', 'That didn’t work. Check it and try again.');
     }
     request.log.error({ errorName: error instanceof Error ? error.name : 'UnknownError' }, 'Unhandled request error');
-    return send(500, 'INTERNAL_ERROR', 'The request could not be completed.');
+    return send(500, 'INTERNAL_ERROR', 'Something went wrong. Try again in a moment.');
   });
   for (const plugin of [
     accountRoutes, gardenRoutes, shopRoutes, weatherRoutes, eventsRoutes, raidRoutes, auctionRoutes, guildRoutes,

@@ -58,7 +58,7 @@ export function strikeFeedback(events: readonly StormEvent[], id: string): {
     const accepted = result.outcome === 'accepted';
     pops.push({
       id: id + ':' + pops.length, cell: candidate.cell,
-      text: shatter ? 'Shattered' : accepted ? '✦ ' + amount(plantAppraisal(result.plant)) : 'Shell saved',
+      text: shatter ? 'Shattered' : accepted ? '✦ ' + amount(plantAppraisal(result.plant)) : 'Saved by shell',
       tone: shatter ? 'crimson' : accepted ? 'gold' : 'teal',
     });
   }
@@ -93,7 +93,7 @@ export function latestStrike(
     const targetCell = occupants.find(occupant => occupant.id === data.plantId)?.cellId;
     const shatter = data.outcome === 'shattered';
     const intercept = data.outcome === 'intercepted';
-    const text = shatter ? 'Shattered' : intercept ? 'Shell saved'
+    const text = shatter ? 'Shattered' : intercept ? 'Saved by shell'
       : typeof data.reaction === 'string' ? data.reaction.replaceAll('_', ' ').replace(/^./, char => char.toUpperCase()) : 'Struck';
     return {
       ...(targetCell === undefined ? {} : { pop: { id: String(event.id), cell: targetCell, text,

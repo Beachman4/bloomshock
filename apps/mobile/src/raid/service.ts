@@ -43,12 +43,12 @@ export function decodeReplay(value: unknown): RaidReplay | undefined {
 
 export function decodeRaid(value: unknown): RaidView {
   const data = record(value);
-  if (typeof data?.id !== 'string' || !statuses.includes(String(data.status))) throw new ApiProtocolError('Invalid raid response.');
+  if (typeof data?.id !== 'string' || !statuses.includes(String(data.status))) throw new ApiProtocolError('The raid didn’t load. Try again.');
   const raid = data as unknown as RaidView;
   const replay = decodeReplay(data.replay);
   const cutOutcomes = data.cutOutcomes === undefined ? replay?.cutOutcomes ?? [] : array(data.cutOutcomes, value => member(value, tells));
   if (cutOutcomes.length > RAID.maxCuts || (replay && cutOutcomes.length > replay.cuts.length)) {
-    throw new ApiProtocolError('Invalid raid cut outcomes.');
+    throw new ApiProtocolError('The raid didn’t load. Try again.');
   }
   const reveals = replay ? Object.fromEntries(replay.cuts.flatMap((slot, index) =>
     cutOutcomes[index] === undefined ? [] : [[slot, cutOutcomes[index]]])) : undefined;
@@ -64,7 +64,7 @@ export function decodeRaidCut(value: unknown): RaidGameView | null {
   if (!game || typeof game.startAt !== 'number' || !Number.isSafeInteger(game.startAt) || !Array.isArray(game.vines) ||
       game.vines.length !== vineCount ||
       !Array.isArray(game.cuts) || game.cuts.length > RAID.maxCuts || !game.cuts.every(validSlot)) {
-    throw new ApiProtocolError('Invalid raid tells.');
+    throw new ApiProtocolError('The raid didn’t load. Try again.');
   }
   return { startAt: game.startAt, cuts: game.cuts, vines: game.vines.map(vine => ({
     tell: member(record(vine)?.tell, tells),
@@ -77,7 +77,7 @@ export function decodeInbox(value: unknown): RaidInbox {
   const data = record(value);
   if (!data || !Array.isArray(data.inbound) || !Array.isArray(data.outbound) || !Array.isArray(data.npcRaids) ||
       !Array.isArray(data.revenge) || typeof data.charges !== 'number' || typeof data.shields !== 'number') {
-    throw new ApiProtocolError('Invalid raid inbox.');
+    throw new ApiProtocolError('Your raids didn’t load. Try again.');
   }
   return { ...data, inbound: data.inbound.map(decodeRaid), outbound: data.outbound.map(decodeRaid),
     npcRaids: data.npcRaids.map(decodeRaid) } as RaidInbox;
@@ -85,7 +85,7 @@ export function decodeInbox(value: unknown): RaidInbox {
 
 export function decodeTargets(value: unknown): RaidTargets {
   const data = record(value);
-  if (!data || !Array.isArray(data.targets) || !Array.isArray(data.wanted)) throw new ApiProtocolError('Invalid raid targets.');
+  if (!data || !Array.isArray(data.targets) || !Array.isArray(data.wanted)) throw new ApiProtocolError('Raid targets didn’t load. Try again.');
   return data as unknown as RaidTargets;
 }
 

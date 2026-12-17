@@ -42,9 +42,9 @@ export function nextForecast(deps: AppDeps, mode: Mode, day: number, attemptNumb
 }
 
 export function assertAttemptSlot(input: CompetitiveRequest, day: number, used: number, limit: number) {
-  if (input.day !== day) throw new HttpError(409, 'STALE_ATTEMPT', 'Refresh the forecast before submitting.');
-  if (used >= limit) throw new HttpError(409, 'ATTEMPT_LIMIT', 'All ranked attempts for this UTC day have been used.');
-  if (input.attemptNumber !== used + 1) throw new HttpError(409, 'STALE_ATTEMPT', 'Refresh the forecast before submitting.');
+  if (input.day !== day) throw new HttpError(409, 'STALE_ATTEMPT', 'The forecast changed. Refresh and try again.');
+  if (used >= limit) throw new HttpError(409, 'ATTEMPT_LIMIT', 'You’ve used all your runs for today.');
+  if (input.attemptNumber !== used + 1) throw new HttpError(409, 'STALE_ATTEMPT', 'The forecast changed. Refresh and try again.');
 }
 
 function eventView(event: StormEvent) {
@@ -67,7 +67,7 @@ function resolveAttempt(seed: string, forecast: readonly Storm[], placements: re
     const byCell: Record<number, StormDecision> = {};
     for (const { cell, choice } of storm) {
       if (Object.hasOwn(byCell, cell) || !available.has(cell)) {
-        throw new HttpError(422, 'INVALID_DECISION', 'Choose distinct plant anchors that have not been harvested.');
+        throw new HttpError(422, 'INVALID_DECISION', 'Pick a plant you haven’t harvested yet.');
       }
       byCell[cell] = choice;
       if (choice === 'harvest') available.delete(cell);
@@ -93,7 +93,7 @@ export function competitiveResult(deps: AppDeps, mode: Mode, window: ReturnType<
   loadout: typeof championshipLoadout, input: CompetitiveRequest) {
   const ids = new Set(loadout.pieces.map(piece => piece.virtualId));
   if (input.placements.some(piece => !ids.has(piece.pieceId))) {
-    throw new HttpError(422, 'INVALID_TRAY_PIECE', 'Choose a piece from the virtual inventory.');
+    throw new HttpError(422, 'INVALID_TRAY_PIECE', 'Pick a piece from your tray.');
   }
   const { seed, forecast } = forecastFor(deps, mode, window.day, input.attemptNumber);
   return {

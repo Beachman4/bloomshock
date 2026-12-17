@@ -29,7 +29,7 @@ export function Footer() {
   return <footer className="site-footer wrap">
     <Brand />
     <nav aria-label="Site policies"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/delete-account">Delete account</a><a href="/get">Get the app</a></nav>
-    <div><a href={'mailto:' + contactEmail}>{contactEmail}</a><small>Reports acted on within 24 hours</small></div>
+    <div><a href={'mailto:' + contactEmail}>{contactEmail}</a><small>We act on reports within 24 hours</small></div>
   </footer>;
 }
 
@@ -57,17 +57,17 @@ export function Home() {
     <main>
       <section className="hero wrap">
         <div className="hero-copy">
-          <p className="kicker">Botanical strategy</p>
+          <p className="kicker">A garden game with teeth</p>
           <h1>Read the storm.<br />Build the chain.</h1>
-          <p className="hero-line">Harvest before it shatters—or before rivals skim the prize.</p>
-          <p>Arrange strange flora. Chain weather into mutations. Decide how much to risk when the next storm rolls in.</p>
+          <p className="hero-line">Harvest before it shatters or a rival takes a cut.</p>
+          <p>Plant strange flowers and let the weather mutate them. Harvest now, or risk one more storm?</p>
           <a className="button primary" href={dailyLink()}>Play Daily Storm <span aria-hidden="true">↗</span></a>
           <small>Free {DAILY_STORM.totalSeconds}-second practice in your browser</small>
         </div>
         <PlantPlate species="stormvein_orchid" caption="Stormvein Orchid · Rare specimen" className="hero-plate" />
       </section>
       <section id="specimens" className="showcase wrap">
-        <div className="section-title"><h2>Specimen showcase</h2><p>Three silhouettes from the conservatory.</p></div>
+        <div className="section-title"><h2>Meet the plants</h2><p>Three favorites from the glasshouse.</p></div>
         <div className="specimen-spread">
           <PlantPlate species="blackglass_thistle" caption="Blackglass Thistle" />
           <PlantPlate species="starfruit_titan" caption="Starfruit Titan" />
@@ -82,7 +82,7 @@ export function PageMessage({ title, children }: { title: string; children: Reac
 }
 
 export function NotFound({ title = 'Page not found' }: { title?: string }) {
-  return <PageMessage title={title}><p>This link is unavailable. The Daily Storm is open for practice.</p>
+  return <PageMessage title={title}><p>This link is broken or expired. You can still practice the Daily Storm.</p>
     <a className="button primary" href={dailyLink()}>Play Daily Storm</a>
   </PageMessage>;
 }
@@ -91,9 +91,9 @@ export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
   if (page === 'get') {
     const invite = new URLSearchParams(location.search).get('invite');
     return <PageMessage title="Get Bloomshock">
-      <p>App store links are not live yet. You can play the Daily Storm in your browser.</p>
+      <p>Bloomshock isn’t in the app stores yet. Play the Daily Storm in your browser.</p>
       <div className="button-row">
-        {invite && validCode(invite) && <a className="button primary" href={inviteAppLink(invite)}>Open Bloomshock with invite</a>}
+        {invite && validCode(invite) && <a className="button primary" href={inviteAppLink(invite)}>Open my invite</a>}
         <a className="button secondary" href={dailyLink()}>Play Daily Storm</a>
       </div>
     </PageMessage>;
@@ -108,14 +108,14 @@ export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
     <h2>Rewarded ads and consent</h2>
     <p>Rewarded ads are optional and served through Google AdMob. Google and its ad partners may process device and advertising identifiers, network information, and ad interactions to deliver, measure, and protect ads against fraud. We receive ad completion information to verify and issue rewards.</p>
     <p>Where applicable, Google’s User Messaging Platform (UMP) presents consent choices for ads. Use the app’s ad privacy options when they are available to review or change those choices. On iOS, App Tracking Transparency (ATT) controls permission for tracking across other companies’ apps and websites. You can change that permission in your device settings. Your choices and region determine which ads are available and whether they can be personalized.</p>
-    <h2>Telemetry, website cookies, and attribution</h2>
-    <p>The app sends gameplay and service events, which may include an account ID, event time, and game context, to measure performance, diagnose problems, and improve the game. The website uses a first-party cookie with a random identifier to recognize a returning browser. Web events include link opens, reinforcement attempts, practice completions, and install-link clicks on SOS, replay and Daily Storm pages, together with event times, share codes, and verification results where relevant. Practice runs play locally.</p>
-    <p>We use network information, cookies, and rate limits to protect the service and verify SOS reinforcements. When you choose a configured install link, AppsFlyer can receive the campaign and share or invite code to attribute the install or open the relevant place in the app. Demo SOS tokens are omitted from attribution links.</p>
+    <h2>Analytics, cookies, and install tracking</h2>
+    <p>The app sends us records of gameplay and errors. These may include your account ID, the time, and what was going on in the game. We use them to measure performance, fix problems, and improve the game. Our website sets its own cookie with a random ID to recognize a returning browser. On SOS, replay, and Daily Storm pages we record link opens, SOS help attempts, finished practice runs, and clicks on install links. Those records include the time, the share code, and whether an SOS tap counted. Practice runs play in your browser.</p>
+    <p>We use network information, cookies, and limits on repeat requests to protect the game and check that SOS help is real. When you tap an install link, AppsFlyer can receive the campaign and your share or invite code. That tells us where the install came from and opens the right place in the app. Install links on demo SOS pages never include the SOS code.</p>
     <h2>Push notifications</h2>
-    <p>If you enable push notifications, we use your device’s push token and account preferences to send game updates through push delivery providers. You can change notification preferences in the app or revoke permission in your device settings.</p>
+    <p>If you enable push notifications, we use your device’s notification ID (its push token) and your account preferences to send game updates through notification delivery services. You can change notification preferences in the app or revoke permission in your device settings.</p>
     <h2 id="account-deletion">Retention and account deletion</h2>
     <p>We keep account and game data while we need it to operate your account. Retention for logs, telemetry, and support records depends on their purpose, such as resolving an issue or preventing abuse. We keep limited records where needed for purchases, disputes, fraud prevention, security, or legal obligations. Store providers retain their purchase records under their own policies.</p>
-    <p>To delete immediately, go to <strong>Settings → Account Deletion</strong> in the app. You can also <a href="/delete-account">submit a deletion request on the web</a>. We use your contact email, account ID or handle, and any reason you provide to verify and process that request. The web receipt shows the retention window. Account deletion ends access to your account, removes your handle from it, and revokes push delivery. We process deletion of associated personal data subject to the limited retention purposes above. Copies of content that others have already shared or saved may remain available outside Bloomshock.</p>
+    <p>To delete immediately, go to <strong>Settings → Account Deletion</strong> in the app. You can also <a href="/delete-account">submit a deletion request on the web</a>. We use your contact email, account ID or handle, and any reason you provide to verify and process that request. The web receipt shows the retention window. Deleting your account ends your access, removes your handle, and stops notifications. We then delete the personal data tied to it, except the limited records described above. Copies of content that others have already shared or saved may remain available outside Bloomshock.</p>
     <h2>Your privacy choices and contact</h2>
     <p>You can manage player visibility, ad consent, and notifications using the controls above. Depending on where you live, you may also have rights to access, correct, delete, or restrict use of your personal information. Contact <a href={'mailto:' + contactEmail}>{contactEmail}</a> about privacy or player reports. We may ask for details needed to verify your request.</p>
   </PageMessage>;
@@ -126,11 +126,11 @@ export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
     <h2>In-app purchases and virtual items</h2>
     <p>Purchases are optional. The App Store or Google Play shows the price and processes payments under its store terms. Bloomshock uses RevenueCat to verify purchases and restore eligible items. Use your store’s purchase history to manage payments and request refunds. Applicable consumer rights still apply. Virtual items, currencies, and rewards are for use in Bloomshock and have no cash redemption value.</p>
     <h2>Rewarded ads and notifications</h2>
-    <p>Watching a Google AdMob rewarded ad is optional. Availability varies, and rewards are issued after we verify an eligible completion. Google’s UMP consent choices and Apple’s ATT permission, where applicable, are described in the <a href="/privacy">Privacy Policy</a> alongside our use of telemetry, push tokens, and account data. You can control push notifications through the app or your device settings.</p>
+    <p>Watching a Google AdMob rewarded ad is optional. Availability varies, and you get the reward once we confirm you finished the ad. Google’s UMP consent choices and Apple’s ATT permission, where applicable, are described in the <a href="/privacy">Privacy Policy</a> alongside how we use analytics, notifications, and account data. You can control push notifications through the app or your device settings.</p>
     <h2>Practice and shared links</h2>
-    <p>Daily Storm web practice runs on the previous UTC day’s seed for the date in the link. Practice is unranked. Ranked Daily Storm permits one attempt per account per UTC day in the app.</p>
-    <h2>Reinforcements</h2>
-    <p>The SOS service verifies web reinforcements and applies the game’s shared limits to live SOS and Standing Guard extensions. Demo reinforcements leave live raids unchanged. A Revenge Assist is cosmetic.</p>
+    <p>Daily Storm practice on the web uses the storm from the day before the date in the link, or a demo storm. Practice doesn’t count toward rankings. In the app, each account gets one ranked Daily Storm a day.</p>
+    <h2>SOS help</h2>
+    <p>We check that SOS help from the web is real. SOS taps and Standing Guard share the same limits. Demo help never changes a real raid. A Revenge Assist is cosmetic.</p>
     <h2>Player conduct</h2>
     <p>Do not harass others, post unlawful or abusive content, impersonate other players, cheat, or exploit the game or its purchase, ad, or reward systems. We can remove content or restrict accounts that violate these terms. The game supports reporting, blocking, and privacy controls for player-visible content. Report abusive content to <a href={'mailto:' + contactEmail}>{contactEmail}</a>. We act on reports within 24 hours.</p>
     <h2>Account deletion</h2>
@@ -142,11 +142,11 @@ export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
 
 export function InviteLanding({ code }: { code: string }) {
   return <PageMessage title="You’re invited to Bloomshock">
-    <p>Join your friend’s Conservatory in the app.</p>
+    <p>Your friend wants you in their garden. Join them in the app.</p>
     <p>Invite code <strong className="invite-code">{code}</strong></p>
     <div className="button-row">
-      <a className="button primary" href={installLink('invite', code)}>Get or open Bloomshock</a>
-      <a className="button secondary" href={dailyLink()}>Play Daily Storm practice</a>
+      <a className="button primary" href={installLink('invite', code)}>Open Bloomshock</a>
+      <a className="button secondary" href={dailyLink()}>Play Daily Storm</a>
     </div>
   </PageMessage>;
 }

@@ -20,13 +20,13 @@ export class ApiError extends Error {
 
 export class ApiUnavailableError extends Error {
   constructor(cause: unknown) {
-    super('The Bloomshock server is unreachable.', { cause });
+    super('Can’t reach Bloomshock. Check your connection.', { cause });
     this.name = 'ApiUnavailableError';
   }
 }
 
 export class ApiProtocolError extends Error {
-  constructor(message = 'Unexpected response from the Bloomshock server.', options?: ErrorOptions) {
+  constructor(message = 'Something went wrong on our end. Try again.', options?: ErrorOptions) {
     super(message, options);
     this.name = 'ApiProtocolError';
   }
@@ -44,7 +44,7 @@ export interface GuestSession { readonly accountId: string; readonly token: stri
 export const decodeGuest: Decoder<GuestSession> = value => {
   const data = record(value);
   if (typeof data?.accountId !== 'string' || !data.accountId || typeof data.token !== 'string' || !data.token) {
-    throw new ApiProtocolError('Invalid guest session response.');
+    throw new ApiProtocolError('Couldn’t sign you in. Try again.');
   }
   return { accountId: data.accountId, token: data.token };
 };
@@ -79,7 +79,7 @@ export class ApiClient {
   get authenticatedAccountId() { return this.accountId; }
 
   assertDurableActions() {
-    if (!this.journal || !this.accountId) throw new Error('Sign in with device storage before making a purchase.');
+    if (!this.journal || !this.accountId) throw new Error('Connect to Bloomshock before you buy.');
     this.journal.list(this.accountId);
   }
 
@@ -96,7 +96,7 @@ export class ApiClient {
   async request<T>(path: ApiPath, decode: Decoder<T>, request: ApiRequest = {}): Promise<T> {
     if (this.journal && request.method === 'POST' && durableMutation(path)) {
       const account = this.accountId;
-      if (!account) throw new ApiError(401, 'AUTH_REQUIRED', 'Sign in before sending this action.');
+      if (!account) throw new ApiError(401, 'AUTH_REQUIRED', 'Connect to Bloomshock first.');
       const intent = this.journal.enqueue(account, path, JSON.stringify(request.body ?? {}), request.idempotencyKey);
       return decode(await this.sendIntent(account, intent, request.signal));
     }
@@ -105,7 +105,7 @@ export class ApiClient {
 
   private sendIntent(account: string, intent: PendingIntent, signal?: AbortSignal): Promise<unknown> {
     const journal = this.journal;
-    if (!journal || account !== this.accountId) throw new ApiError(401, 'ACCOUNT_CHANGED', 'Sign back in to recover this action.');
+    if (!journal || account !== this.accountId) throw new ApiError(401, 'ACCOUNT_CHANGED', 'Reconnect to finish that.');
     const flightKey = JSON.stringify([account, intent.path, intent.key]);
     const sending = this.sending.get(flightKey);
     if (sending) return sending;
@@ -139,7 +139,7 @@ export class ApiClient {
     const token = this.token;
     if (!token) throw new ApiError(401, 'AUTH_REQUIRED', 'Connect to delete your account.');
     await this.request('/v1/accounts/me', value => {
-      if (value !== undefined && record(value)?.deleted !== true) throw new ApiProtocolError('Account deletion could not be confirmed.');
+      if (value !== undefined && record(value)?.deleted !== true) throw new ApiProtocolError('We couldn’t confirm your account was deleted. Try again.');
     }, { method: 'DELETE', body: { confirm: true } });
     if (this.token === token) this.setToken(undefined);
   }
@@ -164,13 +164,13 @@ export class ApiClient {
       let body: unknown;
       if (response.status !== 204) {
         try { body = await response.json(); } catch (error) {
-          if (response.ok) throw new ApiProtocolError('The server returned invalid JSON.', { cause: error });
+          if (response.ok) throw new ApiProtocolError('Something went wrong on our end. Try again.', { cause: error });
         }
       }
       if (!response.ok) {
         const detail = record(record(body)?.error);
         throw new ApiError(response.status, typeof detail?.code === 'string' ? detail.code : 'HTTP_ERROR',
-          typeof detail?.message === 'string' ? detail.message : `Server returned HTTP ${response.status}.`);
+          typeof detail?.message === 'string' ? detail.message : `Something went wrong (${response.status}). Try again.`);
       }
       return decode(body);
     } finally {

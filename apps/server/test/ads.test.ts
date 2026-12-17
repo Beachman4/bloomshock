@@ -13,7 +13,7 @@ const harvest = 'harvest_bonus';
 const rules = OFFER_GOVERNANCE.rewardedAds;
 const coins = Math.floor(ECONOMY.faucets.rewardedAds / rules.harvest);
 const webhook = '/v1/webhooks/admob-ssv';
-const message = "We caught a delivery hiccup on your ad reward — it's been credited!";
+const message = 'Your ad reward got stuck. It’s in your account now!';
 
 async function addHarvests(h: Harness, who: Guest, count = 1) {
   return h.store.transaction(async tx => {

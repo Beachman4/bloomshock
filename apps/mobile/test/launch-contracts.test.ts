@@ -126,7 +126,7 @@ describe('launch sync fields and online move', () => {
     expect(store.getState().server?.snapshot.garden.plants[0]?.bedId).toBe('target');
     expect(syncCalls).toBe(2);
     expect(new IntentJournal(storage, () => 'id').list('account')).toEqual([]);
-    expect(() => sendGardenAction(api, decodeSync(delta), { type: 'move', fromBed: 1, toBed: 9 }, 'key')).toThrow('unlocked bed');
+    expect(() => sendGardenAction(api, decodeSync(delta), { type: 'move', fromBed: 1, toBed: 9 }, 'key')).toThrow('bed is locked');
   });
 
   it('keeps an offline move local', async () => {

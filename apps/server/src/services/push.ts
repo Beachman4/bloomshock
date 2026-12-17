@@ -49,7 +49,7 @@ export function registerPushDevice(deps: AppDeps, accountId: string, input: Devi
       os_muted: input.osMuted ?? prior?.os_muted ?? false, muted_channels: input.mutedChannels ?? prior?.muted_channels ?? [] };
     const existing = prior ? await tx.get('push_devices', prior.id, { forUpdate: true }) : undefined;
     if (prior && existing?.account_id !== prior.account_id) {
-      throw new HttpError(409, 'DEVICE_REGISTRATION_CHANGED', 'Retry the device registration.');
+      throw new HttpError(409, 'DEVICE_REGISTRATION_CHANGED', 'Notifications didn’t turn on. Try again.');
     }
     const device = existing ? await tx.update('push_devices', existing.id, patch) :
       await tx.insert('push_devices', { id: deps.ids.next(), token: input.token, ...patch });
@@ -177,11 +177,11 @@ export function recordPushOpen(deps: AppDeps, accountId: string, deviceId: strin
 }
 
 const titles = {
-  prismatic_drops: ['Prismatic drop', 'Open the shop for the current drop.'],
-  bell_jar_catchup: ['Bell Jar', 'Your reserved seed is ready to claim.'],
-  weather_storms: ['Storm approaching', 'Open your forecast to plan your placement.'],
-  guild_totems: ['Guild Storm', 'Open your guild to see the storm.'],
-  raids_revenge: ['Raid inbound', 'Open your conservatory to respond.'],
+  prismatic_drops: ['Prismatic seed in the shop!', 'Grab it before the stock changes.'],
+  bell_jar_catchup: ['Your Bell Jar saved a seed', 'Buy it before it expires.'],
+  weather_storms: ['Storm coming', 'Check the forecast and get your plants ready.'],
+  guild_totems: ['Your guild has a storm', 'Come watch it roll in.'],
+  raids_revenge: ['Raid incoming!', 'Shield up or harvest before they hit.'],
 } as const;
 
 interface DispatchInput {
@@ -223,9 +223,9 @@ export function pushInput(topic: string, payload: Json): DispatchInput | undefin
   if (expiresAtMs !== undefined) data.expiresAtMs = String(expiresAtMs);
   if (topic === 'push.standing-guard' && typeof values.signal === 'string') {
     data.signal = values.signal;
-    const notification = values.signal === 'saved' ? { title: 'Guard saved the vine!', body: 'Open your conservatory to see the outcome.' } :
-      values.signal === 'replay' ? { title: 'Standing Guard replay', body: 'Watch the raid outcome.' } :
-      { title: 'Standing Guard activated', body: 'You gave your friend time to respond to a raid.' };
+    const notification = values.signal === 'saved' ? { title: 'You saved the plant!', body: 'You bought enough time and the raid failed.' } :
+      values.signal === 'replay' ? { title: 'The raid you guarded is over', body: 'See how it went.' } :
+      { title: 'Your guard kicked in!', body: 'You bought your friend more time.' };
     return { channel, ...(recipients ? { accountIds: recipients } : {}), data, notification };
   }
   const weatherEpochId = channel === 'weather_storms' && typeof values.epochId === 'number' && Number.isSafeInteger(values.epochId)

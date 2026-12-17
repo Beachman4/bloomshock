@@ -35,10 +35,10 @@ import { BedSpotlight, ConductedBadge, Consignment, IncomingWind, prewarmConsign
 import { recordTutorialStep } from './telemetry';
 
 const titles: Record<FtueStep, string> = {
-  plant: 'The inherited glasshouse', first_storm: 'The first storm', lightning: 'Storms in sequence',
-  blood_moon: 'The lightning strike', siren: 'Raid inbound', aurora: 'Aurora approaches',
+  plant: 'Your glasshouse', first_storm: 'The first storm', lightning: 'Stack the storms',
+  blood_moon: 'The lightning strike', siren: 'Raid inbound', aurora: 'Aurora incoming',
   what_if: 'What if you held?', harvest: 'Eclipse', north_wing: 'The North Wing',
-  raid_ready: 'Baroness Mara', raid: 'Cut deeper or run?', consignment: 'Welcome Consignment',
+  raid_ready: 'Baroness Mara', raid: 'Cut deeper or run?', consignment: 'Welcome gift',
   welcome_plant: 'Plant your new seeds', push: 'Your next storm', complete: 'Your conservatory',
 };
 const AppraisalText = Animated.createAnimatedComponent(TextInput);
@@ -171,7 +171,7 @@ export default function Tutorial() {
           break;
         }
       }
-    }).catch(value => setError(value instanceof Error ? value.message : 'Action unavailable.'));
+    }).catch(value => setError(value instanceof Error ? value.message : 'That didn’t work. Try again.'));
   }, [dispatch, sound]);
   const tutorial = useCallback((action: FtueAction) => perform({ type: 'ftue', action }), [perform]);
   const completeTutorial = useCallback(() => {
@@ -179,7 +179,7 @@ export default function Tutorial() {
     const queued = queueGardenTour(storage);
     void dispatch({ type: 'ftue', action: { kind: 'complete' } }).catch(value => {
       if (queued) cancelQueuedGardenTour(storage);
-      setError(value instanceof Error ? value.message : 'The garden is unavailable.');
+      setError(value instanceof Error ? value.message : 'Couldn’t open your garden. Try again.');
     });
   }, [dispatch]);
   const lightningReady = step === 'lightning' && !firstStormFrame;
@@ -341,9 +341,9 @@ export default function Tutorial() {
         </View>}
         {usesBoard && boardPainted && <View style={styles.readout} pointerEvents="none">
           {fruit && <View style={styles.appraisalPill}>
-            {reduced || conducted ? <Body accessibilityLabel={`${appraisal.toLocaleString()} Starlight Appraisal`}
+            {reduced || conducted ? <Body accessibilityLabel={`${appraisal.toLocaleString()} trophy value`}
               style={styles.appraisal}><CurrencyGlyph kind="appraisal" /> {appraisal.toLocaleString()}</Body> :
-              <AppraisalText editable={false} caretHidden accessibilityLabel={`${appraisal.toLocaleString()} Starlight Appraisal`}
+              <AppraisalText editable={false} caretHidden accessibilityLabel={`${appraisal.toLocaleString()} trophy value`}
                 defaultValue="✦ 0" animatedProps={appraisalProps} style={styles.appraisal} />}
           </View>}
           {step === 'north_wing' && trophy && <><Label>Heirloom trophy</Label><Currency kind="appraisal" amount={trophy.appraisal} />
@@ -357,7 +357,7 @@ export default function Tutorial() {
         {step === 'plant' && <>
           <View style={styles.curator}>
             <Label style={styles.curatorName}>Head Botanist</Label>
-            <Body style={styles.copy}>This glasshouse turns storms into priceless mutations. Plant your first Starfruit.</Body>
+            <Body style={styles.copy}>Storms mutate whatever grows here. Plant your first Starfruit.</Body>
           </View>
           <Draggable reduced={reduced} onDrop={dropSeed}>
             <Button label="Plant in Bed 1" disabled={!stageLayout} icon={<StarfruitSeed />} accessibilityHint="Tap or drag the seed onto Bed 1"
@@ -365,7 +365,7 @@ export default function Tutorial() {
           </Draggable>
         </>}
         {step === 'first_storm' && <>
-          <Body style={styles.copy}><CurrencyGlyph kind="appraisal" /> shows your specimen’s trophy value. Open the Storm Jar to raise its Starlight Appraisal.</Body>
+          <Body style={styles.copy}><CurrencyGlyph kind="appraisal" /> is your plant’s trophy value. Open the Storm Jar to raise it.</Body>
           <Button cue={false} label="Open Storm Jar" onPress={() => {
             setFirstStormFrame('frost');
             haptic('strike');
@@ -374,9 +374,9 @@ export default function Tutorial() {
         </>}
         {step === 'lightning' && <>
           <Label style={styles.centerGold}>FROST ×{STRIKE_MATH.g[1]} → WET ×{STRIKE_MATH.g[2]}</Label>
-          <Body style={styles.copy}>Each storm multiplies growth and raises appraisal. Frost and Wet stack, then Wet sets up Lightning.</Body>
+          <Body style={styles.copy}>Every storm here raises your plant’s value. Wet plants conduct Lightning.</Body>
           <Draggable reduced={reduced} onDrop={point => { if (!firstStormFrame) setLanding(point); }}>
-            <Button cue={false} label="Lightning Jar · Strike Bed 1" disabled={Boolean(firstStormFrame)} onPress={() => {
+            <Button cue={false} label="Strike Bed 1" disabled={Boolean(firstStormFrame)} onPress={() => {
               haptic('strike');
               tutorial({ kind: 'lightning' });
             }} />
@@ -388,35 +388,35 @@ export default function Tutorial() {
         </>}
         {step === 'siren' && <>
           <Label style={styles.centerGold}>OVERLOAD ×{REACTION_CLASSES.good.appraisalMultiplier}</Label>
-          <Body style={styles.copy}>Your first storm is shielded.</Body>
-          <HarvestHold harvestNote="Bank ✦ safely now"
+          <Body style={styles.copy}>This storm can’t shatter your plant.</Body>
+          <HarvestHold harvestNote="Bank your ✦ now"
             holdNote={`Risk ${RAID.reservePercent}% ☀${eclipse === undefined ? '' : ` for ×${eclipse.toFixed(2)}`}\n✦ Eclipse`}
             onHarvest={() => tutorial({ kind: 'siren_choice', choice: 'harvest' })}
             onHold={() => tutorial({ kind: 'siren_choice', choice: 'hold' })} />
         </>}
-        {step === 'what_if' && <Body style={[styles.copy, styles.sirenTimer]}>Eclipse preview · {countdown}</Body>}
+        {step === 'what_if' && <Body style={[styles.copy, styles.sirenTimer]}>What you missed · {countdown}</Body>}
         {step === 'harvest' && <Button cue={false} label="Harvest Heirloom" disabled={!bloomReady} onPress={() => tutorial({ kind: 'harvest' })} />}
         {step === 'north_wing' && <>
           <Body style={styles.center}>Bigger house. Bigger storms.</Body>
-          <Button label="Use North Wing Key" onPress={() => tutorial({ kind: 'north_wing' })} />
+          <Button label="Open North Wing" onPress={() => tutorial({ kind: 'north_wing' })} />
         </>}
         {step === 'raid_ready' && <>
-          <Body style={styles.copy}>Mara’s vines hide a Suncoin cache. Read their tells, make your cuts, then run.</Body>
+          <Body style={styles.copy}>Mara’s Suncoins are behind these vines. Watch them move, pick your cuts, then run.</Body>
           <Button label="Start raid" onPress={() => tutorial({ kind: 'start_raid' })} />
         </>}
         {step === 'raid' && <Button cue={false} label="Run now" variant="secondary" onPress={() => tutorial({ kind: 'leave_raid' })} />}
-        {step === 'consignment' && <Button label={elapsedConsignment ? 'Claim seeds' : 'Consignment opening'}
+        {step === 'consignment' && <Button label={elapsedConsignment ? 'Claim seeds' : 'Opening…'}
           disabled={!elapsedConsignment} onPress={() => tutorial({ kind: 'claim_consignment' })} />}
         {step === 'welcome_plant' && garden.seeds.map(seed => <Button key={seed.id} cue={false}
-          label={seed.growthOverrideMs ? 'Plant Accelerated Sprout · Bed 4' : 'Plant Welcome Mythic · Bed 3'}
+          label={seed.growthOverrideMs ? 'Plant Sprout · Bed 4' : 'Plant Mythic · Bed 3'}
           onPress={() => perform({ type: 'plant', seedId: seed.id, bed: seed.growthOverrideMs ? 4 : 3 })} />)}
         {step === 'push' && <>
           {forecast && <Body style={styles.center}>{weatherNames[forecast.weather]} from {windNames[forecast.wind]} in {Math.max(0, Math.ceil((forecast.startsAtMs - state.nowMs) / MINUTE_MS))}m</Body>}
-          {!forecast && <Body style={styles.center}>No storms in the visible forecast.</Body>}
-          <Body style={styles.center}>Get storm alerts, with free Quiet Hours.</Body>
+          {!forecast && <Body style={styles.center}>No storms on the way yet.</Body>}
+          <Body style={styles.center}>Get a heads-up before storms. Set Quiet Hours anytime.</Body>
           <View style={styles.actions}>
             <View style={styles.action}><Button label="Skip" variant="secondary" disabled={requesting} onPress={completeTutorial} /></View>
-            <View style={styles.primaryAction}><Button label="Enable Storm Alerts" disabled={requesting} onPress={() => {
+            <View style={styles.primaryAction}><Button label="Turn on alerts" disabled={requesting} onPress={() => {
               setRequesting(true);
               void requestPushAfterFtue().catch(() => undefined).finally(() => {
                 setRequesting(false);

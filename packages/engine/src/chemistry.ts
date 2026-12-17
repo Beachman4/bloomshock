@@ -158,7 +158,7 @@ export interface HarvestOptions {
 
 export function harvestPlant(plant: Plant, options: HarvestOptions) {
   if (plant.terminal || plant.harvestDisabled || options.nowMs < (plant.readyAtMs ?? 0)) {
-    throw new EngineError('HARVEST_UNAVAILABLE', 'Plant cannot be harvested.');
+    throw new EngineError('HARVEST_UNAVAILABLE', 'You can’t harvest this plant right now.');
   }
   const day = utcDay(options.nowMs);
   const fractureEligible = plant.fracturePending && !plant.noFractureDrop;

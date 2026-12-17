@@ -13,7 +13,7 @@ import { replayTimeline } from './timeline';
 
 const replayWorker = authenticatedReplayWorker(api);
 const progressLabels: Record<ReplayExportProgress, string> = {
-  checking: 'Checking export…', rendering: 'Rendering MP4…', submitting: 'Submitting replay…', queued: 'Waiting for MP4…',
+  checking: 'Getting ready…', rendering: 'Making your video…', submitting: 'Sending your replay…', queued: 'Your video is in line…',
 };
 
 export const ReplayPlayer = memo(function ReplayPlayer({ encoded, width, height, reducedMotion }: {
@@ -53,13 +53,13 @@ export const ReplayPlayer = memo(function ReplayPlayer({ encoded, width, height,
     }, next.frame * 1000 / decoded.timeline.fps));
     return () => timers.forEach(clearTimeout);
   }, [decoded, run]);
-  if (!decoded || !board) return <Notice>Replay data could not be opened.</Notice>;
+  if (!decoded || !board) return <Notice>This replay won’t open.</Notice>;
   return <View style={{ gap: 10 }}>
     <ConservatoryCanvas boardSize={board.rows === 2 ? '2x2' : board.rows === 3 ? '3x4' : '4x4'}
       occupants={occupants} weather={cue?.weather} wind={cue?.wind} strikeEvents={strike}
       width={width} height={height} reducedMotion={reducedMotion} />
     <Button label="Play again" onPress={() => setRun(value => value + 1)} variant="secondary" />
-    <Button label={progress ? progressLabels[progress] : message ? 'Retry MP4 export' : 'Export MP4'} disabled={progress !== null} onPress={() => {
+    <Button label={progress ? progressLabels[progress] : message ? 'Try again' : 'Make video'} disabled={progress !== null} onPress={() => {
       if (exportFlight.current) return;
       const flight = new AbortController();
       exportFlight.current = flight;
@@ -85,7 +85,7 @@ export const ReplayPlayer = memo(function ReplayPlayer({ encoded, width, height,
         if (account && account === api.authenticatedAccountId) track('replay_render_failed', { error_code: 'MP4_EXPORT_FAILED' });
         throw error;
       }).catch(error => {
-        if (!flight.signal.aborted) setMessage(error instanceof Error ? error.message : 'MP4 export failed.');
+        if (!flight.signal.aborted) setMessage(error instanceof Error ? error.message : 'The video didn’t work. Try again.');
       }).finally(() => {
         if (exportFlight.current === flight) {
           exportFlight.current = null;

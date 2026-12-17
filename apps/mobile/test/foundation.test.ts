@@ -190,7 +190,7 @@ describe('offline garden', () => {
     const session = enterLocalSession({ ...queued, bottle: { jar: { weather: 'frost', expiresAtMs: at + EPOCH_MS } } });
     expect(session.offline.board.columns).toBe(2);
     expect(session.offline.board.pieces[0]).toMatchObject({ cells: [2] });
-    expect(() => applyLocalAction(session, { type: 'unleashBottle', wind: 'N' }, deps)).toThrow(/queued strike/i);
+    expect(() => applyLocalAction(session, { type: 'unleashBottle', wind: 'N' }, deps)).toThrow(/strike is waiting/i);
     const harvested = applyLocalAction(session, { type: 'resolvePrompt', choice: 'harvest' }, deps);
     expect(tickLocalGarden(harvested, at, at).offline.board.columns).toBe(4);
   });

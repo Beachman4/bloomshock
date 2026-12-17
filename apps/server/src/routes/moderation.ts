@@ -28,7 +28,7 @@ export const moderationRoutes: RoutePlugin = async (app, { deps }) => {
     } } },
   }, async request => {
     if (!request.account && !(await limiter.allow('anonymous-report:' + request.ip, deps.clock.now(), 5, 60_000))) {
-      throw new HttpError(429, 'RATE_LIMITED', 'Too many reports. Try again shortly.');
+      throw new HttpError(429, 'RATE_LIMITED', 'That’s a lot of reports. Try again in a minute.');
     }
     return report(deps, request.body, request.account?.id ?? null, request.ip);
   });

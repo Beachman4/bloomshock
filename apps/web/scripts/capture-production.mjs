@@ -39,7 +39,7 @@ try {
       await page.goto(base + route);
       await page.locator('h1').waitFor();
       if (name === 'sos-unreachable') {
-        await page.getByText('This is a demonstration.').waitFor();
+        await page.getByText('This is a demo.').waitFor();
         await page.getByRole('button', { name: 'Retry', exact: true }).waitFor();
         if (await page.getByText(/Aster/).count()) throw new Error('Offline SOS uses a sample defender name');
       }
@@ -48,10 +48,10 @@ try {
       }
       await shot(name);
       if (name === 'sos-armed' && cdp) {
-        const target = await page.getByRole('button', { name: /Arm Standing Guard/ }).boundingBox();
+        const target = await page.getByRole('button', { name: /Stand Guard/ }).boundingBox();
         const touch = { x: target.x + target.width / 2, y: target.y + target.height / 2 };
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touch] });
-        await page.getByText('Standing Guard is armed.', { exact: false }).waitFor();
+        await page.getByText('You’re standing guard.', { exact: false }).waitFor();
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         console.log('Touch hold armed the guard at ' + width + 'px');
       }
@@ -108,7 +108,7 @@ try {
     const scoringWorker = page.waitForEvent('worker', { predicate: worker => worker.url().includes('score.worker') });
     await page.clock.fastForward(60_000);
     await scoringWorker;
-    await page.getByText('Decision Score', { exact: true }).waitFor();
+    await page.getByText('Score', { exact: true }).waitFor();
     await shot('daily-result');
     if (errors.length) throw new Error(errors.join('\n'));
     await page.close();

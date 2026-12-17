@@ -301,7 +301,7 @@ export function Currency({ kind, amount }: { kind: CurrencyKind; amount: number 
 }
 
 export const OfflineLabel = memo(function OfflineLabel({ compact = false }: { compact?: boolean }) {
-  return <Label style={[styles.offline, compact && styles.compactOffline]}>Offline garden</Label>;
+  return <Label style={[styles.offline, compact && styles.compactOffline]}>Offline</Label>;
 });
 
 const styles = StyleSheet.create({

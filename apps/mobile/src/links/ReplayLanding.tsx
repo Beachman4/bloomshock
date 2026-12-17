@@ -13,7 +13,7 @@ const ReplayPlayer = lazy(() => import('../replay/ReplayPlayer').then(module => 
 
 function decodePublicReplay(value: unknown) {
   const data = record(value);
-  if (!data || typeof data.code !== 'string' || typeof data.outcome !== 'string') throw new ApiProtocolError('Invalid shared replay.');
+  if (!data || typeof data.code !== 'string' || typeof data.outcome !== 'string') throw new ApiProtocolError('This replay link doesn’t work.');
   return data;
 }
 
@@ -26,7 +26,7 @@ export default function ReplayLanding({ code }: { code: string }) {
     const abort = new AbortController();
     void api.request(('/v1/public/replay/' + code) as ApiPath, decodePublicReplay, { signal: abort.signal })
       .then(result => { if (!abort.signal.aborted) setData(result); })
-      .catch(failure => { if (!abort.signal.aborted) setError(failure instanceof Error ? failure.message : 'Replay unavailable.'); });
+      .catch(failure => { if (!abort.signal.aborted) setError(failure instanceof Error ? failure.message : 'Couldn’t load this replay.'); });
     return () => abort.abort();
   }, [code]);
   const raid = decodeReplay(data?.replay);
@@ -38,7 +38,7 @@ export default function ReplayLanding({ code }: { code: string }) {
     <Title>{typeof data?.speciesName === 'string' ? data.speciesName : daily ? 'Daily Storm' : 'Conservatory replay'}</Title>
     {typeof data?.ownerName === 'string' && <Body muted>Shared by {data.ownerName}</Body>}
     {error ? <Notice tone="danger">{error}</Notice> : !data ? <Notice>Opening replay…</Notice> : null}
-    {typeof data?.encoded === 'string' ? <Suspense fallback={<Notice>Opening strike log…</Notice>}>
+    {typeof data?.encoded === 'string' ? <Suspense fallback={<Notice>Loading replay…</Notice>}>
       <ReplayPlayer encoded={data.encoded} width={Math.min(width - 32, 440)} height={300} reducedMotion={false} />
     </Suspense> : raid ? <DefenderReplay replay={raid} /> : typeof data?.speciesId === 'string' ? <>
       <SpecimenImage artId={speciesArtId(data.speciesId, 'mythic')} size={Math.min(260, width - 32)} />
@@ -46,7 +46,7 @@ export default function ReplayLanding({ code }: { code: string }) {
       {typeof data.appraisal === 'number' && <Currency kind="appraisal" amount={data.appraisal} />}
     </> : null}
     {media && <Button label="Play shared video" onPress={() => {
-      void Linking.openURL(media).catch(() => setError('Shared video could not be opened.'));
+      void Linking.openURL(media).catch(() => setError('Couldn’t open the video.'));
     }} />}
     {daily && <Button label="Open Daily Storm" onPress={() => router.replace('/(tabs)/daily-storm')} />}
     <Button label="Open conservatory" variant="quiet" onPress={() => router.replace('/')} />

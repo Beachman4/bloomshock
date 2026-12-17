@@ -169,7 +169,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
     setBusy(true);
     setMessage('');
     try { await work(); }
-    catch (error) { setMessage(error instanceof Error ? error.message : 'Social action unavailable.'); }
+    catch (error) { setMessage(error instanceof Error ? error.message : 'That didn’t work. Try again.'); }
     finally { inFlight.current = false; setBusy(false); }
   }
 
@@ -204,7 +204,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
       }, { method: 'POST', ...(body ? { body } : {}) });
       setGroupAction(undefined);
       setGroupInput('');
-      setMessage(membership === null ? 'Membership ended.' : 'Membership confirmed.');
+      setMessage(membership === null ? 'You left.' : 'You’re in!');
       await Promise.all([profile.refetch(), nemesis.refetch()]);
     });
   }
@@ -224,7 +224,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
           const data = object(value);
           return { id: text(data.reportId), due: integer(data.dueAtMs) };
         }, { method: 'POST', body: { targetType: 'handle', targetId: target, reason: reportReason.trim() } });
-        setMessage(`Report received. Review due by ${new Date(report.due).toLocaleString()}.`);
+        setMessage(`Thanks for the report. We’ll review it by ${new Date(report.due).toLocaleString()}.`);
         setReportReason('');
       } else {
         const blocked = await api.request(`/v1/moderation/${action}`, value => boolean(object(value).blocked),
@@ -270,7 +270,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
   function contactLink() {
     const email = contact.data ?? MODERATION_EMAIL;
     return <Button label={`Contact ${email}`} variant="quiet" onPress={() => {
-      void Linking.openURL(`mailto:${email}`).catch(() => setMessage('Could not open moderation contact.'));
+      void Linking.openURL(`mailto:${email}`).catch(() => setMessage('Couldn’t open your email app.'));
     }} />;
   }
 
@@ -290,19 +290,19 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
 
   let content: ReactNode = null;
   if (pane === 'Auctions') content = <>
-    <Label>Proxy auctions</Label>
-    <Body muted>{AUCTION.minHours}–{AUCTION.maxHours} hour auctions for earned trophies. Max bids are private and held in escrow. The proxy increases your bid only as needed and refunds outbid escrow and any unused winning balance.</Body>
-    <Body muted>{AUCTION.minIncrementPercent}% minimum increment. Bids in the last {AUCTION.antiSnipeMinutes} minutes extend closing by up to {AUCTION.maxExtensionMinutes} minutes in total.</Body>
-    <Body muted><Body>Collectors{'\u00a0'}</Body><Body style={styles.inlineNpc}>NPC</Body> permanently retire trophies they win.</Body>
-    {offline ? <Notice>Auctions require a server connection.</Notice> : <>
-      <Label>Unlock progress</Label>
+    <Label>Trophy auctions</Label>
+    <Body muted>Auctions run {AUCTION.minHours}–{AUCTION.maxHours} hours. Set the most you’d pay and we’ll bid for you, only as high as needed. Your max stays private. We hold it while you’re winning and return what you don’t spend.</Body>
+    <Body muted>Each bid must beat the last by at least {AUCTION.minIncrementPercent}%. Bids in the last {AUCTION.antiSnipeMinutes} minutes add time, up to {AUCTION.maxExtensionMinutes} minutes total.</Body>
+    <Body muted><Body>Collectors{'\u00a0'}</Body><Body style={styles.inlineNpc}>NPC</Body> keep the trophies they win for good.</Body>
+    {offline ? <Notice>Connect to use auctions.</Notice> : <>
+      <Label>Unlock auctions</Label>
       {rows.map(row => <OddsRow key={row.label} label={row.label} value={`${row.current.toLocaleString()} / ${row.target.toLocaleString()}`} />)}
       {profile.isError && <Notice>{profile.error.message}</Notice>}
-      <Button label="List an earned trophy" variant="secondary" disabled={!auctionEnabled || busy} onPress={startListing} />
-      <Label>Open listings</Label>
+      <Button label="Sell a trophy" variant="secondary" disabled={!auctionEnabled || busy} onPress={startListing} />
+      <Label>Up for auction</Label>
       {auctions.isError && <Notice>{auctions.error.message}</Notice>}
-      {auctions.isPending && <Body muted>Checking auction listings…</Body>}
-      {auctions.data?.length === 0 && <Body muted>No open listings.</Body>}
+      {auctions.isPending && <Body muted>Loading auctions…</Body>}
+      {auctions.data?.length === 0 && <Body muted>No auctions right now.</Body>}
       {auctions.data?.map(entry => <View style={styles.ledger} key={entry.id}>
         <View style={styles.inline}>
           <SpecimenImage artId={speciesArtId(entry.trophy.speciesId, speciesRarity(entry.trophy.speciesId))} size={52} />
@@ -318,19 +318,19 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
   if (pane === 'Rows & Guilds') content = <>
     {guildNavigation}
     <Label>Conservatory Rows</Label>
-    <Body>{AUCTION.row.minPlayers}–{AUCTION.row.maxPlayers} gardeners per Row · up to {AUCTION.row.guestSeats} referral Guest Seats. Starter Rows can hold up to {AUCTION.row.starterMaxSeats}.</Body>
-    <Body muted>{me?.rowId ? `Your Row · ${me.rowId}` : me?.guestAccess ? 'Your referral grants early Row access.' : 'Rows open during early progression.'}</Body>
+    <Body>{AUCTION.row.minPlayers}–{AUCTION.row.maxPlayers} gardeners per Row, plus up to {AUCTION.row.guestSeats} Guest Seats for friends you invite. Starter Rows hold up to {AUCTION.row.starterMaxSeats}.</Body>
+    <Body muted>{me?.rowId ? `Row ID: ${me.rowId}` : me?.guestAccess ? 'You were invited, so you can join a Row early.' : 'Keep playing to unlock Rows.'}</Body>
     <View style={styles.panes}>
       {me?.rowId ? <Button label="Leave Row" variant="quiet" disabled={!online || busy}
         onPress={() => postMembership('row/leave')} /> : <>
-        <Button label="Find my Row" variant="secondary" disabled={!me || busy} onPress={() => postMembership('row/join', {})} />
+        <Button label="Find a Row" variant="secondary" disabled={!me || busy} onPress={() => postMembership('row/join', {})} />
         <Button label="Create Row" variant="quiet" disabled={!me || busy} onPress={() => postMembership('row/create')} />
         <Button label="Join by ID" variant="quiet" disabled={!me || busy} onPress={() => { setGroupInput(''); setGroupAction('row/join'); }} />
       </>}
     </View>
     <Label>Guild Conservatories</Label>
-    <Body>{AUCTION.guild.minPlayers}–{AUCTION.guild.maxPlayers} gardeners · shared Storm Totems and a permanent Monument.</Body>
-    <Body muted>{me?.guildId ? `Your Guild · ${me.guildId}` : 'Join a Row to create or join a Guild.'}</Body>
+    <Body>{AUCTION.guild.minPlayers}–{AUCTION.guild.maxPlayers} gardeners sharing Storm Totems and a permanent Monument.</Body>
+    <Body muted>{me?.guildId ? `Guild ID: ${me.guildId}` : 'Join a Row first, then start or join a Guild.'}</Body>
     <View style={styles.panes}>
       {me?.guildId ? <Button label="Leave Guild" variant="quiet" disabled={!online || busy}
         onPress={() => postMembership('guild/leave')} /> : <>
@@ -340,26 +340,26 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
           onPress={() => { setGroupInput(''); setGroupAction('guild/join'); }} />
       </>}
     </View>
-    {offline ? <Notice>Rows, Guilds and Weekly Nemesis require a connection.</Notice>
-      : <Body muted>Member lists, Guest Seat occupancy and Monument tiers are unavailable.</Body>}
-    <Button label="View Guild Storm Totems" variant="quiet" onPress={() => router.push('/store')} />
+    {offline ? <Notice>Connect to see Rows, Guilds and your Weekly Nemesis.</Notice>
+      : <Body muted>Member lists and Monument tiers aren’t shown here yet.</Body>}
+    <Button label="Storm Totems" variant="quiet" onPress={() => router.push('/store')} />
     <Label>Weekly Nemesis</Label>
     {nemesis.data?.handle ? playerHandle(nemesis.data.handle) :
-      <Body muted>{nemesis.isError ? nemesis.error.message : online && nemesis.isPending ? 'Checking for a match…' : 'No current match.'}</Body>}
+      <Body muted>{nemesis.isError ? nemesis.error.message : online && nemesis.isPending ? 'Finding your rival…' : 'No rival right now.'}</Body>}
   </>;
   if (pane === 'Referrals') content = <>
-    <Label>Referral progress</Label>
-    {offline ? <Notice>Referral progress requires a server connection.</Notice> : <>
-      <Body muted>Qualified referrals count once the invitee earns their Day 3 milestone.</Body>
-      {me && <Button label={`Share invite · ${me.inviteCode}`} variant="secondary" disabled={busy} onPress={() => withHandle(async () => {
+    <Label>Invite friends</Label>
+    {offline ? <Notice>Connect to see your invites.</Notice> : <>
+      <Body muted>Friends count once they reach their Day 3 milestone.</Body>
+      {me && <Button label="Share invite" variant="secondary" disabled={busy} onPress={() => withHandle(async () => {
         const code = encodeURIComponent(me.inviteCode);
-        await Share.share({ message: `Join my Conservatory in Bloomshock. ${WEB_BASE_URL}/invite/${code}` });
+        await Share.share({ message: `Come grow with me in Bloomshock! ${WEB_BASE_URL}/invite/${code}` });
       })} />}
       {referral.isError && <Notice>{referral.error.message}</Notice>}
-      {referral.isPending && <Body muted>Checking referral progress…</Body>}
+      {referral.isPending && <Body muted>Checking your invites…</Body>}
       {referral.data && <>
-        <Body>{referral.data.qualified} qualified this season</Body>
-        {referral.data.milestones.map(item => <OddsRow key={item.count} label={`${item.count} qualified referrals`}
+        <Body>Friends counted this season: {referral.data.qualified}</Body>
+        {referral.data.milestones.map(item => <OddsRow key={item.count} label={`Friends invited: ${item.count}`}
           value={item.earned ? 'Earned' : `${Math.min(item.count, referral.data.qualified)} / ${item.count}`} />)}
       </>}
     </>}
@@ -367,9 +367,9 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
   if (pane === 'Alerts') content = <AlertPreferences />;
   if (pane === 'Safety') content = <>
     <Label>Player safety</Label>
-    <Body>Moderation reviews reports within {moderationHours} hours.</Body>
+    <Body>We review every report within {moderationHours} hours.</Body>
     {contactLink()}
-    <Button label="Report, block or unblock a handle" variant="secondary" disabled={!online} onPress={() => moderationFor('')} />
+    <Button label="Report or block a player" variant="secondary" disabled={!online} onPress={() => moderationFor('')} />
     <Button label={me?.privacyEnabled ? 'Turn privacy mode off' : 'Turn privacy mode on'} variant="quiet"
       disabled={!online || !me || busy} onPress={() => {
         if (!me) return;
@@ -380,7 +380,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
           setMessage(enabled ? 'Privacy mode on.' : 'Privacy mode off.');
         });
       }} />
-    <Body muted>Privacy mode hides your handle from public social views.</Body>
+    <Body muted>Privacy mode hides your handle in public places.</Body>
   </>;
 
   function trophyCard(item: Card, featured = false) {
@@ -392,7 +392,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
           {item.mark === 'heirloom' ? 'Starfruit Heirloom' : art ? displayName(art) : 'Specimen'}
         </Body>
         <Currency kind="appraisal" amount={item.appraisal} />
-        <Body muted style={styles.pedestalHint}>{item.mark === 'heirloom' ? 'Permanent · Untradeable' : displayName(item.mark)}</Body>
+        <Body muted style={styles.pedestalHint}>{item.mark === 'heirloom' ? 'Yours forever · Can’t be traded' : displayName(item.mark)}</Body>
       </>}
     </Surface>;
   }
@@ -405,9 +405,9 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
         ListHeaderComponent={<View style={styles.group}>
           {heading(pane, changePane, offline)}
           <Label>Trophy Dome</Label>
-          <Body muted>Preserved specimens. Greenhouse Pass adds {SKU_REGISTRY.bs_gh_pass_999.entitlements.exhibitionRows.count} display shelves.</Body>
-          {me?.greenhousePassUntilMs != null && me.greenhousePassUntilMs > now && <Body>Greenhouse Exhibition Rows active.</Body>}
-          {!offline && !snapshot?.hasOwnedTrophies && <Body muted>Showing trophy receipts confirmed on this device.</Body>}
+          <Body muted>Plants you’ve preserved. Greenhouse Pass adds {SKU_REGISTRY.bs_gh_pass_999.entitlements.exhibitionRows.count} display shelves.</Body>
+          {me?.greenhousePassUntilMs != null && me.greenhousePassUntilMs > now && <Body>Your Greenhouse shelves are open.</Body>}
+          {!offline && !snapshot?.hasOwnedTrophies && <Body muted>Showing trophies saved on this device.</Body>}
           {hero ? trophyCard(hero, true) : <Body muted>{ftueClaimed && heirloomReceipt.isPending ? 'Loading your Heirloom…' : 'Preserve a specimen in the garden to display it here.'}</Body>}
         </View>}
         renderItem={({ item }) => trophyCard(item)} />
@@ -422,7 +422,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
       <Body muted>Use 3–20 letters, numbers or underscores. Other gardeners can see your handle.</Body>
       {message !== '' && <Notice>{message}</Notice>}
       <Field accessibilityLabel="Public handle" autoCapitalize="none" autoCorrect={false} maxLength={20} value={handle} onChangeText={setHandle} />
-      <Button label="Save handle and continue" disabled={busy || !online || !handlePattern.test(handle.trim())} onPress={saveHandle} />
+      <Button label="Save" disabled={busy || !online || !handlePattern.test(handle.trim())} onPress={saveHandle} />
     </Sheet>
     <Sheet visible={moderating && !handlePrompt} title="Player safety" onClose={() => setModerating(false)}>
       {message !== '' && <Notice>{message}</Notice>}
@@ -433,14 +433,14 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
       <Button label="Submit report" disabled={!online || busy || !handlePattern.test(modHandle.trim()) || !reportReason.trim()} onPress={() => modAction('report')} />
       <Button label="Block player" variant="secondary" disabled={!online || busy || !handlePattern.test(modHandle.trim())} onPress={() => modAction('block')} />
       <Button label="Unblock player" variant="quiet" disabled={!online || busy || !handlePattern.test(modHandle.trim())} onPress={() => modAction('unblock')} />
-      <Body muted>Moderation reviews reports within {moderationHours} hours.</Body>
+      <Body muted>We review every report within {moderationHours} hours.</Body>
       {contactLink()}
     </Sheet>
     <Sheet visible={!!groupAction && !handlePrompt} title={groupAction === 'guild/create' ? 'Create Guild' : groupAction === 'guild/join' ? 'Join Guild' : 'Join Row'}
       onClose={() => setGroupAction(undefined)}>
       {message !== '' && <Notice>{message}</Notice>}
-      <Field accessibilityLabel={groupAction === 'guild/create' ? 'Guild name' : 'Invitation ID'}
-        placeholder={groupAction === 'guild/create' ? 'Guild name' : 'Invitation ID'}
+      <Field accessibilityLabel={groupAction === 'guild/create' ? 'Guild name' : 'Row or Guild ID'}
+        placeholder={groupAction === 'guild/create' ? 'Guild name' : 'Row or Guild ID'}
         maxLength={groupAction === 'guild/create' ? 48 : 128} value={groupInput} onChangeText={setGroupInput} />
       <Button label="Continue" disabled={busy || !online || !groupInput.trim()} onPress={() => {
         if (groupAction === 'guild/create') postMembership(groupAction, { name: groupInput.trim() });
@@ -448,23 +448,23 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
         if (groupAction === 'row/join') postMembership(groupAction, { rowId: groupInput.trim() });
       }} />
     </Sheet>
-    <Sheet visible={listingOpen && !handlePrompt} title="List an earned trophy" onClose={() => setListingOpen(false)}>
+    <Sheet visible={listingOpen && !handlePrompt} title="Sell a trophy" onClose={() => setListingOpen(false)}>
       {message !== '' && <Notice>{message}</Notice>}
-      <Body muted>Enter the ID from a confirmed trophy receipt. Only earned, tradeable trophies can be listed.</Body>
+      <Body muted>Pick a trophy below or enter its ID. You can only sell trophies you earned yourself.</Body>
       {confirmedTrophies.filter(trophy => trophy.mark === 'earned' && trophy.harvestReceipt).map(trophy =>
         <Button key={trophy.id} variant={trophy.id === trophyId ? 'secondary' : 'quiet'}
           label={<CurrencyText>{`${trophy.speciesId ? displayName(speciesArtId(trophy.speciesId, trophy.rarity ?? speciesRarity(trophy.speciesId))) : 'Specimen'} · ✦ ${trophy.appraisal.toLocaleString()}`}</CurrencyText>}
           onPress={() => setTrophyId(trophy.id)} />)}
       <Field accessibilityLabel="Trophy ID" placeholder="Trophy ID" maxLength={128} value={trophyId} onChangeText={setTrophyId} />
-      <Field accessibilityLabel="Reserve Suncoins" placeholder="Reserve Suncoins" keyboardType="number-pad" maxLength={16} value={reserve} onChangeText={setReserve} />
+      <Field accessibilityLabel="Starting price in Suncoins" placeholder="Starting price" keyboardType="number-pad" maxLength={16} value={reserve} onChangeText={setReserve} />
       <View style={styles.panes}>{[AUCTION.minHours, AUCTION.maxHours].map(hours =>
         <Button key={hours} label={`${hours} hours`} variant={duration === hours ? 'secondary' : 'quiet'} onPress={() => setDuration(hours)} />)}</View>
       {fee !== undefined && <Body>Non-refundable listing fee · <CurrencyGlyph kind="suncoins" /> {fee.toLocaleString()}</Body>}
-      <Button label="Post auction" disabled={!auctionEnabled || busy || !trophyId.trim() || numericReserve === undefined || fee === undefined || fee > wallet}
+      <Button label="Start auction" disabled={!auctionEnabled || busy || !trophyId.trim() || numericReserve === undefined || fee === undefined || fee > wallet}
         onPress={() => withHandle(async () => {
           await auctionAction('/v1/auction/list', { trophyId: trophyId.trim(), reserve: numericReserve, durationMs: duration * hourMs });
           setListingOpen(false);
-          setMessage('Listing published.');
+          setMessage('Your auction is live.');
           await Promise.all([auctions.refetch(), gardenStore.getState().sync()]);
         })} />
     </Sheet>
@@ -475,15 +475,15 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
         <Body>{displayName(speciesArtId(currentAuction.trophy.speciesId, speciesRarity(currentAuction.trophy.speciesId)))} · <CurrencyGlyph kind="appraisal" /> {currentAuction.trophy.appraisal.toLocaleString()}</Body>
         <Body>Status · {displayName(currentAuction.status)}</Body>
         {currentAuction.sellerHandle && playerHandle(currentAuction.sellerHandle)}
-        <OddsRow label="Reserve" value={`${suncoin} ${currentAuction.reserve.toLocaleString()}`} />
+        <OddsRow label="Starting price" value={`${suncoin} ${currentAuction.reserve.toLocaleString()}`} />
         <OddsRow label="Current bid" value={`${suncoin} ${currentAuction.price.toLocaleString()}`} />
         <Countdown endsAtMs={currentAuction.endAt} nowMs={now} label="Auction closes in" />
-        <Body muted>Your private maximum is held in escrow. The clearing price can be lower.</Body>
+        <Body muted>We hold your max bid while you’re winning. You may pay less.</Body>
         <Field accessibilityLabel="Maximum bid Suncoins" placeholder="Maximum bid" keyboardType="number-pad" maxLength={16} value={maxBid} onChangeText={setMaxBid} />
-        <Button label="Place proxy bid" disabled={busy || !auctionEnabled || numericBid === undefined || numericBid < currentAuction.price ||
+        <Button label="Place bid" disabled={busy || !auctionEnabled || numericBid === undefined || numericBid < currentAuction.price ||
           currentAuction.status !== 'open' || currentAuction.endAt <= now} onPress={() => withHandle(async () => {
             await auctionAction('/v1/auction/bid', { auctionId: currentAuction.id, maxBid: numericBid });
-            setMessage('Proxy bid accepted. Escrow is recorded by the server.');
+            setMessage('Bid placed. We’ll bid for you, up to your max.');
             await Promise.all([listing.refetch(), auctions.refetch(), gardenStore.getState().sync()]);
           })} />
       </>}

@@ -119,13 +119,13 @@ export function raidProfile(random: Random, kind: 'pair' | 'ring' | 'revenge' | 
     allowed += gross;
   }
   raid('r', 'a', 'f', now);
-  if (kind === 'pair') rejected(() => lock('repeat', 'b', 'g', at), /Pair cooldown/);
+  if (kind === 'pair') rejected(() => lock('repeat', 'b', 'g', at), /raided too recently/);
   if (terminal === 'preserve' || terminal === 'graft') {
     const poor = { ...state, accounts: { ...state.accounts, b: { ...state.accounts.b!, balance: 61 } } };
     rejected(() => settleRaidFruit(poor, 'f', terminal, at, 61), /non-negative/i);
   }
   settle('f', terminal, at);
-  rejected(() => settleRaidFruit(state, 'f', terminal, at), /unavailable/);
+  rejected(() => settleRaidFruit(state, 'f', terminal, at), /This plant is already gone/);
   if (kind === 'revenge') {
     raid('reverse', 'b', 'g', at + minute, 'r');
     assert.equal(state.receipts.reverse, undefined);
@@ -174,7 +174,7 @@ export function auctionProfile(random: Random, kind: 'wash' | 'listing' | 'npc' 
       ]);
       step(result);
     }
-    rejected(() => list('3', 1), /Listing is ineligible/);
+    rejected(() => list('3', 1), /list this trophy right now/);
   }
   if (kind !== 'listing' && kind !== 'seeds') {
     const reserve = 1 + Math.floor(random() * 100);
@@ -187,7 +187,7 @@ export function auctionProfile(random: Random, kind: 'wash' | 'listing' | 'npc' 
       step(settleAuction(state, '0', now + day));
       if (kind === 'wash') rejected(() => listAuction(state, {
         id: 'relist', seller: 'c', trophyId: '0', reserve, durationMs: day, now: now + day,
-      }), /Listing is ineligible/);
+      }), /list this trophy right now/);
       else assert.equal(state.trophies['0']?.retired, true);
     }
   }

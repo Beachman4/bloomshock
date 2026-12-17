@@ -57,7 +57,7 @@ export function report(deps: AppDeps, input: ReportInput, reporterId: string | n
     }
     if (owner && reporterId === null && !await publicHandle(tx, owner)) owner = undefined;
     if (!owner || (input.targetAccountId && input.targetAccountId !== owner) || owner === reporterId) {
-      throw new HttpError(404, 'REPORT_TARGET_UNAVAILABLE', 'The report target is unavailable.');
+      throw new HttpError(404, 'REPORT_TARGET_UNAVAILABLE', 'You can’t report this. It may already be gone.');
     }
     const accounts = await lockAccounts(tx, reporterId ? [owner, reporterId] : [owner]);
     if (reporterId) assertAccountActive(accounts.get(reporterId)!);
@@ -81,8 +81,8 @@ export function setBlock(deps: AppDeps, accountId: string, target: BlockTarget, 
     const replay = target.replayCode ? await tx.get('share_replays', target.replayCode) : undefined;
     const matched = target.targetHandle ? await tx.accountByHandle(target.targetHandle) : undefined;
     const targetId = target.targetAccountId ?? replay?.account_id ?? matched?.id;
-    if (!targetId) throw new HttpError(404, 'BLOCK_TARGET_UNAVAILABLE', 'The block target is unavailable.');
-    if (accountId === targetId) throw new HttpError(422, 'INVALID_BLOCK', 'Choose another account.');
+    if (!targetId) throw new HttpError(404, 'BLOCK_TARGET_UNAVAILABLE', 'We couldn’t find that player.');
+    if (accountId === targetId) throw new HttpError(422, 'INVALID_BLOCK', 'You can’t block yourself.');
     const accounts = await lockAccounts(tx, [accountId, targetId]);
     assertAccountActive(accounts.get(accountId)!);
     const key = { account_id: accountId, blocked_id: targetId };

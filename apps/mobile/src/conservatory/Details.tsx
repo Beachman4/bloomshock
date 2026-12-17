@@ -28,15 +28,15 @@ const localDate = (time: number) => new Date(time).toLocaleTimeString([], { hour
 const oddsBand = (min: number, max: number) => min === max ? min + '%' : min + '–' + max + '%';
 
 export function ForecastDetails({ forecast, now }: { readonly forecast: Forecast | null; readonly now: number }) {
-  if (!forecast) return <Notice>Forecast will appear after the weather feed syncs.</Notice>;
+  if (!forecast) return <Notice>Loading the forecast…</Notice>;
   return <>
     <View>
-      <Label>Next {WEATHER.exactEpochs} epochs</Label>
+      <Label>Next {WEATHER.exactEpochs} forecasts</Label>
       {forecast.exact.map(epoch => <OddsRow key={epoch.epochId}
         label={displayName(epoch.weather) + ' · ' + compass[epoch.wind]} value={localDate(epoch.startsAtMs)} />)}
     </View>
     <View>
-      <Label>Probability bands</Label>
+      <Label>Later odds</Label>
       {forecast.bands.map(epoch => <View key={epoch.epochId} style={styles.section}>
         <Body>{localDate(epoch.startsAtMs)}</Body>
         <View style={styles.bands}>{Object.entries(epoch.odds).map(([weather, band]) =>
@@ -44,21 +44,21 @@ export function ForecastDetails({ forecast, now }: { readonly forecast: Forecast
       </View>)}
     </View>
     <View>
-      <Label>Prime Storm Windows</Label>
+      <Label>Guaranteed storms</Label>
       {forecast.primeWindows.map(window => <OddsRow key={window.startsAtMs}
         label={new Date(window.startsAtMs).toDateString() === new Date(now).toDateString() ? 'Today' :
           new Date(window.startsAtMs).toLocaleDateString([], { weekday: 'long' })}
         value={localDate(window.startsAtMs) + '–' + localDate(window.endsAtMs)} />)}
-      <Body muted>Storms are guaranteed in these windows.</Body>
+      <Body muted>A storm always hits at these times.</Body>
     </View>
   </>;
 }
 
 export function LoginDecision({ prompt }: { readonly prompt: GardenPrompt }) {
   return <>
-    <Body>{displayName(prompt.weather)} · {prompt.reaction ? displayName(prompt.reaction) : 'Neutral reaction'}</Body>
+    <Body>{displayName(prompt.weather)} · {prompt.reaction ? displayName(prompt.reaction) : 'No reaction'}</Body>
     <OddsRow label="Shatter chance" value={prompt.shatterPercent + '%'} />
-    {!!prompt.interceptPercent && <OddsRow label="Glass Shell break chance" value={prompt.interceptPercent + '%'} />}
+    {!!prompt.interceptPercent && <OddsRow label="Chance your Glass Shell breaks" value={prompt.interceptPercent + '%'} />}
   </>;
 }
 
@@ -69,21 +69,21 @@ export function BottleDetails({ bottle, jar, forecast, now, pending, perform, cl
   const [wind, setWind] = useState<Wind>('N');
   const usedToday = (bottle?.lastBottledDay ?? -1) >= utcDay(now);
   return <>
-    <Body muted>{WEATHER.bottle.dailyLimit} capture per UTC day. Bottled storms expire after {WEATHER.bottle.expiryHours} hours.</Body>
+    <Body muted>Bottle {WEATHER.bottle.dailyLimit} storm a day. It keeps for {WEATHER.bottle.expiryHours} hours.</Body>
     {jar ? <>
-      <Label>{displayName(jar.weather)} in storage</Label>
-      <Countdown label="Bottle expires in" endsAtMs={jar.expiresAtMs} nowMs={now} />
-    </> : <Button label="Capture current storm" disabled={pending || !forecast?.current || forecast.current.weather === 'clear' || usedToday}
+      <Label>{displayName(jar.weather)} in your jar</Label>
+      <Countdown label="Storm fades in" endsAtMs={jar.expiresAtMs} nowMs={now} />
+    </> : <Button label="Bottle this storm" disabled={pending || !forecast?.current || forecast.current.weather === 'clear' || usedToday}
       cue={false} onPress={() => perform({ type: 'captureBottle' })} />}
-    {usedToday && !jar && <Body muted>Today's capture has been used.</Body>}
-    {!jar && forecast?.current.weather === 'clear' && <Body muted>Wait for active storm weather to capture it.</Body>}
-    <Label>Unleash from</Label>
+    {usedToday && !jar && <Body muted>You already bottled a storm today.</Body>}
+    {!jar && forecast?.current.weather === 'clear' && <Body muted>Clear skies. Wait for a storm.</Body>}
+    <Label>Wind from</Label>
     <View style={styles.twoButtons}>
       {WEATHER.winds.map(direction => <Button key={direction} label={compass[direction]}
         variant={wind === direction ? 'primary' : 'quiet'} onPress={() => setWind(direction)} />)}
     </View>
-    {bottle === undefined && <Body muted>Jar status loads from your bottle activity.</Body>}
-    <Button label="Unleash bottled storm" variant="secondary" disabled={pending || (!jar && bottle !== undefined)}
+    {bottle === undefined && <Body muted>Checking your jar…</Body>}
+    <Button label="Release storm" variant="secondary" disabled={pending || (!jar && bottle !== undefined)}
       cue={false} onPress={() => perform({ type: 'unleashBottle', wind }, close)} />
   </>;
 }
@@ -95,7 +95,7 @@ export function RewardedButton({ placement, plantId }: { placement: 'incubator_b
     <Button icon="gift" variant="secondary" label={placement === 'incubator_boost' ? 'Watch ad to boost growth' : 'Watch ad for harvest bonus'}
       disabled={ad.status === 'loading' || ad.status === 'showing'} onPress={() => { void ad.show(); }} />
     {ad.error && <Notice tone="danger">{ad.error}</Notice>}
-    {ad.status === 'pending' && !ad.error && <Body muted>Reward verification pending.</Body>}
+    {ad.status === 'pending' && !ad.error && <Body muted>Checking your reward…</Body>}
   </>;
 }
 
@@ -151,8 +151,8 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
         <Badge label={displayName(rarity)} tone={rarity} />
         <Label>Bed {bed?.number ?? '—'}</Label>
         {warming ? <Countdown label="Growth ready in" endsAtMs={readyAtMs} nowMs={now} /> :
-          <Body>{committed ? 'Raid in progress' : plant.state === 'LOCKED' ? 'Raid inbound' : 'Mature'}</Body>}
-        {isPlant && <Body muted>{strikes.length}/{WEATHER.maxStrikes} strikes · {plant.checksUsed}/{WEATHER.maxChecks} checks</Body>}
+          <Body>{committed ? 'Raid in progress' : plant.state === 'LOCKED' ? 'Raid inbound' : 'Fully grown'}</Body>}
+        {isPlant && <Body muted>{strikes.length}/{WEATHER.maxStrikes} strikes · {plant.checksUsed}/{WEATHER.maxChecks} storms faced</Body>}
       </View>
     </View>
     {isPlant ? <>
@@ -162,21 +162,21 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
             <Label>Harvest now</Label>
             <Title style={styles.heroValue}><CurrencyText>{rangeLabel(model.nowAppraisal, star)}</CurrencyText></Title>
             <Body muted><CurrencyText>{rangeLabel(model.nowSuncoins, sun)}</CurrencyText>
-              {model.estimateBeforeDeductions && !model.authoritativeHarvest ? ' estimated before raid deductions' : ' on harvest'}</Body>
+              {model.estimateBeforeDeductions && !model.authoritativeHarvest ? ' before raiders take their cut' : ' on harvest'}</Body>
           </Surface>
           <Surface style={[styles.value, stackComparison && styles.stackedValue]}>
             <Label>If you hold</Label>
             {model.plan && model.next ? <>
               <Title style={styles.holdValue}><CurrencyText>{rangeLabel(eventOptions.map(item => item.expectedAppraisal), star)}</CurrencyText></Title>
-              <Body muted>{displayName(model.next.weather)} · {localDate(model.next.atMs)} · Expected appraisal</Body>
+              <Body muted>{displayName(model.next.weather)} · {localDate(model.next.atMs)} · Average value</Body>
               <Body>{amount(shatterRisk)}% shatter chance</Body>
               <View style={styles.meter} importantForAccessibility="no-hide-descendants">
                 <View style={[styles.meterFill, { width: `${shatterRisk}%` }]} />
               </View>
-            </> : <Body muted>No eligible strike in the exact forecast for this layout.</Body>}
+            </> : <Body muted>No storms headed for this plant yet.</Body>}
           </Surface>
         </View>
-        <Button label={details ? 'Hide appraisal details' : 'Appraisal details'} icon="chevron" variant="quiet" compact
+        <Button label={details ? 'Hide details' : 'Show details'} icon="chevron" variant="quiet" compact
           onPress={() => setDetails(value => !value)} />
         {details && <>
           <OddsRow label="Weight" value={rangeLabel(model.weights.map(weight => weight / 1000), ' kg', n =>
@@ -185,63 +185,63 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
           {!!reactions.length && <Body>{reactions.map(displayName).join(' · ')}</Body>}
           {plant.glassShell && <Body>Glass Shell ready</Body>}
           {model.plan && <>
-            <Body>{model.plan.reaction.id ? displayName(model.plan.reaction.id) : 'Neutral reaction'}</Body>
-            {plant.glassShell && <OddsRow label="Glass Shell break chance"
+            <Body>{model.plan.reaction.id ? displayName(model.plan.reaction.id) : 'No reaction'}</Body>
+            {plant.glassShell && <OddsRow label="Chance your Glass Shell breaks"
               value={amount(model.plan.shatterProbability * 100) + '%'} />}
-            {model.overload && <Body muted>Overload draws a second weight and keeps the heavier result.</Body>}
-            <OddsRow label="Expected appraisal multiplier"
+            {model.overload && <Body muted>Overload weighs your plant twice and keeps the heavier one.</Body>}
+            <OddsRow label="Average value change"
               value={rangeLabel(eventOptions.flatMap(item => item.appraisalRatio === null ? [] : [item.appraisalRatio]), '', ratios)} />
-            <OddsRow label="Expected Suncoins after strike" value={rangeLabel(eventOptions.map(item => item.expectedSuncoins), sun)}
+            <OddsRow label="Average Suncoins after the storm" value={rangeLabel(eventOptions.map(item => item.expectedSuncoins), sun)}
               detail={rangeLabel(eventOptions.flatMap(item => item.suncoinRatio === null ? [] : [item.suncoinRatio]), '', ratios)} />
-            <Body muted>{model.estimateBeforeDeductions ? 'Forecast Suncoins are estimated before raid deductions.' : 'Forecast Suncoins assume no new raid.'}</Body>
+            <Body muted>{model.estimateBeforeDeductions ? 'You’ll get less if raiders already took a cut.' : 'Assumes nobody raids you first.'}</Body>
           </>}
         </>}
       </>}
       {bed && <View style={styles.destination}>
-        <Label>Overnight Risk Hold</Label>
-        <Body muted>Arms automatic strike rolls for this bed while you’re away.</Body>
-        <Button label={bed.overnightRiskHold ? 'Disarm overnight hold' : 'Arm overnight hold'}
+        <Label>Overnight hold</Label>
+        <Body muted>While you’re away, storms strike this bed without asking. It can also be raided during Quiet Hours.</Body>
+        <Button label={bed.overnightRiskHold ? 'Stop overnight hold' : 'Hold overnight'}
           disabled={state.pending} variant="quiet" onPress={() => perform({ type: 'setOvernight', bed: bed.number, enabled: !bed.overnightRiskHold })} />
       </View>}
       {warming && !committed && <RewardedButton placement="incubator_boost" plantId={plantId} />}
       {live && <View style={styles.twoButtons}>
-        <Button label={preserve ? 'Confirm preserve' : 'Preserve'} variant="quiet" disabled={locked || preserve && model?.repayment === undefined}
+        <Button label={preserve ? 'Preserve now' : 'Preserve'} variant="quiet" disabled={locked || preserve && model?.repayment === undefined}
           onPress={() => preserve ? perform({ type: 'preserve', plantId }, close) : setPreserve(true)} />
         <Button label="Graft" variant="quiet" disabled={locked} onPress={() => setGraft(value => !value)} />
       </View>}
-      {preserve && <Body muted>{model?.repayment === undefined ? 'Preserve is unavailable until the server provides the exact raid repayment.'
-        : `Raid repayment for preserving ${model.repayment.toLocaleString()} ${sunGlyph}.`}</Body>}
+      {preserve && <Body muted>{model?.repayment === undefined ? 'You can’t preserve this yet. Check back soon.'
+        : `You’ll pay back ${model.repayment.toLocaleString()} ${sunGlyph} that raiders took.`}</Body>}
       {graft && <>
-        <Label>Choose a specimen to graft with</Label>
-        <Body muted>Grafting consumes both specimens and repays any released raid transfers.</Body>
+        <Label>Pick a plant to graft with</Label>
+        <Body muted>Grafting uses up both plants. You also pay back what raiders took.</Body>
         {garden.plants.filter(other => other.plantId !== plantId && (other.kind === 'titan' || other.kind === 'flora') &&
           other.state !== 'COMMITTED' && other.readyAtMs <= now).map(other =>
           <View key={other.plantId}>
             <Button label={displayName(speciesArtId(other.speciesId, other.rarity))} variant="secondary"
               disabled={state.pending} onPress={() => setGraftPartner(other.plantId)} />
             {graftPartner === other.plantId && (model?.repayment === undefined || other.releasedTransfers === undefined
-              ? <Body muted>Graft is unavailable until the server provides both exact raid repayments.</Body>
-              : <Button label={`Confirm graft · ${amount(model.repayment + other.releasedTransfers)} ${sunGlyph} raid repayment`}
+              ? <Body muted>You can’t graft these yet. Check back soon.</Body>
+              : <Button label={`Graft · Pay back ${amount(model.repayment + other.releasedTransfers)} ${sunGlyph}`}
                 disabled={locked} onPress={() => perform({ type: 'graft', plantId, partnerPlantId: other.plantId }, close)} />)}
           </View>)}
       </>}
       {bed && <>
         <Label>Black Lantern</Label>
-        <Body muted>One bed. Beacons at {RAID.lantern.beaconStacks} strikes for an exclusive frame.
-          A full raid can transfer {RAID.reservePercent}% immediately and claim the rest up to {RAID.lantern.totalReservePercent}% on harvest.
-          Shatter, Preserve, and Graft void the extra claim.</Body>
+        <Body muted>Light one bed for an exclusive frame. Rivals can raid it at {RAID.lantern.beaconStacks} strikes.
+          They can take {RAID.reservePercent}% right away, up to {RAID.lantern.totalReservePercent}% once you harvest.
+          If it shatters, or you preserve or graft it, they lose the extra.</Body>
         <Button label={lantern ? 'Extinguish Black Lantern' : 'Light Black Lantern'} disabled={state.pending} variant="quiet"
           onPress={() => perform({ type: 'setLantern', bed: bed.number, enabled: !lantern })} />
       </>}
-    </> : <Body muted>{kind === 'copper_reed' ? 'Redirects Lightning toward ' + (plant.redirect ? compass[plant.redirect] : 'the chosen neighboring bed') :
-      kind === 'mist_fern' ? 'Applies Wet to adjacent specimens with no strikes.' : 'Shields one leeward bed from weather.'}</Body>}
+    </> : <Body muted>{kind === 'copper_reed' ? 'Sends lightning ' + (plant.redirect ? compass[plant.redirect] : 'to the bed you picked') :
+      kind === 'mist_fern' ? 'Makes nearby plants Wet if they haven’t been struck.' : 'Shelters the bed downwind from storms.'}</Body>}
     {bed && <View style={styles.destination}>
-      <Button label="Move specimen" onPress={() => setMove(value => !value)} variant="quiet"
+      <Button label="Move" onPress={() => setMove(value => !value)} variant="quiet"
         disabled={state.pending || committed || (live && state.connection !== 'online')} />
       {move && (destinations.length ? <View style={styles.twoButtons}>{destinations.map(target =>
         <Button key={target.bedId} label={'Bed ' + target.number} variant="secondary" disabled={state.pending}
           cue={false} onPress={() => perform({ type: 'move', fromBed: bed.number, toBed: target.number }, close)} />)}
-      </View> : <Body muted>No open destination fits this specimen.</Body>)}
+      </View> : <Body muted>No open bed fits this.</Body>)}
     </View>}
   </Sheet>;
 }

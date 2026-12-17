@@ -38,7 +38,7 @@ const practiceKey = 'daily.practice';
 const rankedKey = 'daily.ranked';
 const archiveKey = 'daily.archives.v1';
 const howTo = [
-  { icon: 'leaf', label: 'Place your tray' },
+  { icon: 'leaf', label: 'Place your plants' },
   { icon: 'lightning', label: 'Read the wind' },
   { icon: 'star', label: 'Harvest or hold' },
 ] as const;
@@ -53,12 +53,12 @@ const markStyles = {
 
 function StormMark({ label }: { label: ReturnType<typeof stormOutcome>['mark'] }) {
   const [icon, color] = markStyles[label];
-  return <View accessible accessibilityLabel={label} style={[styles.mark, { borderColor: color }]}>
+  return <View accessible accessibilityLabel={label === 'No specimens' ? 'Empty' : label} style={[styles.mark, { borderColor: color }]}>
     {icon ? <Icon name={icon} color={color} size={15} /> : <View style={styles.neutralMark} />}
   </View>;
 }
 const winds: readonly Wind[] = ['N', 'E', 'S', 'W'];
-const explain = (value: unknown) => value instanceof Error ? value.message : 'Daily Storm is unavailable.';
+const explain = (value: unknown) => value instanceof Error ? value.message : 'Daily Storm isn’t loading. Try again.';
 function cachedArchives(): readonly ArchivedStorm[] {
   try {
     const value: unknown = JSON.parse(storage.getString(archiveKey) ?? '[]');
@@ -571,7 +571,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
     : phase === 'decision' ? timing.decisionEnds : timing.resolutionEnds, liveNow);
   const removedSpecimens = active?.storms.some(result => result.harvested.length ||
     result.events.some(event => event.kind === 'resolution' && event.result.outcome === 'shattered'));
-  const emptyBoardCopy = removedSpecimens ? 'All specimens harvested or shattered' : 'No specimens planted';
+  const emptyBoardCopy = removedSpecimens ? 'No plants left' : 'Nothing planted';
   const resolution = currentResult && stormOutcome(currentResult);
   const totals = phase === 'complete' && active ? plan ? competitionResult : runOutcome(active.storms) : undefined;
   const parFill = result && result.par > 0 ? Math.max(0, Math.min(100, result.score / result.par * 100)) : 0;
@@ -588,9 +588,9 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
           : 'Storm ' + (timing.index + 1) + '/' + DAILY_STORM.stormCount + (phase === 'decision' ? ' · Decide' : ' · Strike')}</Title>
         <Label accessibilityLabel={'Time remaining, ' + countdown} style={styles.timer}>{countdown}</Label>
       </View> : <>
-        <Label>{ranked || plan ? 'Ranked · UTC' : active ? 'Practice · Unranked' : 'Daily challenge'}</Label>
+        <Label>{ranked || plan ? 'Ranked' : active ? 'Practice' : 'Daily challenge'}</Label>
         <Title>{overview ? 'Daily Storm' : competition ? competition.title : ranked || practiceDay
-          ? 'Daily Storm' + ((ranked?.dayNumber ?? practiceDay) ? ' #' + (ranked?.dayNumber ?? practiceDay) : '') : 'Training storm'}</Title>
+          ? 'Daily Storm' + ((ranked?.dayNumber ?? practiceDay) ? ' #' + (ranked?.dayNumber ?? practiceDay) : '') : 'Practice storm'}</Title>
       </>}
     </View>)}
     {error ? timed
@@ -598,8 +598,8 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
       : <Notice tone="danger">{error}</Notice> : null}
     {overview && (competition ? competition.overview(startPractice, startingPractice) : <>
       <Surface tone="raised" style={styles.preview}>
-        <Label>Today’s ranked storm</Label>
-        <View style={styles.forecast} accessible accessibilityLabel="Five storms hidden until reveal">
+        <Label>Today’s storm</Label>
+        <View style={styles.forecast} accessible accessibilityLabel="Five hidden storms">
           {Array.from({ length: DAILY_STORM.stormCount }, (_, index) =>
             <View key={index} style={styles.previewChip}><Icon name="daily" size={22} color={colors.trace} />
               <Body style={styles.hiddenWeather}>?</Body></View>)}
@@ -610,11 +610,11 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
       </Surface>
       <View style={styles.section}>
         <Label>Ranked storm</Label>
-        <Body>One attempt per UTC day. Revealing the forecast starts your {DAILY_STORM.placementSeconds}-second placement clock.</Body>
-        {mode === 'server' && !profile?.handle && <TextInput accessibilityLabel="Display handle" placeholder="Choose your player handle"
+        <Body>Once a day. After the reveal, you get {DAILY_STORM.placementSeconds} seconds to place your plants.</Body>
+        {mode === 'server' && !profile?.handle && <TextInput accessibilityLabel="Player handle" placeholder="Pick a handle"
           placeholderTextColor={colors.muted} value={handle} autoCapitalize="none" onChangeText={setHandle} style={styles.input} />}
-        {mode !== 'server' && step === 'complete' && <Body muted>Ranked play requires a server connection.</Body>}
-        <Button label={preparingRanked ? 'Preparing board' : step !== 'complete' ? 'Finish tutorial to enter ranked' : 'Reveal today’s ranked storm'}
+        {mode !== 'server' && step === 'complete' && <Body muted>Go online to play ranked.</Body>}
+        <Button label={preparingRanked ? 'Getting ready…' : step !== 'complete' ? 'Finish the tutorial' : 'Reveal storm'}
           disabled={busy || attestationUnavailable || (step === 'complete' && (mode !== 'server' || (!profile?.handle && !handle.trim())))}
           onPress={() => {
             if (step !== 'complete') {
@@ -624,17 +624,17 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
               router.push('/ftue');
               return;
             }
-            Alert.alert('Use today’s ranked attempt?', 'The placement clock starts at reveal. Your current board locks if you leave the run.',
+            Alert.alert('Play today’s ranked storm?', 'You get one try. The timer starts right away, and leaving locks your board as it is.',
               [{ text: 'Cancel', style: 'cancel' }, { text: 'Reveal', onPress: () => { void revealRanked(); } }]);
           }} />
       </View>
       <View style={styles.section}>
-        <Label>{archived ? 'Archived practice' : 'Training storm'}</Label>
-        <Body muted>{archived ? 'Unlimited unranked runs on the archived seed.' : 'No archived seed is available. Training is unranked.'}</Body>
-        <Button variant="secondary" label={startingPractice ? 'Starting storm…' : archived ? 'Practice archived storm' : 'Start training storm'}
+        <Label>{archived ? 'Past storm' : 'Practice storm'}</Label>
+        <Body muted>{archived ? 'Play a past storm as often as you like. Scores don’t count.' : 'Play a random storm as often as you like. Scores don’t count.'}</Body>
+        <Button variant="secondary" label={startingPractice ? 'Starting storm…' : archived ? 'Play past storm' : 'Play practice storm'}
           disabled={startingPractice || busy} onPress={() => startPractice()} />
       </View>
-      <Button variant="quiet" label="Raid targets and practice" onPress={() => router.push('/raid/targets')} />
+      <Button variant="quiet" label="Raids" onPress={() => router.push('/raid/targets')} />
     </>)}
     {active && phase !== 'complete' && <>
       {phase === 'decision' && storm && <Body>{weatherNames[storm.weather]} from {windNames[storm.wind]}</Body>}
@@ -644,7 +644,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
           const maxRisk = risks ? Math.max(0, ...risks.map(entry => entry.shatterPercent)) : undefined;
           const highlighted = phase === 'placement' ? index === (forecastIndex) : index === timing?.index;
           const detail = risks?.map(entry => 'Bed ' + (entry.cell + 1) + ', ' + entry.shatterPercent + '% shatter' +
-            (entry.interceptPercent ? ', ' + entry.interceptPercent + '% Shell intercept' : '')).join('; ');
+            (entry.interceptPercent ? ', ' + entry.interceptPercent + '% chance your shell takes the hit' : '')).join('; ');
           const chip = <Surface tone={highlighted ? 'raised' : 'panel'} style={[styles.chipFace, highlighted && styles.current]}>
             <Icon name={item.weather} size={18} />
             <Body numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={styles.weatherName}>{weatherNames[item.weather]}</Body>
@@ -694,10 +694,10 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
             else if (practice) { savePractice(placePractice(practice, next, Date.now())); setPlacements(next); }
         }} />}
       </>}
-      {phase === 'submitted' && <Notice>Your current board is locked. Storm 1 starts when placement closes.</Notice>}
+      {phase === 'submitted' && <Notice>Your board is set. Storm 1 is about to hit.</Notice>}
       {phase === 'decision' && <>
         <Body muted>{decisionCell === undefined ? emptyBoardCopy
-          : 'Bed ' + (decisionCell + 1) + ' selected · Unanswered beds hold'}</Body>
+          : 'Bed ' + (decisionCell + 1) + ' selected. Beds you skip will hold.'}</Body>
         {decisionCell !== undefined && <HarvestHold bed={decisionCell + 1} harvestDisabled={busy} holdDisabled={busy}
           onHarvest={() => choose('harvest')} onHold={() => choose('hold')} />}
       </>}
@@ -705,10 +705,10 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
         ? <Surface style={styles.resolved}>
           <StormMark label={resolution.mark} />
           <Body style={styles.resolvedCopy} accessibilityLiveRegion="polite">
-            {plan ? 'Forecast preview · Your choices are set' :
+            {plan ? 'Choices locked. Submit at the end to see what survived.' :
               `${weatherNames[storm?.weather ?? 'clear']} passed · ${resolution.shattered} shattered · ${resolution.survived} survived`}
           </Body>
-        </Surface> : <Notice>The storm is passing…</Notice>)}
+        </Surface> : <Notice>Storm hitting…</Notice>)}
       {!ranked && !plan && practice && (phase === 'decision' || phase === 'resolution') && liveBeds.length === 0 &&
         <Button label="Skip to result" compact variant="secondary" onPress={() => {
           if (latestPractice.current) savePractice(skipEmptyPractice(latestPractice.current, Date.now()));
@@ -717,11 +717,11 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
     {phase === 'complete' && <>
       {!result && (plan ? <>
         {!submitBlocked && <>
-          <Notice>{placements.length ? 'Submit your plan to get your official result.' : 'Place at least one piece to enter a ranked attempt.'}</Notice>
-          <Button label={busy ? 'Submitting…' : error ? 'Retry submission' : 'Submit ranked attempt'}
+          <Notice>{placements.length ? 'Submit your run to see your score.' : 'You didn’t place anything, so there’s no score to submit.'}</Notice>
+          <Button label={busy ? 'Submitting…' : error ? 'Try again' : 'Submit run'}
             disabled={busy || placements.length === 0} onPress={() => { void submitPlan(); }} />
         </>}
-      </> : <Notice>Tallying your Strategy Score…</Notice>)}
+      </> : <Notice>Adding up your score…</Notice>)}
       {result && <View style={styles.section}>
         <Surface tone="raised" style={styles.scoreHero}>
           <View style={styles.medallion}>
@@ -731,7 +731,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
             </View>
           </View>
           <Title style={styles.medal}>{result.medal}</Title>
-          <Label style={styles.scoreLabel}>Strategy Score</Label>
+          <Label style={styles.scoreLabel}>Your score</Label>
           <Body muted style={styles.scoreLabel}>Scored on your choices, not your luck.</Body>
           <Body numberOfLines={1} adjustsFontSizeToFit style={styles.score}
             accessibilityLabel={Math.floor(result.score).toLocaleString() + ' ' + CURRENCIES.appraisal.name}>
@@ -748,7 +748,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
         <View style={styles.forecast}>{forecast?.map((item, index) => {
           const mark = competitionResult?.marks[index] ?? stormOutcome(active?.storms[index]).mark;
           return <View key={index} style={styles.scoreStorm} accessible
-            accessibilityLabel={`Storm ${index + 1}, ${weatherNames[item.weather]}, ${mark}`}>
+            accessibilityLabel={`Storm ${index + 1}, ${weatherNames[item.weather]}, ${mark === 'No specimens' ? 'Empty' : mark}`}>
             <Icon name={item.weather} size={24} />
             <StormMark label={mark} />
           </View>;
@@ -757,8 +757,8 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
           <Body style={styles.total}>{totals.survived} survived</Body>
           <Body style={styles.total}>{totals.shattered} shattered</Body>
         </View>}
-        {ranked && <Body>{ranked.streak} day ranked streak{result.percentile === null ? '' : ' · ' + result.percentile + '% percentile'}</Body>}
-        {competitionResult?.points !== undefined && <Body>{competitionResult.points.toLocaleString()} points contributed to your guild</Body>}
+        {ranked && <Body>{ranked.streak}-day ranked streak{result.percentile === null ? '' : ' · Tied or beat ' + result.percentile + '% of players'}</Body>}
+        {competitionResult?.points !== undefined && <Body>{competitionResult.points.toLocaleString()} points for your guild</Body>}
         {!ranked && !plan && <Button label={startingPractice ? 'Starting storm…' : 'Play another storm'}
           disabled={startingPractice} onPress={() => startPractice()} />}
         {result.share && <View style={styles.actions}>

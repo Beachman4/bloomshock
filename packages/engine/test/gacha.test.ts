@@ -108,7 +108,7 @@ describe('GDD §7.4 Hatchery', () => {
     expectBalanced(result.receipt.postings);
     const retry = resolveHatch(result.state, { ...request, count: 4 }, [result.receipt], () => { throw new Error('retry drew'); });
     expect(retry).toEqual({ state: result.state, receipt: result.receipt, replayed: true });
-    expect(() => resolveHatch(result.state, request, [result.receipt], () => 0)).toThrow(/different request/);
+    expect(() => resolveHatch(result.state, request, [result.receipt], () => 0)).toThrow(/that pull was already used/i);
     expect(state.balances).toMatchObject({ tickets: 1, promo: 130, purchased: 170 });
   });
 
@@ -118,12 +118,12 @@ describe('GDD §7.4 Hatchery', () => {
       balances: { ...initial.balances, tickets: 2 },
     };
     const noDraw = () => { throw new Error('RNG called'); };
-    expect(() => resolveHatch(state, { ...request, count: 3 }, [], noDraw)).toThrow(/fundable/);
+    expect(() => resolveHatch(state, { ...request, count: 3 }, [], noDraw)).toThrow(/enough Dewdrops or tickets/);
     expect(() => resolveHatch(state, { ...request, probTableVersion: 'old' }, [], noDraw)).toThrow(/Refresh/);
     expect(() => resolveHatch(state, { ...request, rosterVersion: 'year1' }, [], noDraw)).toThrow(/Refresh/);
-    expect(() => resolveHatch(state, { ...request, target: 'pet_m_17' }, [], noDraw)).toThrow(/incomplete Mythic/);
-    expect(() => resolveHatch(state, { ...request, target: 'pet_m_01' }, [], noDraw)).toThrow(/incomplete Mythic/);
-    expect(() => resolveHatch(state, { ...request, target: 'pet_e_01' }, [], noDraw)).toThrow(/incomplete Mythic/);
+    expect(() => resolveHatch(state, { ...request, target: 'pet_m_17' }, [], noDraw)).toThrow(/Pick a Mythic you haven’t finished yet/);
+    expect(() => resolveHatch(state, { ...request, target: 'pet_m_01' }, [], noDraw)).toThrow(/Pick a Mythic you haven’t finished yet/);
+    expect(() => resolveHatch(state, { ...request, target: 'pet_e_01' }, [], noDraw)).toThrow(/Pick a Mythic you haven’t finished yet/);
     const result = resolveHatch(state, { ...request, count: 2 }, [], () => .999);
     expect(result.state.balances.tickets).toBe(1);
     expect(result.receipt.pulls[1]).toEqual({ funding: { tickets: 1, promo: 0, purchased: 0 }, refunded: true });

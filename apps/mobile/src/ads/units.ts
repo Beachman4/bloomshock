@@ -6,7 +6,7 @@ const testRewarded = {
   ios: testPublisher + '1712485313',
 };
 
-const unavailable = { testUnit: false, reason: 'Rewarded ads are unavailable for this reward.' } as const;
+const unavailable = { testUnit: false, reason: 'Ads aren’t available for this reward.' } as const;
 type RewardedUnit = typeof unavailable | { readonly unitId: string; readonly testUnit: boolean; readonly reason?: never };
 
 export function resolveRewardedUnits(platform: string, configured: Partial<Record<AdPlacement, string | undefined>>,

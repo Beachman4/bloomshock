@@ -229,7 +229,7 @@ it('keeps capabilities unavailable when storage is missing even with FFmpeg', as
   try {
     const who = await h.guest();
     const caps = await h.authed(who, { method: 'GET', url: '/v1/replays/export/capabilities' });
-    expect(caps.json()).toMatchObject({ available: false, reason: 'Replay storage is unavailable.' });
+    expect(caps.json()).toMatchObject({ available: false, reason: 'Replay videos aren’t available right now.' });
   } finally {
     await h.close();
     await rm(parent, { recursive: true });

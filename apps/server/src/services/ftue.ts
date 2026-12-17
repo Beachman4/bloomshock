@@ -61,7 +61,7 @@ async function referralRow(tx: Transaction, deps: AppDeps, inviter: AccountsRow,
   }
   const root = await existingRow(tx, inviter.row_id);
   const locked = await tx.get('rows', root.id, { forUpdate: true });
-  if (!locked || locked.merged_into_id !== null) throw new HttpError(409, 'ROW_CHANGED', 'The inviter’s row changed. Try again.');
+  if (!locked || locked.merged_into_id !== null) throw new HttpError(409, 'ROW_CHANGED', 'Your friend’s Row just changed. Try again.');
   const sisters = await tx.find('rows', { sister_row_id: locked.id, merged_into_id: null });
   for (const row of [locked, ...sisters]) {
     const size = (await tx.find('row_members', { row_id: row.id, left_at: null })).length;
@@ -95,7 +95,7 @@ export async function claimFtue(deps: AppDeps, accountId: string, inviterCode?: 
       if (inviterCode !== undefined) {
         const binding = await tx.get('referrals', accountId);
         if (!binding || binding.inviter_id !== candidate?.id) {
-          throw new HttpError(409, 'REFERRAL_ALREADY_CLOSED', 'The inviter can only be set during the first tutorial claim.');
+          throw new HttpError(409, 'REFERRAL_ALREADY_CLOSED', 'You can only add an invite code during the tutorial.');
         }
       }
       return receipt(prior.trophy_id, prior.welcome_mythic_seed_id, prior.accelerated_sprout_seed_id);
@@ -103,10 +103,10 @@ export async function claimFtue(deps: AppDeps, accountId: string, inviterCode?: 
 
     const inviter = candidate ? accounts.get(candidate.id) : undefined;
     if (inviterCode !== undefined && (!inviter || inviter.ejected_at !== null || inviter.deleted_at !== null)) {
-      throw new HttpError(422, 'INVALID_REFERRAL', 'The inviter code is unavailable.');
+      throw new HttpError(422, 'INVALID_REFERRAL', 'That invite code doesn’t work.');
     }
     if (inviter && linkedAccounts(account, inviter)) {
-      throw new HttpError(422, 'INELIGIBLE_REFERRAL', 'An account cannot refer itself or a linked account.');
+      throw new HttpError(422, 'INELIGIBLE_REFERRAL', 'You can’t use your own invite code.');
     }
 
     await addBed(tx, accountId, 3, now);
@@ -121,7 +121,7 @@ export async function claimFtue(deps: AppDeps, accountId: string, inviterCode?: 
       const binding = await tx.insertIfAbsent('referrals', {
         invitee_id: accountId, inviter_id: inviter.id, invitee_device_hash: account.device_key_hash, bound_at: now,
       });
-      if (!binding) throw new HttpError(409, 'INELIGIBLE_REFERRAL', 'This account or device has already been referred.');
+      if (!binding) throw new HttpError(409, 'INELIGIBLE_REFERRAL', 'This account or device already used an invite.');
       await referralRow(tx, deps, inviter, accountId, now);
     }
     const mythic = await tx.insert('seed_inventory', {

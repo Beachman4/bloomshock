@@ -223,13 +223,13 @@ export async function buyShop(deps: AppDeps, accountId: string, epochId: number,
     const now = deps.clock.now();
     const active = currentShopEpoch(now);
     if (epochId !== active && (epochId !== active - 1 || now > epochRow(epochId).expires_at + graceMs)) {
-      throw new HttpError(409, 'SHOP_EPOCH_EXPIRED', 'This shop offer has expired.');
+      throw new HttpError(409, 'SHOP_EPOCH_EXPIRED', 'Too late! The shop just restocked.');
     }
     const account = accounts.get(accountId)!;
     await reconcileBellJar(tx, deps, account);
     const { slots } = await ensureShopEpoch(tx, deps.config.serverSecret, epochId);
     const slot = slots.find(candidate => candidate.slot_id === slotId);
-    if (!slot) throw new HttpError(404, 'SLOT_NOT_FOUND', 'This shop slot does not exist.');
+    if (!slot) throw new HttpError(404, 'SLOT_NOT_FOUND', 'That seed isn’t in the shop.');
     return buy(tx, deps, account, slot, slot.base_price, false);
   });
 }
@@ -262,13 +262,13 @@ export async function buyBellJar(deps: AppDeps, accountId: string, id: string, u
     const { accounts } = await lockEconomyAccounts(tx, [accountId]);
     const account = accounts.get(accountId)!;
     const original = await tx.get('bell_jar_reservations', id);
-    if (!original || original.account_id !== accountId) throw new HttpError(404, 'RESERVATION_NOT_FOUND', 'This reservation does not exist.');
+    if (!original || original.account_id !== accountId) throw new HttpError(404, 'RESERVATION_NOT_FOUND', 'We couldn’t find that saved seed.');
     const prior = await findPurchase(tx, accountId, original.shop_epoch_id, original.slot_id);
     if (prior) return receipt(prior);
     if (!await reconcileBellJar(tx, deps, account)) await requireSeason(tx, deps.clock.now());
     const row = await tx.get('bell_jar_reservations', id, { forUpdate: true });
     if (!row || row.replaced_at !== null || row.claimed_at !== null || row.expires_at <= deps.clock.now()) {
-      throw new HttpError(409, 'RESERVATION_EXPIRED', 'This reservation is no longer active.');
+      throw new HttpError(409, 'RESERVATION_EXPIRED', 'That saved seed is gone.');
     }
     const slot = await tx.get('shop_slots', { shop_epoch_id: row.shop_epoch_id, slot_id: row.slot_id });
     if (!slot) throw new StoreError('constraint');

@@ -14,8 +14,8 @@ describe('Quiet Hours and alerts', () => {
     expect(saved.durationMinutes).toBe(RAID.quietHours.maxHours * 60);
     expect(() => quietHoursEdit(saved, '23:00', '07:30', now + 6 * 86_400_000, 0)).toThrow();
     expect(() => quietHoursEdit(saved, '23:00', '07:31', now + 7 * 86_400_000, 0)).toThrow();
-    expect(() => quietHoursEdit(defaultQuietHours, '12:00', '20:30', now, 0)).toThrow(/rolling day/);
-    expect(() => quietHoursEdit(defaultQuietHours, '24:00', '07:30', now, 0)).toThrow(/HH:MM/);
+    expect(() => quietHoursEdit(defaultQuietHours, '12:00', '20:30', now, 0)).toThrow(/8\.5 quiet hours in one day/);
+    expect(() => quietHoursEdit(defaultQuietHours, '24:00', '07:30', now, 0)).toThrow(/23:00/);
   });
 
   it('distinguishes disabled filters from the server default', () => {

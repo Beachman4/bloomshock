@@ -143,7 +143,7 @@ describe('replay export', () => {
     api.setToken('signed-session');
     const worker = authenticatedReplayWorker(api, async () => undefined);
     await expect(exportStrikeReplay(encoded, 3, undefined, worker, { onProgress: state => progress.push(state) }))
-      .resolves.toMatchObject({ status: 'failed', reason: 'The replay render timed out. Try again.' });
+      .resolves.toMatchObject({ status: 'failed', reason: 'That video took too long. Try again.' });
     expect(progress).toEqual(['checking', 'submitting', 'queued']);
     await expect(exportStrikeReplay(encoded, 3, undefined, worker)).resolves.toMatchObject({
       status: 'ready', video: { uri: ready.downloadUrl },

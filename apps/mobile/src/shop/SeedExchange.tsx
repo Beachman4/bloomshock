@@ -81,7 +81,7 @@ function ScopedExchange() {
       const matches = offer.reservationId ? current.server?.bellJar?.some(item => item.reservationId === offer.reservationId &&
         item.shopEpochId === offer.epoch && item.slot === offer.slot.slot && item.price === offer.slot.price && item.expiresAtMs > current.nowMs)
         : [current.server?.shop ?? null, previous.current].some(quote => matchesLiveQuote(quote, offer.epoch, offer.slot, current.nowMs));
-      if (!matches) { setMessage('This quote is no longer available.'); return; }
+      if (!matches) { setMessage('This seed is no longer for sale.'); return; }
     }
     locked.current = true;
     setBusy(true);
@@ -94,7 +94,7 @@ function ScopedExchange() {
         : { type: 'buySeed', epochId: offer.epoch, slot: offer.slot.slot }, key);
       if (!offline) {
         const id = serverPurchaseSeedId(receipt);
-        if (!id) throw new ApiProtocolError('The seed receipt could not be verified.');
+        if (!id) throw new ApiProtocolError('We couldn’t confirm that seed. Try again.');
         storage.set(key, 'owned');
         // Garden sync can already be on the new epoch when a previous slot finishes in grace.
         const inventoryKey = `inventory.receipts.v1:${accountId}`;
@@ -110,7 +110,7 @@ function ScopedExchange() {
       if (!alreadyOwned) sound(['shop_buy']);
       setClaimed(items => ({ ...items, [key]: 'Owned' }));
       setRetry(previous => previous?.accountId === accountId && previous.offline === offline ? undefined : previous);
-      setMessage(`${displayName(seedArt(offer.slot))} added to ${offline ? 'your offline' : 'your'} seed inventory.`);
+      setMessage(`${displayName(seedArt(offer.slot))} added to ${offline ? 'your offline' : 'your'} seeds.`);
     } catch (error) {
       const uncertain = error instanceof ApiUnavailableError || error instanceof ApiProtocolError ||
         (error instanceof ApiError && !definitiveStatus(error.status));
@@ -123,8 +123,8 @@ function ScopedExchange() {
           void gardenStore.getState().sync();
         }
       }
-      setMessage(uncertain ? 'The purchase response was interrupted. Retry this seed when you reconnect.'
-        : error instanceof Error ? error.message : 'Seed unavailable.');
+      setMessage(uncertain ? 'Connection dropped. Retry this seed when you’re back. You won’t be charged twice.'
+        : error instanceof Error ? error.message : 'Couldn’t buy that seed.');
     } finally {
       locked.current = false;
       setBusy(false);
@@ -143,13 +143,13 @@ function ScopedExchange() {
         <View style={[styles.glow, { backgroundColor: accent + '18' }]}><SpecimenImage artId={art} size={58} /></View>
         <View style={styles.info}>
           <Body>{displayName(art)}</Body>
-          <Body muted>{displayName(slot.rarity)} · {growth ? `${growth} min growth` : 'Instant growth'}</Body>
+          <Body muted>{displayName(slot.rarity)} · {growth ? `Grows in ${growth} min` : 'Grows instantly'}</Body>
           {count !== undefined && (count >= 2 ? <Badge label={`×${count} in stock`} tone={slot.rarity} />
             : count === 1 ? <Body muted style={{ fontSize: 14 }}>1 left</Body> : null)}
         </View>
         <Button label={status ?? <>Buy · <CurrencyGlyph kind="suncoins" /> {slot.price.toLocaleString()}</>} variant="secondary" compact
           accessibilityLabel={status ?? `Buy ${displayName(art)} for ${slot.price.toLocaleString()} Suncoins`}
-          {...(unaffordable ? { accessibilityHint: 'Insufficient Suncoins' } : {})}
+          {...(unaffordable ? { accessibilityHint: 'Not enough Suncoins' } : {})}
           cue={false} disabled={!!status || unaffordable || !ready || busy || state.pending || canRetry} onPress={() => void purchase(offer)} />
       </View>
       {lockedPrice !== undefined && !offline && !status &&
@@ -163,7 +163,7 @@ function ScopedExchange() {
     const stacks = stackSeeds(quote.slots, slot => !!statusOf(quote.shopEpochId, slot.slot));
     return stacks.length ? stacks.map(({ key, slot, count }) =>
       offerRow({ epoch: quote.shopEpochId, slot }, expiredOffer, undefined, count, key))
-      : <Body muted>{expiredOffer ? 'This stock has expired.' : 'This drop is sold out.'}</Body>;
+      : <Body muted>{expiredOffer ? 'These seeds are gone.' : 'Sold out.'}</Body>;
   }
 
   const oldStock = previous.current?.shopEpochId !== stock?.shopEpochId && previous.current && exchangePhase(previous.current, now) === 'grace'
@@ -172,37 +172,37 @@ function ScopedExchange() {
     <Title>Seed Exchange</Title>
     <Body><CurrencyGlyph kind="suncoins" /> {balance.toLocaleString()} Suncoins</Body>
     <View style={styles.nav}>
-      <Button label="Live stock" variant={section === 'stock' ? 'secondary' : 'quiet'} onPress={() => setPane('stock')} />
+      <Button label="Seeds" variant={section === 'stock' ? 'secondary' : 'quiet'} onPress={() => setPane('stock')} />
       <Button label="Bell Jar" variant={section === 'jar' ? 'secondary' : 'quiet'} onPress={() => setPane('jar')} />
       <Button label="Store" variant="quiet" onPress={() => router.push('/store')} />
     </View>
-    {expired && section !== 'jar' && <><Notice>Drop expired.</Notice>
+    {expired && section !== 'jar' && <><Notice>That drop has ended.</Notice>
       <Button label="Open Bell Jar" variant="secondary" onPress={() => setPane('jar')} />
     </>}
     {message ? <Notice>{message}</Notice> : null}
-    {retry && <Button label={canRetry ? 'Retry the same seed purchase' : 'Reconnect to retry the seed purchase'}
+    {retry && <Button label={canRetry ? 'Retry purchase' : 'Reconnect to retry'}
       disabled={!canRetry || !ready || busy || state.pending} onPress={() => { if (canRetry) void purchase(retry.offer); }} />}
     {section === 'stock' ? <>
-      <View style={styles.heading}><Label>Global stock</Label>
-        {stock && <Countdown endsAtMs={stock.expiresAtMs} nowMs={now} label="Stock changes in" />}
+      <View style={styles.heading}><Label>In stock now</Label>
+        {stock && <Countdown endsAtMs={stock.expiresAtMs} nowMs={now} label="New seeds in" />}
       </View>
-      {!stock && <Body muted>Loading current stock…</Body>}
-      {stock && exchangePhase(stock, now) === 'grace' && <Body muted>New stock is arriving. The previous drop is in its grace window.</Body>}
+      {!stock && <Body muted>Loading seeds…</Body>}
+      {stock && exchangePhase(stock, now) === 'grace' && <Body muted>New seeds are on the way. Last chance to grab these.</Body>}
       {stock && stockRows(stock, !['current', 'grace'].includes(exchangePhase(stock, now)))}
-      {oldStock && <><Label>Previous drop · grace window</Label>
+      {oldStock && <><Label>Last chance</Label>
         <Countdown endsAtMs={oldStock.expiresAtMs + BELL_JAR.graceSeconds * 1_000} nowMs={now} />
         {stockRows(oldStock, false)}</>}
     </> : <>
-      <Label>Reserved for you</Label>
-      <Body muted>{BELL_JAR.free.slots} seed for {BELL_JAR.free.expiryHours} hours free · {BELL_JAR.pass.slots} seeds for {BELL_JAR.pass.expiryHours} hours with Greenhouse Pass.</Body>
-      <Body muted>Missed Mythic and Prismatic seeds appear here at {BELL_JAR.pricePercent / 100}× the locked price, or {(BELL_JAR.voucherPricePercent / 100).toFixed(1)}× with a Guild Voucher.</Body>
-      {!reservations?.length && <Body>{reservations === null ? 'Checking reservations…' : 'No seeds reserved.'}</Body>}
+      <Label>Saved for you</Label>
+      <Body muted>Free: {BELL_JAR.free.slots} seed for {BELL_JAR.free.expiryHours} hours. Greenhouse Pass: {BELL_JAR.pass.slots} seeds for {BELL_JAR.pass.expiryHours} hours.</Body>
+      <Body muted>Missed a Mythic or Prismatic seed? Find it here at {BELL_JAR.pricePercent / 100}× its original price, or {(BELL_JAR.voucherPricePercent / 100).toFixed(1)}× with a Guild Voucher.</Body>
+      {!reservations?.length && <Body>{reservations === null ? 'Checking your jar…' : 'Your Bell Jar is empty.'}</Body>}
       {reservations?.map(slot => <View key={slot.reservationId}>
-        <Countdown endsAtMs={slot.expiresAtMs} nowMs={now} label="Reservation ends in" />
+        <Countdown endsAtMs={slot.expiresAtMs} nowMs={now} label="Seed saved for" />
         {offerRow({ epoch: slot.shopEpochId, slot, reservationId: slot.reservationId }, slot.expiresAtMs <= now, slot.lockedBasePrice)}
       </View>)}
     </>}
-    {offline && <Body muted>Seed claims here use offline Suncoins. Real-money purchases require a connection.</Body>}
+    {offline && <Body muted>You’re spending offline Suncoins. Connect to make real-money purchases.</Body>}
   </Screen>;
 }
 

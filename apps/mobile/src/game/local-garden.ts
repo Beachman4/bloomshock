@@ -83,7 +83,7 @@ export function localPrompt(garden: LocalGarden, now = garden.updatedAtMs) {
 
 function getCell(garden: LocalGarden, bed: number): number {
   if (!Number.isInteger(bed) || bed < 1 || bed > garden.unlockedBeds) {
-    throw new EngineError('BED_LOCKED', 'Choose an unlocked bed.');
+    throw new EngineError('BED_LOCKED', 'That bed is locked. Pick another.');
   }
   return bedCell(bed, garden.offline.board.columns);
 }
@@ -99,7 +99,7 @@ function seedPiece(seed: Seed, cell: number, columns: number, now: number, deps:
     } };
   }
   if (seed.kind === 'copper_reed') {
-    if (!redirect || !WEATHER.winds.includes(redirect)) throw new EngineError('INVALID_REDIRECT', 'Choose a Copper Reed redirect.');
+    if (!redirect || !WEATHER.winds.includes(redirect)) throw new EngineError('INVALID_REDIRECT', 'Pick a direction for the Copper Reed.');
     return { kind: seed.kind, cell, redirect };
   }
   return { kind: seed.kind, cell };
@@ -108,7 +108,7 @@ function seedPiece(seed: Seed, cell: number, columns: number, now: number, deps:
 function plantSeed(garden: LocalGarden, action: Extract<GardenAction, { type: 'plant' }>, deps: GardenDeps): LocalGarden {
   const now = garden.updatedAtMs;
   const seed = garden.seeds.find(entry => entry.id === action.seedId);
-  if (!seed) throw new EngineError('SEED_NOT_FOUND', 'That seed is unavailable.');
+  if (!seed) throw new EngineError('SEED_NOT_FOUND', 'You don’t have that seed.');
   if (seed.kind === 'titan') requireDay(garden, 1);
   const cell = getCell(garden, action.bed);
   const board = garden.offline.board;
@@ -149,13 +149,13 @@ export function applyLocalAction(garden: LocalGarden, action: GardenAction, deps
   if (action.type === 'setQuietHours') {
     const offset = action.utcOffsetMinutes ?? deps.utcOffsetMinutes?.(now) ?? garden.utcOffsetMinutes;
     if (!Number.isInteger(offset) || Math.abs(offset) > 14 * 60) {
-      throw new EngineError('INVALID_TIME_ZONE', 'Choose a valid time zone offset.');
+      throw new EngineError('INVALID_TIME_ZONE', 'Your time zone didn’t work. Check your phone’s clock.');
     }
     return { ...garden, quietHours: editQuietHours(garden.quietHours, action.startMinute, action.durationMinutes,
       now, offset), utcOffsetMinutes: offset };
   }
   if (action.type === 'plant' && garden.ftue.step === 'welcome_plant') return plantSeed(garden, action, deps);
-  if (garden.ftue.step !== 'complete') throw new EngineError('FTUE_INCOMPLETE', 'Finish the first storm tutorial first.');
+  if (garden.ftue.step !== 'complete') throw new EngineError('FTUE_INCOMPLETE', 'Finish the tutorial first.');
   const board = garden.offline.board;
   switch (action.type) {
     case 'plant': return plantSeed(garden, action, deps);
@@ -166,7 +166,7 @@ export function applyLocalAction(garden: LocalGarden, action: GardenAction, deps
       if (!piece) throw new EngineError('BED_EMPTY', 'There is nothing in that bed.');
       if (from === to) return garden;
       if (isFlora(piece) && garden.offline.queue.some(strike => strike.plantId === piece.plant.id)) {
-        throw new EngineError('STRIKE_PENDING', 'Resolve the queued strike before moving this plant.');
+        throw new EngineError('STRIKE_PENDING', 'A strike is waiting. Harvest or hold before you move this.');
       }
       const next = { ...board, pieces: relocate(board.pieces, from, to, board.columns) };
       validateBeds(next, garden.unlockedBeds);
@@ -174,21 +174,21 @@ export function applyLocalAction(garden: LocalGarden, action: GardenAction, deps
     }
     case 'harvest': {
       const target = board.pieces.filter(isFlora).find(piece => piece.plant.id === action.plantId);
-      if (!target) throw new EngineError('PLANT_NOT_FOUND', 'That specimen is unavailable.');
+      if (!target) throw new EngineError('PLANT_NOT_FOUND', 'That plant is gone.');
       return settleHarvest(garden, harvestPlant(target.plant, { nowMs: now, account: garden.userId, fracture: garden.fracture }), deps);
     }
     case 'preserve':
-    case 'graft': throw new EngineError('SERVER_REQUIRED', 'Connect to the server to use the grafting bench or preserve a specimen.');
+    case 'graft': throw new EngineError('SERVER_REQUIRED', 'Go online to graft or preserve plants.');
     case 'hold': {
       const target = board.pieces.filter(isFlora).find(piece => piece.plant.id === action.plantId);
-      if (!target) throw new EngineError('PLANT_NOT_FOUND', 'That specimen is unavailable.');
+      if (!target) throw new EngineError('PLANT_NOT_FOUND', 'That plant is gone.');
       return target.plant.strikes.length >= RAID.beaconStacks
         ? { ...garden, hasVoluntaryHold: true } : garden;
     }
     case 'resolvePrompt': {
       const { prompt, state } = nextLoginPrompt(garden.offline, now);
       const id = prompt && localPromptId(prompt.strike);
-      if (action.promptId !== undefined && id !== action.promptId) throw new EngineError('STALE_PROMPT', 'That strike is no longer next.');
+      if (action.promptId !== undefined && id !== action.promptId) throw new EngineError('STALE_PROMPT', 'That strike already passed.');
       const result = resolveLoginChoice(garden.offline, action.choice, { nowMs: now, userId: garden.userId, fracture: garden.fracture });
       const strike = prompt?.strike;
       const replayLog = action.choice === 'hold' && strike && typeof strike.epoch.seed === 'string' ? recordStrike(garden, {
@@ -205,7 +205,7 @@ export function applyLocalAction(garden: LocalGarden, action: GardenAction, deps
     }
     case 'buySeed': return buyLocalSeed(garden, deps, action.epochId, action.slot);
     case 'buyBellJar':
-      if (action.useVoucher) throw new EngineError('OFFLINE_VOUCHER', 'Guild vouchers require a server connection.');
+      if (action.useVoucher) throw new EngineError('OFFLINE_VOUCHER', 'Go online to use guild vouchers.');
       return buyLocalBellJar(garden, deps, action.reservationId);
     case 'captureBottle': {
       requireDay(garden, 2);
@@ -213,7 +213,7 @@ export function applyLocalAction(garden: LocalGarden, action: GardenAction, deps
       return { ...garden, bottle: bottleStorm(garden.bottle, epoch.storm, now, 'personal') };
     }
     case 'unleashBottle': {
-      if (localPrompt(garden)) throw new EngineError('STRIKE_PENDING', 'Resolve the queued strike before unleashing the bottled storm.');
+      if (localPrompt(garden)) throw new EngineError('STRIKE_PENDING', 'A strike is waiting. Harvest or hold before you release this storm.');
       requireDay(garden, 2);
       const weather = garden.bottle.jar?.weather ?? 'clear';
       const epoch = { ...localEpoch(garden.userId, Math.floor(now / EPOCH_MS)), seed: `bottle:${garden.bottle.lastBottledDay}` };

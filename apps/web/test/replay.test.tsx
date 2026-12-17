@@ -94,7 +94,7 @@ it('shows Unranked when the API sends a position without an entrant count', asyn
 it('shows a labelled sample with a real visual when the API is offline', async () => {
   setup(new Error('offline'));
   expect(await screen.findByText('Sample specimen')).toBeTruthy();
-  expect(screen.getByText(/engine-calculated stats/i)).toBeTruthy();
+  expect(screen.getByText(/here’s a sample/i)).toBeTruthy();
   expect(screen.getByRole('img', { name: /stormvein orchid/i })).toBeTruthy();
   expect(screen.getByText('Unranked')).toBeTruthy();
 });

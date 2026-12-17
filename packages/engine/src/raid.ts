@@ -137,9 +137,9 @@ const grossAccount = (id: string) => `plant-gross:${id}`;
 
 export function extendRaid(state: RaidState, id: string, now: number, verified: boolean, guard?: StandingGuard): RaidState {
   const raid = state.raids[id];
-  if (!verified || raid?.status !== 'LOCKED' || now >= raid.commitAt || raid.extended) reject('SOS is unavailable.');
+  if (!verified || raid?.status !== 'LOCKED' || now >= raid.commitAt || raid.extended) reject('SOS can’t help this raid now.');
   const daily = dailyAt(state, raid.defender, now);
-  if (daily.sos >= RAID.sos.perDay) reject('SOS daily limit reached.');
+  if (daily.sos >= RAID.sos.perDay) reject('No more SOS help today.');
   return saveRaid({
     ...state, daily: { ...state.daily, [dailyKey(raid.defender, now)]: { ...daily, sos: daily.sos + 1 } },
   }, { ...raid, extended: true, commitAt: raid.commitAt + RAID.sos.minutes * minute, ...(guard ? { guard } : {}) });
@@ -148,7 +148,7 @@ export function extendRaid(state: RaidState, id: string, now: number, verified: 
 export function armStandingGuard(state: RaidState, defender: string, guard: Omit<StandingGuard, 'armedAt'>, now: number, verified: boolean): RaidState {
   const account = accountAt(state, defender);
   const guards = (account.guards ?? []).filter(item => now < item.armedAt + day);
-  if (!verified || guards.length >= RAID.sos.maxGuards || guards.some(item => item.id === guard.id)) reject('Guard cannot be armed.');
+  if (!verified || guards.length >= RAID.sos.maxGuards || guards.some(item => item.id === guard.id)) reject('You can’t stand guard here right now.');
   return { ...state, accounts: { ...state.accounts, [defender]: { ...account, guards: [...guards, { ...guard, armedAt: now }] } } };
 }
 
@@ -184,19 +184,19 @@ export function lockRaid(state: RaidState, input: LockRaid): RaidState {
       fruit.releasedTransfers > 0 || hits.some(raid => raid.fruitId === fruitId && raid.successful) ||
       hits.filter(raid => now < raid.resolvedAt + 8 * hour).length + defenderPending.length >= RAID.defenderHits ||
       (beacon.overnightWindow !== null && [...hits, ...defenderPending].some(raid => raid.window === beacon.overnightWindow))) {
-    reject('Raid is ineligible.');
+    reject('You can’t raid this plant right now.');
   }
   if (input.revenge) {
     const receipt = state.receipts[input.revenge];
-    if (!receipt || receipt.attacker !== defender || receipt.recipient !== attacker || !revengeValid(receipt, now, fruitId)) reject('Invalid Revenge receipt.');
+    if (!receipt || receipt.attacker !== defender || receipt.recipient !== attacker || !revengeValid(receipt, now, fruitId)) reject('This Revenge raid is no longer available.');
   } else if (raids.some(raid => !raid.revenge && paired(raid, attacker, defender) &&
       ((raid.status === 'RESOLVED' && now < raid.resolvedAt + day) || raid.status === 'LOCKED' || raid.status === 'COMMITTED'))) {
-    reject('Pair cooldown is active.');
+    reject('You two raided too recently. Try again in a day.');
   }
   if (beacon.overnightWindow === null && (!Number.isInteger(input.trapSlot) || input.trapSlot! < 0 || input.trapSlot! >= 6)) reject('Choose a defender trap slot.');
   const pact = Object.entries(state.pacts ?? {}).find(([, item]) =>
     item.endAt > now && item.members.includes(attacker) && item.members.includes(defender));
-  if (pact && !input.breakPact) reject('An active Pact protects this pair.');
+  if (pact && !input.breakPact) reject('You have a Pact with this player. Break it to raid them.');
   const baseReserve = raidPercent(fruit.suncoins, 25);
   const guard = b.guards?.find(item => now < item.armedAt + day);
   let next = saveRaid({ ...state, accounts: { ...state.accounts, [attacker]: { ...a, charges: a.charges - 1 } } }, {
@@ -233,7 +233,7 @@ export function raidLocks(raid: Raid, now: number) {
 
 export function startRaidGame(state: RaidState, id: string, now: number, random: RandomSource): RaidState {
   const raid = state.raids[id];
-  if (raid?.status !== 'COMMITTED' || raid.game || now < raid.commitAt || now >= raid.commitAt + 10 * minute) reject('Play window closed.');
+  if (raid?.status !== 'COMMITTED' || raid.game || now < raid.commitAt || now >= raid.commitAt + 10 * minute) reject('This raid isn’t open to play.');
   return saveRaid(state, { ...raid, game: { startAt: now, vines: createRaidBoard(raid.window !== null, random, raid.trapSlot), cuts: [] } });
 }
 
@@ -278,7 +278,7 @@ function finishRaid(state: RaidState, raid: Extract<Raid, { status: 'COMMITTED' 
 export function cutRaidVine(state: RaidState, id: string, slot: number, now: number): RaidResult {
   const raid = state.raids[id];
   if (raid?.status !== 'COMMITTED' || !raid.game || now < raid.game.startAt || now >= raid.game.startAt + 20_000 ||
-      !Number.isInteger(slot) || !raid.game.vines[slot] || raid.game.cuts.includes(slot)) reject('Invalid cut.');
+      !Number.isInteger(slot) || !raid.game.vines[slot] || raid.game.cuts.includes(slot)) reject('You can’t cut that vine.');
   const game = { ...raid.game, cuts: [...raid.game.cuts, slot] };
   const updated = { ...raid, game };
   return game.cuts.length === 3 || game.vines[slot]!.kind === 'trap' ?
@@ -287,9 +287,9 @@ export function cutRaidVine(state: RaidState, id: string, slot: number, now: num
 
 export function resolveRaid(state: RaidState, id: string, now: number, quit = false): RaidResult {
   const raid = state.raids[id];
-  if (raid?.status !== 'COMMITTED' || now < raid.commitAt) reject('Raid cannot resolve.');
+  if (raid?.status !== 'COMMITTED' || now < raid.commitAt) reject('This raid isn’t finished yet.');
   if (raid.game ? (now < raid.game.startAt || (!quit && now < raid.game.startAt + 20_000)) :
-      now < raid.commitAt + 10 * minute) reject('Raid is still playable.');
+      now < raid.commitAt + 10 * minute) reject('This raid is still going.');
   const resolvedAt = raid.game ? Math.min(now, raid.game.startAt + 20_000) : raid.commitAt + 10 * minute;
   return finishRaid(state, raid, resolvedAt);
 }
@@ -308,9 +308,9 @@ export function earnRaidShield(state: RaidState, id: string, now: number): RaidS
 
 export function shieldRaid(state: RaidState, id: string, now: number): RaidState {
   const raid = state.raids[id];
-  if (raid?.status !== 'LOCKED' || now >= raid.commitAt) reject('Shield must activate before commit.');
+  if (raid?.status !== 'LOCKED' || now >= raid.commitAt) reject('Too late to shield. The raid already started.');
   const account = accountAt(state, raid.defender);
-  if (account.shields < 1 || now < (account.lastShieldActivated ?? -Infinity) + 4 * hour) reject('Shield unavailable.');
+  if (account.shields < 1 || now < (account.lastShieldActivated ?? -Infinity) + 4 * hour) reject('No shield ready. You can use one every 4 hours.');
   return cancelRaid({ ...state, accounts: { ...state.accounts, [raid.defender]: {
     ...account, shields: account.shields - 1, lastShieldActivated: now,
   } } }, raid, 'shield');
@@ -318,11 +318,11 @@ export function shieldRaid(state: RaidState, id: string, now: number): RaidState
 
 export function settleRaidFruit(state: RaidState, fruitId: string, terminal: TerminalState, now: number, fee = 0): RaidResult {
   const fruit = state.fruits[fruitId];
-  if (!fruit || fruit.terminal) reject('Fruit is unavailable.');
+  if (!fruit || fruit.terminal) reject('This plant is already gone.');
   assertMoney(fee);
   assertMoney(fruit.releasedTransfers);
   const raids = Object.values(state.raids).filter(raid => raid.fruitId === fruitId);
-  if (raids.some(raid => raidLocks(raid, now).harvestDisabled)) reject('Resolve the committed raid before settlement.');
+  if (raids.some(raid => raidLocks(raid, now).harvestDisabled)) reject('This plant is being raided. Wait for the raid to end.');
   let next = state;
   const postings: LedgerPosting[] = [];
   let harvestedClaims = 0;
@@ -396,9 +396,9 @@ export function earnNpcRaidReward(state: RaidState, rewardId: string, attacker: 
 }
 
 export function createRaidPact(state: RaidState, a: string, b: string, now: number): RaidState {
-  if (a === b || !raidEligible(accountAt(state, a), accountAt(state, b), now)) reject('Pact members must be raid eligible.');
+  if (a === b || !raidEligible(accountAt(state, a), accountAt(state, b), now)) reject('You can’t make a Pact with this player yet.');
   if (Object.values(state.pacts ?? {}).some(pact => (pact.members.includes(a) || pact.members.includes(b)) &&
-      now < pact.endAt + RAID.pact.cooldownDays * day)) reject('A Pact or its cooldown is active.');
+      now < pact.endAt + RAID.pact.cooldownDays * day)) reject('One of you has a Pact, or had one in the last 7 days.');
   const members: [string, string] = a < b ? [a, b] : [b, a];
   return { ...state, pacts: { ...state.pacts, [JSON.stringify(members)]: { members, startAt: now, endAt: now + 7 * day } } };
 }
@@ -472,15 +472,15 @@ export function verifyRaidSos(defender: string, tap: RaidSosVerification): boole
 
 export function reinforceRaid(state: RaidState, id: string, tap: RaidSosVerification, tokenExpiresAt: number, now: number): RaidState {
   const raid = state.raids[id];
-  if (!raid || now >= tokenExpiresAt || !verifyRaidSos(raid.defender, tap)) reject('SOS tap could not be verified.');
+  if (!raid || now >= tokenExpiresAt || !verifyRaidSos(raid.defender, tap)) reject('That tap didn’t count. Try again.');
   if (raid.status === 'LOCKED' && now < raid.commitAt) return extendRaid(state, id, now, true);
-  if (raid.status === 'CANCELLED' || raid.revenge) reject('No Revenge Assist may be attached.');
+  if (raid.status === 'CANCELLED' || raid.revenge) reject('You can’t send a Revenge Assist for this raid.');
   if (raid.status !== 'RESOLVED') {
     if (state.pendingAssists?.[id]) return state;
     return { ...state, pendingAssists: { ...state.pendingAssists, [id]: true } };
   }
   const receipt = state.receipts[id];
-  if (!receipt || now >= receipt.issuedAt + day || !revengeValid(receipt, now)) reject('Revenge Assist expired.');
+  if (!receipt || now >= receipt.issuedAt + day || !revengeValid(receipt, now)) reject('It’s too late to send a Revenge Assist.');
   if (receipt.assist) return state;
   return { ...state, receipts: { ...state.receipts, [id]: { ...receipt, assist: true } } };
 }

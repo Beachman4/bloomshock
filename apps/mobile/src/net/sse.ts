@@ -68,9 +68,9 @@ export function connectEvents(options: EventStreamOptions): () => void {
       const sentAt = api.clock.wallTime();
       const response = await options.fetchStream(url, { headers, signal: abort.signal });
       api.clock.observe(response.headers.get('X-Server-Time-Ms'), sentAt, api.clock.wallTime());
-      if (!response.ok) throw new ApiError(response.status, 'EVENT_STREAM_HTTP', `Event stream returned HTTP ${response.status}.`);
+      if (!response.ok) throw new ApiError(response.status, 'EVENT_STREAM_HTTP', `Lost the live connection (${response.status}).`);
       if (!response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream') || !response.body) {
-        throw new ApiProtocolError('Expected a streamed event response.');
+        throw new ApiProtocolError('Lost the live connection.');
       }
       const read = response.body.getReader();
       const decode = new TextDecoder();

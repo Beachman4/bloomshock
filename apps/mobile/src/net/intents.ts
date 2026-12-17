@@ -28,7 +28,7 @@ export class IntentJournal {
     const decoded: unknown = JSON.parse(raw);
     if (!Array.isArray(decoded) || decoded.some(entry => typeof entry?.path !== 'string' ||
         !durableMutation(entry.path) || typeof entry.body !== 'string' || typeof entry.key !== 'string')) {
-      throw new Error('Saved actions could not be read. Try again before spending or using a charge.');
+      throw new Error('We couldn’t check your last action. Try again before you spend anything.');
     }
     return decoded;
   }

@@ -13,27 +13,27 @@ it('opens an invite with the code, attributed app link, and Daily Storm practice
 
   expect(screen.getByRole('heading', { name: /invited to bloomshock/i })).toBeTruthy();
   expect(screen.getByText(inviteCode)).toBeTruthy();
-  const appLink = screen.getByRole('link', { name: 'Get or open Bloomshock' }) as HTMLAnchorElement;
+  const appLink = screen.getByRole('link', { name: 'Open Bloomshock' }) as HTMLAnchorElement;
   const url = new URL(appLink.href);
   expect(url.host).toBe('example.onelink.me');
   expect(url.searchParams.get('pid')).toBe('bloomshock_web');
   expect(url.searchParams.get('deep_link_value')).toBe('invite');
   expect(url.searchParams.get('deep_link_sub1')).toBe(inviteCode);
   expect(url.searchParams.get('af_dp')).toBe('bloomshock://invite/' + inviteCode);
-  expect(screen.getByRole('link', { name: 'Play Daily Storm practice' }).getAttribute('href')).toBe(dailyLink());
+  expect(screen.getByRole('link', { name: 'Play Daily Storm' }).getAttribute('href')).toBe(dailyLink());
 });
 
 it('preserves the invite through the install fallback', () => {
   vi.stubEnv('VITE_ONELINK_URL', '');
   const { unmount } = render(<App path={'/invite/' + inviteCode} />);
-  const fallback = screen.getByRole('link', { name: 'Get or open Bloomshock' }).getAttribute('href');
+  const fallback = screen.getByRole('link', { name: 'Open Bloomshock' }).getAttribute('href');
   expect(fallback).toBe('/get?invite=' + inviteCode);
   unmount();
   const currentUrl = location.href;
   history.replaceState(null, '', fallback);
   try {
     render(<App />);
-    expect(screen.getByRole('link', { name: 'Open Bloomshock with invite' }).getAttribute('href'))
+    expect(screen.getByRole('link', { name: 'Open my invite' }).getAttribute('href'))
       .toBe('bloomshock://invite/' + inviteCode);
   } finally {
     history.replaceState(null, '', currentUrl);
@@ -53,9 +53,10 @@ it.each([
   expect(screen.getByRole('heading', { name: title })).toBeTruthy();
   expect(screen.queryByText('Draft awaiting legal review')).toBeNull();
   const main = screen.getByRole('main');
-  for (const subject of ['guest account', 'RevenueCat', 'App Store', 'Google Play', 'AdMob', 'UMP', 'ATT', 'telemetry', 'push']) {
+  for (const subject of ['guest account', 'RevenueCat', 'App Store', 'Google Play', 'AdMob', 'UMP', 'ATT', 'push']) {
     expect(main.textContent).toContain(subject);
   }
+  expect(main.textContent).toContain(path === '/privacy' ? 'Analytics' : 'analytics');
   expect(main.querySelector('a[href="/delete-account"]')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Delete account' }).getAttribute('href')).toBe('/delete-account');
   expect(screen.getByRole('contentinfo').querySelector('a[href="mailto:moderation@bloomshock.the9grounds.com"]')).toBeTruthy();
@@ -106,8 +107,8 @@ it('explains which account information is missing before sending a request', () 
 it.each([
   [429, { error: 'RATE_LIMITED' }, 'Too many requests'],
   [400, { error: 'INVALID_REQUEST' }, 'Check the email address'],
-  [503, {}, 'couldn’t confirm receipt'],
-  [202, { requestId: 'incomplete' }, 'couldn’t confirm receipt'],
+  [503, {}, 'couldn’t tell if your request went through'],
+  [202, { requestId: 'incomplete' }, 'couldn’t tell if your request went through'],
 ])('shows a retryable error for a %s deletion response', async (status, body, message) => {
   vi.stubGlobal('fetch', vi.fn(async () => json(status, body)));
   render(<App path="/delete-account" />);

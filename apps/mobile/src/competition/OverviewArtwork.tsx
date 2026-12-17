@@ -32,7 +32,7 @@ export function CompetitionHero({ title, guild = false, children }: { title: str
 
 export function VirtualPool() {
   return <Surface tone="raised" style={styles.panel}>
-    <Label>Shared virtual pool</Label>
+    <Label>Everyone gets these</Label>
     <View style={styles.poolLegend}>
       {Object.entries(poolNames).map(([kind, name]) => <Footnote key={kind} style={styles.poolCount}>
         {poolPieces.filter(piece => piece.kind === kind).length} {name}
@@ -52,14 +52,14 @@ export function AttemptBudget({ cap, remaining, resetsAt, now }: {
 }) {
   return <>
     <View style={styles.budgetHeading}>
-      <Label>Attempts</Label>
+      <Label>Today’s runs</Label>
       <Footnote style={styles.gold}>Resets in {formatCountdown(resetsAt, now)}</Footnote>
     </View>
     <View style={[styles.pips, cap <= 3 && styles.shortPips]} importantForAccessibility="no-hide-descendants">
       {Array.from({ length: cap }, (_, index) => <View key={index}
         style={[styles.pip, remaining !== undefined && index >= cap - remaining && styles.availablePip]} />)}
     </View>
-    <Footnote>{remaining === undefined ? `${cap} ranked attempts per day` : `${remaining} of ${cap} ranked attempts left`}</Footnote>
+    <Footnote>{remaining === undefined ? `Up to ${cap} ranked runs a day` : `${remaining} of ${cap} ranked runs left`}</Footnote>
   </>;
 }
 
@@ -112,8 +112,8 @@ export function GuildMilestones({ guild, needsGuild }: { guild: GuildCupStatus['
         </View>;
       })}
     </View>
-    <Footnote>{guild ? 'Calculated with a minimum guild size.'
-      : needsGuild ? 'Join a guild to see its progress.' : 'Connect to see your guild’s progress.'}</Footnote>
+    <Footnote>{guild ? 'Very small guilds are counted as larger ones.'
+      : needsGuild ? 'Join a guild to see its progress.' : 'Go online to see your guild’s progress.'}</Footnote>
   </Surface>;
 }
 
@@ -123,11 +123,11 @@ export function Standings({ guild = false, entries, viewerId, offline }: {
 }) {
   return <Surface tone="raised" style={styles.panel}>
     <Label>{guild ? 'Guild leaderboard' : 'Season leaderboard'}</Label>
-    {guild && <Footnote>Ranked by points per gardener. A minimum guild size applies.</Footnote>}
+    {guild && <Footnote>Ranked by points per gardener. Very small guilds are counted as larger ones.</Footnote>}
     {!entries?.length ? <View style={styles.emptyStandings}>
       <View style={styles.medallion}><Icon name={guild ? 'guild' : 'trophy'} size={22} color={colors.emerald} /></View>
-      <Body style={styles.center}>{offline ? 'Standings are offline' : entries ? 'No scores yet' : 'Standings unavailable'}</Body>
-      {offline && <Footnote style={styles.center}>Reconnect to see season rankings.</Footnote>}
+      <Body style={styles.center}>{offline ? 'You’re offline' : entries ? 'No scores yet' : 'Rankings didn’t load'}</Body>
+      {offline && <Footnote style={styles.center}>Reconnect to see the rankings.</Footnote>}
     </View> : entries.map(entry => {
       const viewer = entry.id === viewerId;
       return <View key={entry.id} style={[styles.standing, viewer && styles.viewer]} accessible

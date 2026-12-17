@@ -52,8 +52,8 @@ export function verifySession(secret: string, token: string, nowMs: number): str
 }
 
 export function assertAccountActive(account: AccountsRow): void {
-  if (account.deleted_at !== null) throw new HttpError(401, 'INVALID_SESSION', 'A valid bearer token is required.');
-  if (account.ejected_at !== null) throw new HttpError(403, 'ACCOUNT_EJECTED', 'This account has been ejected.');
+  if (account.deleted_at !== null) throw new HttpError(401, 'INVALID_SESSION', 'Your session expired. Restart the app to sign back in.');
+  if (account.ejected_at !== null) throw new HttpError(403, 'ACCOUNT_EJECTED', 'This account has been banned.');
 }
 
 export function sessionAccountId(authorization: string | undefined, secret: string, nowMs: number): string | null {
@@ -70,9 +70,9 @@ export function registerAuth(app: FastifyInstance, deps: AppDeps): void {
     const authorization = request.headers.authorization;
     if (!authorization) return;
     const id = sessionAccountId(authorization, deps.config.jwtSecret, deps.clock.now());
-    if (!id) throw new HttpError(401, 'INVALID_SESSION', 'A valid bearer token is required.');
+    if (!id) throw new HttpError(401, 'INVALID_SESSION', 'Your session expired. Restart the app to sign back in.');
     const account = await deps.store.read(reader => reader.get('accounts', id));
-    if (!account) throw new HttpError(401, 'INVALID_SESSION', 'A valid bearer token is required.');
+    if (!account) throw new HttpError(401, 'INVALID_SESSION', 'Your session expired. Restart the app to sign back in.');
     assertAccountActive(account);
     request.account = account;
     const observation = request.ip ? networks.record(id, request.ip) : undefined;

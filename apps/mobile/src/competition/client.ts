@@ -32,7 +32,7 @@ function decodePool(value: unknown) {
   });
   const byId = new Map(pool.map(piece => [piece.virtualId, piece.kind]));
   if (pool.length !== competitionPool.length || competitionPool.some(piece => byId.get(piece.virtualId) !== piece.kind)) {
-    throw new ApiProtocolError('The competition pool could not load.');
+    throw new ApiProtocolError('The pieces didn’t load. Try again.');
   }
   return pool;
 }
@@ -220,7 +220,7 @@ export function decodeCompetitionResult(value: unknown, kind: CompetitionKind): 
 
 export function submitCompetition(api: ApiClient, kind: CompetitionKind, body: CompetitionRequest, idempotencyKey: string) {
   if (body.placements.length === 0) {
-    throw new ApiError(422, 'NO_SPECIMENS', 'Place at least one piece before submitting an attempt.');
+    throw new ApiError(422, 'NO_SPECIMENS', 'Place at least one piece first.');
   }
   const path = kind === 'championship' ? '/v1/championship/attempt' : '/v1/guild-cup/contribute';
   return api.request(path, value => {

@@ -11,7 +11,7 @@ export const weatherMark: Record<Storm['weather'], string> = {
   clear: '☉', rain: '☂', lightning: 'ϟ', frost: '❄', blood_moon: '◒', aurora: '≋',
 };
 const shortWeather: Record<Storm['weather'], string> = {
-  clear: 'Clr', rain: 'Rain', lightning: 'Ltg', frost: 'Frost', blood_moon: 'Moon', aurora: 'Aur',
+  clear: 'Clear', rain: 'Rain', lightning: 'Bolt', frost: 'Frost', blood_moon: 'Moon', aurora: 'Aur',
 };
 
 export function BoardView({ board, selected, choose }: {
@@ -79,9 +79,9 @@ export function Forecast({ forecast, attempt, current }: {
   }, [board, forecast, placement, storms]);
 
   return <section className="forecast" aria-labelledby="forecast-title">
-    <div className="compact-heading"><h3 id="forecast-title">Storm forecast</h3><span>Wind comes from the named direction</span></div>
+    <div className="compact-heading"><h3 id="forecast-title">Storm forecast</h3><span>Letters show where the wind comes from</span></div>
     <table>
-      <caption className="sr-only">Projected shatter odds for each held bed across five storms, assuming survival</caption>
+      <caption className="sr-only">Chance each plant shatters in each of the five storms if you hold it</caption>
       <thead><tr><th scope="col"><span className="sr-only">Bed</span></th>
         {forecast.map((storm, index) => <th scope="col" key={storm.weather}
           aria-current={index === current ? 'step' : undefined}>
@@ -96,11 +96,11 @@ export function Forecast({ forecast, attempt, current }: {
         {projections.map(({ odds, active }, index) => {
           const percent = active.has(cell) ? odds.get(cell) ?? 0 : undefined;
           return <td key={index} className={(index === current ? 'current ' : '') + (percent ? 'risk' : '')}>
-            {percent === undefined ? <span aria-label="No live bed">—</span> : percent + '%'}
+            {percent === undefined ? <span aria-label="No plant left">—</span> : percent + '%'}
           </td>;
         })}
       </tr>)}</tbody>}
     </table>
-    <p className="forecast-note">{cells.length ? 'Shatter odds if held and still alive' : 'Place a plant to see its exact shatter odds'}</p>
+    <p className="forecast-note">{cells.length ? 'Chance to shatter if you hold' : 'Place a plant to see its shatter odds'}</p>
   </section>;
 }

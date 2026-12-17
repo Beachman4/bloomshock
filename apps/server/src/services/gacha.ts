@@ -53,7 +53,7 @@ async function gachaRegion(deps: AppDeps, ip: string, trustedCountry?: string) {
 function assertGachaRegion(deps: AppDeps, region: string | undefined) {
   if (!deps.config.gachaRegions.length) return;
   if (!region || !deps.config.gachaRegions.includes(region.toUpperCase())) {
-    throw new HttpError(403, 'HATCH_REGION_UNAVAILABLE', 'The Hatchery is unavailable in your region.');
+    throw new HttpError(403, 'HATCH_REGION_UNAVAILABLE', 'The Hatchery isn’t available in your region.');
   }
 }
 
@@ -66,7 +66,7 @@ export async function getDisclosures(deps: AppDeps, accountId: string, ip: strin
   const localizedPrice = formatter.format(GACHA.dewdropsPerPull) + ' 💧';
   return deps.store.read(async tx => {
     const wallet = await tx.get('wallets', accountId);
-    if (!wallet) throw new HttpError(404, 'WALLET_NOT_FOUND', 'The wallet is unavailable.');
+    if (!wallet) throw new HttpError(404, 'WALLET_NOT_FOUND', 'We couldn’t load your balance. Try again.');
     const { state, pity } = await loadHatch(tx, wallet);
     const targets = incompleteMythics(state);
     if (hatchBannerLocked(state)) return {
@@ -115,7 +115,7 @@ async function checkSpendLimit(tx: Transaction, deps: AppDeps, accountId: string
     account_id: accountId, currency: 'dewdrops', subledger: 'purchased', reason: 'hatch_pull',
   }, { gt: { created_at: dayStart - 1 } });
   const spent = rows.reduce((sum, row) => sum - row.delta, 0);
-  if (spent + reserved > cap) throw new HttpError(409, 'HATCH_SPEND_LIMIT', 'This pull would exceed the daily spending limit.');
+  if (spent + reserved > cap) throw new HttpError(409, 'HATCH_SPEND_LIMIT', 'That pull goes over your daily spending limit.');
 }
 
 // Other (unrestricted) ticket grants are consumed first. Remaining purchase grants are consumed oldest first.

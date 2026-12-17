@@ -3,8 +3,8 @@ import type { StringStorage } from '../platform/storage';
 
 export const gardenTourStops = [
   { tab: 'shop', title: 'Seed Shop', description: 'Restock seeds between storms' },
-  { tab: 'daily-storm', title: 'Daily Storm', description: `Compete on today's seeded ${DAILY_STORM.rows}×${DAILY_STORM.columns} board` },
-  { tab: 'hatchery', title: 'Hatchery', description: 'Hatch rare storm companions' },
+  { tab: 'daily-storm', title: 'Daily Storm', description: `Take on today’s ${DAILY_STORM.rows}×${DAILY_STORM.columns} board` },
+  { tab: 'hatchery', title: 'Hatchery', description: 'Hatch rare storm pets' },
 ] as const;
 
 type TourState = 0 | 1 | 2 | 'done' | undefined;

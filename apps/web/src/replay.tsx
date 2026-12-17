@@ -98,7 +98,7 @@ function Preview({ replay }: { replay: ReplayView }) {
     <button type="button" className="button secondary" disabled={reduced} onClick={() => {
       if (playing) setStart(undefined);
       else { setStep(-1); setStart(performance.now()); }
-    }}>{reduced ? 'Static preview' : playing ? 'Stop preview' : 'Play preview'}</button>
+    }}>{reduced ? 'Motion is off' : playing ? 'Stop preview' : 'Play preview'}</button>
   </div>;
 }
 
@@ -127,7 +127,7 @@ export function Replay({ code }: { code: string }) {
     });
     return () => controller.abort();
   }, [code]);
-  if (state === 'loading') return <PageMessage title="Opening the replay"><p role="status">Looking up the specimen…</p></PageMessage>;
+  if (state === 'loading') return <PageMessage title="Loading replay"><p role="status">Finding the plant…</p></PageMessage>;
   if (state === 'missing') return <NotFound title="Replay not found" />;
 
   const { data } = state;
@@ -146,11 +146,11 @@ export function Replay({ code }: { code: string }) {
       {data.reactions.length > 0 && <ul className="reaction-list" aria-label="Reactions">
         {data.reactions.map((id, i) => <li key={id + i}><span aria-hidden="true">✧</span> {reactionLabel(id)}</li>)}
       </ul>}
-      {state.example && <p className="notice">{code === 'sample' ? 'This is a sample replay with engine-calculated stats.'
-        : 'Replay service unavailable. This is a sample replay with engine-calculated stats.'}</p>}
+      {state.example && <p className="notice">{code === 'sample' ? 'This is a sample replay.'
+        : 'We couldn’t load this replay, so here’s a sample.'}</p>}
       <a className="button primary" href={installLink('replay', state.example ? undefined : code)}
         onClick={() => emit('replay', code, { event: 'install_from_share' })}>Get Bloomshock <span aria-hidden="true">↗</span></a>
-      {!state.example && <p className="subtle">Earn a paired cosmetic frame with your inviter after your first voluntary three-stack harvest.</p>}
+      {!state.example && <p className="subtle">Harvest your first three-strike plant, and you and your friend both get a matching frame.</p>}
     </section>
   </main></>;
 }

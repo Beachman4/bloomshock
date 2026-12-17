@@ -29,7 +29,7 @@ export async function recordAccountDeletionRequest(deps: AppDeps, input: Account
     domain.includes('.') && domain.split('.').every(label => /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label));
   if (!validEmail || (!accountId && !handle) ||
       [email, accountId, handle, input.reason].some(value => value?.includes('\0'))) {
-    throw new HttpError(400, 'INVALID_DELETION_REQUEST', 'Provide a valid email and an account ID or handle.');
+    throw new HttpError(400, 'INVALID_DELETION_REQUEST', 'Enter a valid email and your account ID or handle.');
   }
   const requestId = deps.ids.next();
   const receivedAtMs = deps.clock.now();
@@ -72,16 +72,16 @@ export function publicReplay(deps: AppDeps, code: string, viewerId?: string) {
     const row = await tx.get('share_replays', code);
     const now = deps.clock.now();
     if (!row || (row.expires_at !== null && row.expires_at <= now)) {
-      throw new HttpError(404, 'REPLAY_NOT_FOUND', 'This replay is unavailable.');
+      throw new HttpError(404, 'REPLAY_NOT_FOUND', 'This replay is gone or private.');
     }
     const [job] = await tx.find('replay_exports', { share_code: code, status: 'ready' }, { limit: 1 });
     if (job?.account_id === row.account_id && replayExpired(deps, job, row.created_at)) {
-      throw new HttpError(404, 'REPLAY_NOT_FOUND', 'This replay is unavailable.');
+      throw new HttpError(404, 'REPLAY_NOT_FOUND', 'This replay is gone or private.');
     }
     const account = await tx.get('accounts', row.account_id);
     if (!account || account.ejected_at !== null || account.deleted_at !== null || account.privacy_enabled ||
       (viewerId && await isBlocked(tx, viewerId, row.account_id))) {
-      throw new HttpError(404, 'REPLAY_NOT_FOUND', 'This replay is unavailable.');
+      throw new HttpError(404, 'REPLAY_NOT_FOUND', 'This replay is gone or private.');
     }
     const log = row.event_log && typeof row.event_log === 'object' && !Array.isArray(row.event_log)
       ? Object.fromEntries(Object.entries(row.event_log)) : {};

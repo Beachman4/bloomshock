@@ -39,7 +39,7 @@ export function AccountDeletion() {
     } else if (result.kind === 'error') {
       setError('We couldn’t accept your request. Check the email address and account details, then try again.');
     } else {
-      setError('We couldn’t confirm receipt of your request. Try again in a few minutes.');
+      setError('We couldn’t tell if your request went through. Try again in a few minutes.');
     }
   }
 
@@ -62,7 +62,7 @@ export function AccountDeletion() {
       </>}
     </div>
     {!receipt && <>
-      <p>Use this form if you can’t access the app. We use your contact email and account details to verify ownership and process your request.</p>
+      <p>Use this form if you can’t access the app. We use your email and account details to check the account is yours and handle your request.</p>
       <form className="deletion-form" aria-labelledby="deletion-form-heading" onSubmit={submit}>
         <label htmlFor="deletion-email">Contact email (required)</label>
         <input id="deletion-email" name="email" type="email" autoComplete="email" maxLength={254} required />

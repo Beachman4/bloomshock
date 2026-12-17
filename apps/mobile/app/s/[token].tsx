@@ -8,5 +8,5 @@ const SosLanding = lazy(() => import('../../src/links/SosLanding'));
 
 export default function SosLink() {
   const { token } = useLocalSearchParams<{ token: string }>();
-  return validPublicCode(token) ? <TutorialGate><Suspense fallback={null}><SosLanding token={token} /></Suspense></TutorialGate> : <Screen><Notice>SOS link unavailable.</Notice></Screen>;
+  return validPublicCode(token) ? <TutorialGate><Suspense fallback={null}><SosLanding token={token} /></Suspense></TutorialGate> : <Screen><Notice>This SOS link doesn’t work.</Notice></Screen>;
 }

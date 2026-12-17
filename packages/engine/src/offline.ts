@@ -144,7 +144,7 @@ export interface LoginOptions {
 
 export function resolveLoginChoice(initial: OfflineState, choice: 'harvest' | 'hold', options: LoginOptions) {
   const { state, prompt } = nextLoginPrompt(initial, options.nowMs);
-  if (!prompt) throw new EngineError('NO_QUEUED_STRIKE', 'There is no eligible queued strike.');
+  if (!prompt) throw new EngineError('NO_QUEUED_STRIKE', 'There’s no strike waiting on this plant.');
   const strike = prompt.strike;
   const epochId = strike.epoch.id;
   const priorCells = state.loginProgress?.epochId === epochId ? state.loginProgress.cells : [];

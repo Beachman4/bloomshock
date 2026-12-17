@@ -177,7 +177,7 @@ it('offers the canonical legal links and only deletes the account after destruct
   renderToStaticMarkup(createElement(SettingsScreen));
   const press = (label: string) => native.button.mock.calls.find(([button]) => button.label === label)![0].onPress();
   press('Privacy Policy');
-  press('Terms');
+  press('Terms of Service');
   press('moderation@bloomshock.the9grounds.com');
   expect(native.openURL.mock.calls.flat()).toEqual([
     'https://bloomshock.the9grounds.com/privacy', 'https://bloomshock.the9grounds.com/terms', 'mailto:moderation@bloomshock.the9grounds.com',

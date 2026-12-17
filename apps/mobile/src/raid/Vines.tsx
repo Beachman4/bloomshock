@@ -151,9 +151,9 @@ function VineArt({ tell, elapsed, slot, cut, reducedMotion, size, height, left, 
 }
 
 const tellNotes = {
-  real: 'Likely rich',
-  trap: 'Risks the haul',
-  decoy: 'Wastes a cut',
+  real: 'Probably real',
+  trap: 'Could be a trap',
+  decoy: 'Probably a decoy',
 };
 
 function RaidTellLegend({ ready, art }: { ready: boolean; art: RaidPreviewArt | undefined }) {
@@ -171,7 +171,7 @@ function RaidTellLegend({ ready, art }: { ready: boolean; art: RaidPreviewArt | 
         <Body style={styles.detail}>{tellNotes[tell]}</Body>
       </View>)}
     </View>
-    <Body style={styles.detail}>Tells are right {Math.round(RAID.vines.tellProbability * 10)} times in 10.</Body>
+    <Body style={styles.detail}>These signs are right {Math.round(RAID.vines.tellProbability * 10)} times out of 10.</Body>
   </View>;
 }
 
@@ -245,7 +245,7 @@ export function RaidVines({ game, now, reveals, reserve, busy, compact, paused =
         const cut = cutLabel(slot);
         return <Pressable key={slot} accessibilityRole="button"
           accessibilityLabel={'Vine ' + (slot + 1) + ', ' + (cut ?? descriptions[tell])}
-          accessibilityHint={cut ? undefined : 'A tell can mislead'}
+          accessibilityHint={cut ? undefined : 'This vine could fool you'}
           disabled={!ready || Boolean(cut) || Boolean(busy) || expired} onPress={() => onCut(slot)}
           style={[styles.vine, { width: size, height: rowHeight, paddingTop: artHeight,
             left: slot % 3 * (size + space.xs), top: Math.floor(slot / 3) * (rowHeight + space.xs) }]}>
@@ -263,8 +263,8 @@ export function RaidVines({ game, now, reveals, reserve, busy, compact, paused =
       {reserve !== undefined && <Body accessibilityLiveRegion="polite">
         Haul · {Math.floor(reserve * percent / 100)} <CurrencyGlyph kind="suncoins" />
       </Body>}
-      <Body style={compact && styles.detail}>Cut deeper to grow your haul, or escape before tripping a trap.</Body>
-      {compact ? <RaidTellLegend ready={ready} art={previewArt} /> : <Body muted>Tells can mislead. Decoys cost a cut. Traps lose the haul.</Body>}
+      <Body style={compact && styles.detail}>Each real vine grows your haul. Hit a trap and you lose it all.</Body>
+      {compact ? <RaidTellLegend ready={ready} art={previewArt} /> : <Body muted>Vines can fool you. Decoys waste a cut.</Body>}
       {onRun && <Button cue={false} label="Run now" variant="secondary" disabled={Boolean(busy) || expired} onPress={onRun} />}
     </View>
   </View>;

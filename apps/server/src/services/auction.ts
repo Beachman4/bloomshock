@@ -22,12 +22,12 @@ const rollingWeek = 7 * dayMs;
 const npcCollector: AuctionBidder = { kind: 'npc', id: 'collector-house' };
 
 function missing(): never {
-  throw new HttpError(404, 'AUCTION_NOT_FOUND', 'The listing is unavailable.');
+  throw new HttpError(404, 'AUCTION_NOT_FOUND', 'This auction is gone.');
 }
 
 async function treasuryFor(tx: Transaction, seasonId: string) {
   const record = await tx.get('auction_treasury', seasonId, { forUpdate: true });
-  if (!record) throw new HttpError(409, 'TREASURY_UNAVAILABLE', 'The seasonal auction Treasury is unavailable.');
+  if (!record) throw new HttpError(409, 'TREASURY_UNAVAILABLE', 'Auctions are closed right now.');
   return record;
 }
 
@@ -210,7 +210,7 @@ async function makeBid(tx: Transaction, deps: AppDeps, scope: Awaited<ReturnType
   });
   const band = priceBand(trophy.species_id, trophy.appraisal);
   if (bidder.kind === 'npc' && (!band || previous?.npc_id === bidder.id)) {
-    throw new HttpError(409, 'NPC_BID_UNAVAILABLE', 'No Treasury bid is available.');
+    throw new HttpError(409, 'NPC_BID_UNAVAILABLE', 'Collectors aren’t bidding on this one.');
   }
   const max = maxBid ?? Math.min(loaded.state.treasury, band?.max ?? 0);
   const result = bidAuction(loaded.state, listing.id, bidder, max, now, priceBand);

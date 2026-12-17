@@ -86,7 +86,7 @@ export function championshipAttempt(deps: AppDeps, accountId: string, key: strin
     const now = deps.clock.now();
     return withIdempotency(tx, { accountId, scope: 'championship.attempt', key, body: competitiveJson(input), nowMs: now }, async () => {
       if (utcDay(now - account.created_at) < settings.unlockDay) {
-        throw new HttpError(409, 'CHAMPIONSHIP_LOCKED', 'Championship unlocks on account Day 4.');
+        throw new HttpError(409, 'CHAMPIONSHIP_LOCKED', 'Championship unlocks on Day 4.');
       }
       requireHandle(account);
       const season = await requireSeason(tx, now);

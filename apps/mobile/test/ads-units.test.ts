@@ -16,7 +16,7 @@ it('keeps valid placements available when other production units are missing, ma
   });
   expect(units.harvest_bonus).toEqual({ unitId: harvest, testUnit: false });
   for (const unit of [units.incubator_boost, units.contract_fragment, units.post_raid_shield]) {
-    expect(unit).toMatchObject({ testUnit: false, reason: 'Rewarded ads are unavailable for this reward.' });
+    expect(unit).toMatchObject({ testUnit: false, reason: 'Ads aren’t available for this reward.' });
   }
 });
 

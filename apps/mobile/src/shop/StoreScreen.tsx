@@ -30,7 +30,7 @@ const productIds = catalog.filter(entry => entry.group !== 'Contextual offers' |
   .flatMap(entry => selectableProductIds(entry));
 const greenhouse = SKU_REGISTRY.bs_gh_pass_999;
 const season = SKU_REGISTRY.bs_season_1499;
-const monumentCopy = 'Sponsors are engraved on the donor plaque as repeat purchases upgrade the permanent Monument through Tier X. At Tier X, further purchases are sponsorship-only. They add a commemorative Prismatic Storm and a dated Honor Roll engraving without upgrading the Monument.';
+const monumentCopy = 'Each purchase raises your guild’s permanent Monument one tier, up to Tier X, and engraves your name on it. At Tier X the Monument is complete. Later purchases are sponsorship only: a Prismatic Storm and a dated Honor Roll engraving, with no further upgrade.';
 const packRows = Array.from({ length: Math.ceil(dewdropPacks.length / 2) }, (_, index) =>
   dewdropPacks.slice(index * 2, index * 2 + 2));
 type Reservation = ReturnType<typeof decodeTotemReservation>;
@@ -41,29 +41,29 @@ function recoveredReservation(accountId: string | undefined) {
   catch { return; }
 }
 
-const renewalCopy = `Auto-renews every ${greenhouse.renewalDays} days at the displayed subscription price until cancelled. Manage renewal or cancel through your app store.`;
+const renewalCopy = `Auto-renews every ${greenhouse.renewalDays} days at the price shown until you cancel. Manage or cancel anytime in your app store account.`;
 const greenhousePerks: readonly { icon: IconName; text: string }[] = [
-  { icon: 'dome', text: `${greenhouse.entitlements.exhibitionRows.count} display-only Exhibition Rows. No extra growing beds. Shelved trophies return to the Vault if the pass lapses.` },
-  { icon: 'jar', text: `${BELL_JAR.pass.slots} Bell Jar slots for ${BELL_JAR.pass.expiryHours} hours each.` },
-  { icon: 'dewdrop', text: `Claim ${greenhouse.entitlements.dewdrops.amountPerDay} promo Dewdrops every ${greenhouse.entitlements.dewdrops.claimHours} hours. Unclaimed amounts expire.` },
-  { icon: 'star', text: `${greenhouse.entitlements.appraisalAnimationSpeed}x appraisal animation and cosmetic filters.` },
+  { icon: 'dome', text: `${greenhouse.entitlements.exhibitionRows.count} extra shelves for your trophies. No extra growing beds. If your pass ends, shelved trophies go back to your Vault.` },
+  { icon: 'jar', text: `Your Bell Jar holds ${BELL_JAR.pass.slots} missed seeds for ${BELL_JAR.pass.expiryHours} hours each.` },
+  { icon: 'dewdrop', text: `Claim ${greenhouse.entitlements.dewdrops.amountPerDay} bonus Dewdrops every ${greenhouse.entitlements.dewdrops.claimHours} hours. Unclaimed Dewdrops expire.` },
+  { icon: 'star', text: `Appraisals play at ${greenhouse.entitlements.appraisalAnimationSpeed}x speed, plus cosmetic filters.` },
 ];
 
 function benefits({ id, sku }: CatalogEntry): string {
   if (id === 'bs_gh_pass_999') return greenhousePerks.map(perk => perk.text).join(' ');
   if (id === 'bs_season_1499') {
     const perks = season.entitlements;
-    return `${perks.trackTiers}-tier premium track · ${perks.dewdrops.amount} promo 💧 · ${perks.hatchTickets} hatch tickets · exclusive architecture and seasonal skins. Earned unclaimed rewards arrive in your mailbox at reset for ${season.rollover.mailboxDays} days.`;
+    return `${perks.trackTiers}-tier premium track · ${perks.dewdrops.amount} bonus 💧 · ${perks.hatchTickets} hatch tickets · exclusive architecture and seasonal skins. When the season ends, rewards you earned but didn’t claim wait in your mailbox for ${season.rollover.mailboxDays} days.`;
   }
   if (id === 'bs_starter_099') {
     const perks = SKU_REGISTRY.bs_starter_099.entitlements;
-    return `One Epic Selector Token, ${perks.dewdrops.amount} Purchased Dewdrops and ${perks.rareSeeds.count} Rare Seeds.`;
+    return `One pick-your-Epic token, ${perks.dewdrops.amount} Dewdrops that never expire and ${perks.rareSeeds.count} Rare Seeds.`;
   }
   if (isTotem(id)) {
     const item = SKU_REGISTRY[id];
     return `${item.entitlements.durationMinutes} min ${displayName(item.entitlements.weather)} · ${displayName(item.entitlements.cosmetic)}`;
   }
-  if (sku.cap === 'once_per_item') return `${sku.entitlements.itemCount} designs`;
+  if (sku.cap === 'once_per_item') return `${sku.entitlements.itemCount} designs, sold separately`;
   return 'Purchased Dewdrops never expire.';
 }
 
@@ -106,8 +106,8 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
     } });
   const storefront = billing.data;
   const contextualStarter = online && accountId ? starterOffer(storage, accountId, firstHarvestAtMs, serverClock.now()) : undefined;
-  const reason = !online ? 'Store purchases require a server connection.' : billing.isPending ? 'Checking store availability…'
-    : billing.isError ? 'The app store could not be reached.' : storefront?.adapter.reason;
+  const reason = !online ? 'You’re offline. Connect to buy.' : billing.isPending ? 'Opening the store…'
+    : billing.isError ? 'Can’t reach the app store. Try again later.' : storefront?.adapter.reason;
   const passActive = profile.data?.greenhousePassUntilMs != null && profile.data.greenhousePassUntilMs > serverClock.now();
   const activeReservation = reservation && reservation.guildId === profile.data?.guildId && reservation.expiresAtMs > serverClock.now() ? reservation : undefined;
   const openedStarter = useRef(false);
@@ -153,7 +153,7 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
     catch (error) {
       if (error && typeof error === 'object' && 'userCancelled' in error && error.userCancelled === true) {
         setMessage('Purchase cancelled.');
-      } else setMessage(error instanceof Error ? error.message : 'The store could not complete that request.');
+      } else setMessage(error instanceof Error ? error.message : 'Something went wrong in the store.');
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -173,7 +173,7 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
         const result = await api.request('/v1/guild/storm/reserve', decodeTotemReservation,
           { method: 'POST', body: { sku: id }, idempotencyKey: key });
         if (result.sku !== id || result.guildId !== profile.data?.guildId || result.status !== 'reserved' ||
-            result.expiresAtMs <= serverClock.now()) throw new ApiProtocolError('The guild storm reservation is no longer active.');
+            result.expiresAtMs <= serverClock.now()) throw new ApiProtocolError('Your storm slot ran out. Reserve it again.');
         reserveKeys.current.delete(id);
         setReservation(result);
       } catch (error) {
@@ -192,10 +192,10 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
       setAwaitingTotem(undefined);
       setReservation(undefined);
       closeOffer();
-      setMessage(result.status === 'fallback' ? `Bloomshock confirmed ${result.purchased.toLocaleString()} purchased 💧.` : 'Bloomshock confirmed the guild storm.');
+      setMessage(result.status === 'fallback' ? `The storm couldn’t start, so you got ${result.purchased.toLocaleString()} purchased 💧 instead.` : 'Your guild storm is live!');
     } catch (error) {
       if (!(error instanceof ApiUnavailableError) && !(error instanceof ApiError && [404, 409].includes(error.status))) throw error;
-      setMessage('The app store returned a transaction. Bloomshock is still checking guild storm fulfillment.');
+      setMessage('Purchase complete. Your guild storm is still on its way.');
     }
   }
 
@@ -206,7 +206,7 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
     if (unavailable(entry)) return;
     void run(async () => {
       api.assertDurableActions();
-      if (totem && (!activeReservation || activeReservation.expiresAtMs <= serverClock.now())) throw new Error('Reserve the guild storm slot again before paying.');
+      if (totem && (!activeReservation || activeReservation.expiresAtMs <= serverClock.now())) throw new Error('Your storm slot ran out. Reserve it again before you buy.');
       visit.startPayment(entry.id);
       const receipt = await storefront.adapter.purchase(productId).then(result => {
         visit.finishPayment(true);
@@ -224,24 +224,24 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
         if (entry.id === starter.id) contextualStarter?.purchase();
         if (entry.sku.cap !== 'repeatable') setSubmitted(value => ({ ...value, [productId]: true }));
         closeOffer();
-        setMessage('The app store returned a transaction. Bloomshock will apply purchases after server confirmation.');
+        setMessage('Purchase complete. Your items will arrive shortly.');
       }
       await refreshAccount();
     });
   }
 
   function open(url: string) {
-    void Linking.openURL(url).catch(() => setMessage('Could not open the link.'));
+    void Linking.openURL(url).catch(() => setMessage('Couldn’t open that link.'));
   }
 
   function unavailable(entry: CatalogEntry) {
     if (entry.id === 'bs_season_1499') {
       if (profile.data?.seasonPassId) return 'Season Pass active';
-      if (!seasonPassOfferEligible(profile.data, now)) return 'This Season Pass is unavailable.';
+      if (!seasonPassOfferEligible(profile.data, now)) return 'Season Pass isn’t available right now.';
     }
-    if (entry.group === 'Contextual offers' && (entry.id !== starter.id || !contextualStarter?.visible)) return 'This offer is unavailable.';
+    if (entry.group === 'Contextual offers' && (entry.id !== starter.id || !contextualStarter?.visible)) return 'This offer isn’t available.';
     if (entry.id === 'bs_gh_pass_999' && passActive) return 'Greenhouse Pass active';
-    if (entry.id === 'bs_gh_pass_999' && !profile.data?.contractSetComplete) return 'Complete a daily contract set to unlock.';
+    if (entry.id === 'bs_gh_pass_999' && !profile.data?.contractSetComplete) return 'Finish all your daily contracts to unlock.';
     if (isTotem(entry.id) && !profile.data?.guildId) return 'Join a guild to reserve a storm slot.';
     return undefined;
   }
@@ -256,26 +256,26 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
         <Icon name="close" />
       </Pressable>
     </View>}>
-    {profile.data && <Body>{profile.data.purchased.toLocaleString()} purchased <CurrencyGlyph kind="dewdrops" /> · {profile.data.promo.toLocaleString()} promo <CurrencyGlyph kind="dewdrops" /></Body>}
-    {reason && <Notice>{reason} Prices marked USD are reference prices.</Notice>}
+    {profile.data && <Body>{profile.data.purchased.toLocaleString()} purchased <CurrencyGlyph kind="dewdrops" /> · {profile.data.promo.toLocaleString()} bonus <CurrencyGlyph kind="dewdrops" /></Body>}
+    {reason && <Notice>{reason} USD prices are estimates. You’ll see your local price before you pay.</Notice>}
     {message && <Notice><CurrencyText>{message}</CurrencyText></Notice>}
     {contextualStarter?.visible && <View onLayout={offerLayout(starter.id)}>
       <Surface tone="raised" style={styles.hero}>
         <Label>{catalogName(starter)}</Label>
         <Body>{benefits(starter)}</Body>
-        <Button label="View Starter offer" variant="secondary" disabled={busy} onPress={() => showOffer(starter)} />
+        <Button label="See offer" variant="secondary" disabled={busy} onPress={() => showOffer(starter)} />
       </Surface>
     </View>}
-    {passActive && <Button label={<>Claim {greenhouse.entitlements.dewdrops.amountPerDay} promo <CurrencyGlyph kind="dewdrops" /></>} variant="secondary"
+    {passActive && <Button label={<>Claim {greenhouse.entitlements.dewdrops.amountPerDay} bonus <CurrencyGlyph kind="dewdrops" /></>} variant="secondary"
       disabled={!online || busy} onPress={() => void run(async () => {
         const amount = await api.request('/v1/commerce/greenhouse-pass/claim', raw => integer(object(raw).promoDewdrops), { method: 'POST' });
-        setMessage(`Bloomshock confirmed ${amount.toLocaleString()} promo 💧.`);
+        setMessage(`${amount.toLocaleString()} bonus 💧 claimed.`);
         await refreshAccount();
       })} />}
-    {awaitingTotem && <Button label="Check guild storm fulfillment" variant="secondary" disabled={!online || busy}
+    {awaitingTotem && <Button label="Check my storm" variant="secondary" disabled={!online || busy}
       onPress={() => void run(async () => { await checkTotem(awaitingTotem); await refreshAccount(); })} />}
     <Label>Dewdrops</Label>
-    <Body muted>Purchased Dewdrops never expire. Bundle value uses USD reference prices.</Body>
+    <Body muted>Purchased Dewdrops never expire. Bonuses compare US prices with the smallest pack.</Body>
     {packRows.map((row, index) => <View key={row[0]!.entry.id} style={styles.grid}
       onLayout={offerLayout(...row.map(pack => pack.entry.id))}>
       {row.map((pack, column) => {
@@ -290,7 +290,7 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
             <View style={styles.badge}>{badge && <Badge label={badge} />}</View>}
           <StoreArtwork tier={index * 2 + column} large={fullWidth} />
           <Body style={styles.packName}>{catalogName(entry)}</Body>
-          <Footnote style={styles.bonus}>{bonus > 0 ? `+${bonus}% bonus value` : 'Base pack'}</Footnote>
+          <Footnote style={styles.bonus}>{bonus > 0 ? `+${bonus}% extra` : 'Basic pack'}</Footnote>
           <Button compact variant={badge ? 'primary' : 'secondary'} label={price}
             accessibilityLabel={`Buy ${catalogName(entry)} for ${price}`} disabled={!online || !product || busy}
             onPress={() => showOffer(entry)} />
@@ -348,15 +348,15 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
         </View>;
       })}
       {group === 'Guild Storm Totems' && <Footnote>{totemFootnote}</Footnote>}
-      {group === 'Permanent Prestige' && <Footnote>{prestigeFootnote}</Footnote>}
+      {group === 'Permanent Collection' && <Footnote>{prestigeFootnote}</Footnote>}
     </Fragment>)}
-    <Label>Purchase support</Label>
+    <Label>Purchase help</Label>
     <Button label="Restore purchases" variant="secondary" disabled={!online || busy || storefront?.adapter.availability !== 'available'}
       onPress={() => void run(async () => {
         if (!storefront) return;
         await storefront.adapter.restore();
         await refreshAccount();
-        setMessage('Store restore requested. Bloomshock applies entitlements from server confirmation.');
+        setMessage('Restore complete. Any past purchases will show up shortly.');
       })} />
     <Button label="Manage subscription" variant="quiet" onPress={() => open(Platform.OS === 'ios'
       ? 'https://apps.apple.com/account/subscriptions' : 'https://play.google.com/store/account/subscriptions')} />
@@ -368,14 +368,14 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
       {selected && <>
         <Body><CurrencyText>{benefits(selected)}</CurrencyText></Body>
         {selected.id === 'bs_gh_pass_999' && <Body muted>{renewalCopy}</Body>}
-        {selected.id === 'bs_season_1499' && <Body muted>Requires free tier {season.trigger.freeTier}. {profile.data?.seasonEndMs == null
-          ? 'The current season end date is unavailable.' : `Season ends ${new Date(profile.data.seasonEndMs).toLocaleString()}.`}</Body>}
-        {selected.id === starter.id && <Button label="Decline offer" variant="quiet" onPress={() => { contextualStarter?.decline(); closeOffer(); }} />}
+        {selected.id === 'bs_season_1499' && <Body muted>Reach free tier {season.trigger.freeTier} to unlock. {profile.data?.seasonEndMs == null
+          ? 'Season end date isn’t available right now.' : `Season ends ${new Date(profile.data.seasonEndMs).toLocaleString()}.`}</Body>}
+        {selected.id === starter.id && <Button label="No thanks" variant="quiet" onPress={() => { contextualStarter?.decline(); closeOffer(); }} />}
         {selected.id === 'bs_totem_9999' && <Body>{monumentCopy}</Body>}
-        {isTotem(selected.id) && <Footnote>All Totems grant the same bounded cosmetic crafting reward. If fulfillment fails after payment, you receive exactly {SKU_REGISTRY[selected.id].fulfillmentFailure.dewdrops.amount.toLocaleString()} purchased Dewdrops.</Footnote>}
+        {isTotem(selected.id) && <Footnote>Every Totem gives the same limited cosmetic crafting reward. If your storm can’t be delivered after you pay, you’ll get exactly {SKU_REGISTRY[selected.id].fulfillmentFailure.dewdrops.amount.toLocaleString()} purchased Dewdrops.</Footnote>}
         {reservation?.sku === selected.id && <Notice>{reservation.sponsorshipOnly
-          ? 'Your guild is at Tier X. This reservation sponsors a Prismatic Storm and a dated Honor Roll engraving.'
-          : 'Guild storm slot reserved before payment.'} Expires at {new Date(reservation.expiresAtMs).toLocaleTimeString()}.</Notice>}
+          ? 'Your guild’s Monument is complete at Tier X. This purchase sponsors a Prismatic Storm and a dated Honor Roll engraving, with no further upgrade.'
+          : 'Your storm slot is saved.'} Buy before {new Date(reservation.expiresAtMs).toLocaleTimeString()}.</Notice>}
         {message && <Notice><CurrencyText>{message}</CurrencyText></Notice>}
         {(reason || unavailable(selected)) && <Body muted>{unavailable(selected) ?? reason}</Body>}
         {selectableProductIds(selected).map((productId, index) => {
@@ -385,8 +385,8 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
           const disableReason = unavailable(selected) || !online || !product || !!submitted[productId] || isTotem(selected.id) && !!awaitingTotem;
           return <View key={productId} style={styles.row}>
             {selected.sku.cap === 'once_per_item' && <Body>{product?.title ?? `${catalogName(selected)} · ${String(index + 1).padStart(2, '0')}`}</Body>}
-            {!product && online && !reason && <Body muted>This product is unavailable in your store.</Body>}
-            <Button label={submitted[productId] ? 'Awaiting server confirmation' : requiresReservation ? `Reserve slot · ${price}` : `Buy · ${price}`}
+            {!product && online && !reason && <Body muted>Not available in your app store.</Body>}
+            <Button label={submitted[productId] ? 'Processing…' : requiresReservation ? `Reserve slot · ${price}` : `Buy · ${price}`}
               cue={false} disabled={busy || !!disableReason} onPress={() => {
                 if (requiresReservation && isTotem(selected.id)) reserve(selected.id);
                 else purchase(selected, productId);

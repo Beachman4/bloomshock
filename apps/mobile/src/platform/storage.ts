@@ -20,7 +20,7 @@ export function storageWithFallback(open: () => StringStorage): StringStorage {
   try { native = open(); } catch { /* A Node or Expo Go session can use memory. */ }
   return {
     assertDurable() {
-      if (!native) throw new Error('Device storage is unavailable. Try again before spending or using a charge.');
+      if (!native) throw new Error('Can’t save to your device. Try again before you spend anything.');
     },
     getString(key) {
       try {

@@ -63,10 +63,10 @@ export function decodeRankedStorm(value: unknown): RankedStormView {
     data.forecast.length !== DAILY_STORM.stormCount || !Array.isArray(record(data.board)?.pieces) ||
     !Array.isArray(data.threats) || !Array.isArray(data.storms) ||
     !['placement', 'submitted', 'decision', 'resolution', 'complete'].includes(String(data.phase))) {
-    throw new ApiProtocolError('Invalid ranked storm response.');
+    throw new ApiProtocolError('Daily Storm didn’t load. Try again.');
   }
   if (data.result !== null && (typeof record(data.result)?.score !== 'number' || typeof record(data.result)?.par !== 'number')) {
-    throw new ApiProtocolError('Invalid ranked storm score.');
+    throw new ApiProtocolError('Your score didn’t load. Try again.');
   }
   return value as RankedStormView;
 }
@@ -77,7 +77,7 @@ export function placementsFromBoard(board: Board): readonly TrayPlacement[] {
     if (isFlora(piece)) return { pieceId: piece.plant.id, cell: pieceCell(piece) };
     const index = remaining.findIndex(item => item.kind === piece.kind);
     const [item] = index < 0 ? [] : remaining.splice(index, 1);
-    if (!item) throw new ApiProtocolError('Unexpected piece on the Daily Storm board.');
+    if (!item) throw new ApiProtocolError('Your board didn’t load. Try again.');
     return { pieceId: item.id, cell: pieceCell(piece), ...(piece.kind === 'copper_reed' ? { redirect: piece.redirect } : {}) };
   });
 }
@@ -88,7 +88,7 @@ export function decodeArchived(value: unknown): ArchivedStorm {
   const data = record(value);
   if (typeof data?.day !== 'number' || !Number.isSafeInteger(data.day) || data.day !== data.utcDay ||
       typeof data.dayNumber !== 'number' || !Number.isSafeInteger(data.dayNumber) ||
-      typeof data.seed !== 'string' || !data.seed) throw new ApiProtocolError('The archived storm is unavailable.');
+      typeof data.seed !== 'string' || !data.seed) throw new ApiProtocolError('That past storm isn’t available.');
   return { day: data.day, dayNumber: data.dayNumber, seed: data.seed,
     ...(typeof data.entryTicket === 'string' ? { entryTicket: data.entryTicket } : {}) };
 }

@@ -19,10 +19,10 @@ export function decodeSocialProfile(value: unknown) {
 
 export function eligibility(profile: ReturnType<typeof decodeSocialProfile>, now: number) {
   return [
-    { label: 'Account age · days', current: Math.max(0, Math.floor((now - profile.createdAtMs) / dayMs)), target: AUCTION.minAgeDays },
-    { label: 'Active days', current: profile.activity.activeDays, target: AUCTION.minActiveDays },
+    { label: 'Days since you joined', current: Math.max(0, Math.floor((now - profile.createdAtMs) / dayMs)), target: AUCTION.minAgeDays },
+    { label: 'Days played', current: profile.activity.activeDays, target: AUCTION.minActiveDays },
     { label: 'Harvests', current: profile.activity.harvests, target: AUCTION.minHarvests },
-    { label: 'Contracts', current: profile.activity.contracts, target: AUCTION.minContracts },
+    { label: 'Contracts finished', current: profile.activity.contracts, target: AUCTION.minContracts },
   ];
 }
 

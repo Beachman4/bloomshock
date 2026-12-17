@@ -28,6 +28,6 @@ export async function secureGuestKey(): Promise<string> {
     if (legacy) storage.delete(deviceKey);
     return value;
   } catch (cause) {
-    throw new Error('Secure device storage is unavailable. Online actions are paused until it is available.', { cause });
+    throw new Error('Can’t reach your phone’s secure storage. Online play is paused for now.', { cause });
   }
 }

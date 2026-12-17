@@ -12,7 +12,7 @@ export function ResolveStamp({ stamp, time }: { stamp: Stamp; time: SharedValue<
   const ink = reaction ? stampInk.reaction : stampInk.strike;
   const animation = useAnimatedStyle(() => ({ opacity: 1 - Math.max(0, time.value - 0.68) / 0.32 }));
   const label = `×${multiplier}`;
-  return <Animated.Text pointerEvents="none" accessibilityLabel={`${multiplier} times ${reaction ? 'reaction' : 'strike gain'}`}
+  return <Animated.Text pointerEvents="none" accessibilityLabel={`${multiplier} times ${reaction ? 'reaction' : 'strike bonus'}`}
     allowFontScaling={false} numberOfLines={1} style={[styles.stamp,
       { left, top, width, height, lineHeight: height - 2, fontSize: Math.min(14, width * 0.32, height * 0.72), color: ink.text,
         backgroundColor: ink.face, borderColor: ink.rim }, animation]}>{label}</Animated.Text>;

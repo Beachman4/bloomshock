@@ -62,7 +62,7 @@ describe('Store catalog', () => {
   });
 
   it('keeps the shared catalog disclosures and exact purchased fallback amounts', () => {
-    expect(totemFootnote).toContain('same bounded cosmetic crafting reward');
+    expect(totemFootnote).toContain('same limited cosmetic crafting reward');
     expect(totemFootnote).toContain('in purchased Dewdrops');
     for (const id of ['bs_totem_1999', 'bs_totem_4999', 'bs_totem_9999'] as const) {
       const sku = SKU_REGISTRY[id];

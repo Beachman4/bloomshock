@@ -21,12 +21,12 @@ export function containsProfanity(input: string): boolean {
 }
 
 export function checkVisibleString(input: string): void {
-  if (containsProfanity(input)) throw new HttpError(422, 'PROFANITY', 'Choose wording without profanity or slurs.');
+  if (containsProfanity(input)) throw new HttpError(422, 'PROFANITY', 'Please keep it clean. Try different words.');
 }
 
 export function checkHandle(handle: string): void {
   if (!/^[A-Za-z0-9_]{3,20}$/.test(handle)) {
-    throw new HttpError(422, 'INVALID_HANDLE', 'Handles must have 3 to 20 letters, digits or underscores.');
+    throw new HttpError(422, 'INVALID_HANDLE', 'Use 3 to 20 letters, numbers or underscores.');
   }
   checkVisibleString(handle);
 }

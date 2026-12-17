@@ -6,9 +6,9 @@ import { storage } from './native-storage';
 
 export const pushChannels = {
   prismatic_drops: { name: 'Prismatic drops', priority: 'P1' },
-  bell_jar_catchup: { name: 'Bell Jar catch-up', priority: 'P1' },
+  bell_jar_catchup: { name: 'Bell Jar seeds', priority: 'P1' },
   weather_storms: { name: 'Weather and storms', priority: 'P2' },
-  guild_totems: { name: 'Guild totems', priority: 'P2' },
+  guild_totems: { name: 'Guild Storm Totems', priority: 'P2' },
   raids_revenge: { name: 'Raids and revenge', priority: 'P3' },
 } as const;
 

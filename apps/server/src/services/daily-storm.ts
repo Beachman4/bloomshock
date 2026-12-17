@@ -51,7 +51,7 @@ async function requireStormUnlock(tx: Reader, deps: AppDeps, accountId: string, 
     });
     if (sessions.length === 2 && sessions[0]!.starts_at > tutorial.claimed_at) return;
   }
-  throw new HttpError(409, 'DAILY_STORM_LOCKED', 'Daily Storm unlocks on your next session after the tutorial.');
+  throw new HttpError(409, 'DAILY_STORM_LOCKED', 'Finish the tutorial, then come back later to unlock Daily Storm.');
 }
 
 export async function rankedDevice(deps: AppDeps, accountId: string, proof: string | undefined): Promise<string | null> {
@@ -59,7 +59,7 @@ export async function rankedDevice(deps: AppDeps, accountId: string, proof: stri
   const resolver = deps.verifyDailyStormDevice;
   if (!resolver && !secret) {
     if (deps.config.dailyStormRequireAttestation) {
-      throw new HttpError(503, 'ATTESTATION_UNAVAILABLE', 'Ranked device verification is unavailable.');
+      throw new HttpError(503, 'ATTESTATION_UNAVAILABLE', 'Ranked is down right now. Try practice instead.');
     }
     return null;
   }
@@ -82,7 +82,7 @@ export async function rankedDevice(deps: AppDeps, accountId: string, proof: stri
       }
     }
   }
-  if (!device) throw new HttpError(403, 'ATTESTATION_REQUIRED', 'This device could not be verified.');
+  if (!device) throw new HttpError(403, 'ATTESTATION_REQUIRED', 'We couldn’t verify this device, so ranked is off.');
   return createHmac('sha256', deps.config.serverSecret).update('daily-storm-device\0' + device).digest('hex');
 }
 
@@ -181,7 +181,7 @@ async function archivedDay(tx: Transaction, deps: AppDeps, day: number, now: num
   // Serialize archive reads with ranked reveals that can remain in flight after midnight.
   if (now < (day + 1) * dayMs + runMs) await tx.get('daily_storm_days', day, { forUpdate: true });
   if (!(await archiveReady(tx, day, now))) {
-    throw new HttpError(409, 'ARCHIVE_PENDING', 'Yesterday’s ranked runs are finishing.');
+    throw new HttpError(409, 'ARCHIVE_PENDING', 'Yesterday’s ranked runs are still finishing. Try again soon.');
   }
   return row;
 }
@@ -250,7 +250,7 @@ export function revealStorm(deps: AppDeps, accountId: string, mode: DailyStormAt
       ranked_device_hash: mode === 'ranked' ? deviceHash : null,
       board: asJson(attempt.board), placement: asJson(attempt.placement), pending: {}, storms: [],
     });
-    if (!row) throw new HttpError(409, 'ATTEMPT_UNAVAILABLE', 'This account or verified device has already revealed today’s ranked storm.');
+    if (!row) throw new HttpError(409, 'ATTEMPT_UNAVAILABLE', 'You’ve already played today’s ranked storm on this account or device.');
     return attemptView(tx, deps, published, row, attempt, now);
   });
 }
@@ -270,7 +270,7 @@ export async function stormAttempt(deps: AppDeps, accountId: string, attemptId: 
       (await tx.find('daily_storm_attempts', { account_id: accountId, ranked: true }, {
         orderBy: [['day', 'desc']], limit: 1, forUpdate: true,
       }))[0];
-    if (!selected || selected.account_id !== accountId) throw new HttpError(404, 'ATTEMPT_NOT_FOUND', 'No Daily Storm attempt was found.');
+    if (!selected || selected.account_id !== accountId) throw new HttpError(404, 'ATTEMPT_NOT_FOUND', 'We couldn’t find that Daily Storm run.');
     const row = (await tx.get('daily_storm_attempts', selected.id, { forUpdate: true }))!;
     if (row.ranked) await advanceRanked(tx, deps, account, now, row.day);
     const day = await tx.get('daily_storm_days', row.day);
@@ -330,7 +330,7 @@ export async function shareStorm(deps: AppDeps, accountId: string, attemptId: st
 export async function stormLeaderboard(deps: AppDeps, viewerId?: string, requestedDay?: number) {
   const now = deps.clock.now();
   const day = requestedDay ?? dailyStormWebDemoDay(utcDay(now));
-  if (day > utcDay(now)) throw new HttpError(404, 'STORM_DAY_NOT_FOUND', 'That Daily Storm day is unavailable.');
+  if (day > utcDay(now)) throw new HttpError(404, 'STORM_DAY_NOT_FOUND', 'That storm hasn’t hit yet.');
   return deps.store.read(async tx => {
     const calendar = await stormCalendarDay(tx, day);
     const scores = await entrantScores(tx, day, now);

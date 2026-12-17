@@ -23,7 +23,7 @@ export const totemFallbacks = catalog.flatMap(({ id }) => {
   return [{ id, priceCents: sku.priceCents, amount: sku.fulfillmentFailure.dewdrops.amount }];
 }).sort((a, b) => a.priceCents - b.priceCents);
 
-export const totemFootnote = 'All Totems grant the same bounded cosmetic crafting reward. If fulfillment fails after payment, you receive exactly these amounts in purchased Dewdrops: ' +
+export const totemFootnote = 'Every Totem gives the same limited cosmetic crafting reward. If your storm can’t be delivered after you pay, you’ll get exactly these amounts in purchased Dewdrops: ' +
   totemFallbacks.map(({ priceCents, amount }) => `${amount.toLocaleString()} for ${referencePrice(priceCents)}`).join(' · ') + '.';
 
-export const prestigeFootnote = 'Permanent, one purchase per item, restorable.';
+export const prestigeFootnote = 'Permanent. One purchase per item. Restorable anytime.';

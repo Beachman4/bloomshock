@@ -70,7 +70,7 @@ export function StormBoard({ board, width, height, selected, onCell, onDrop, dro
     }));
   }, [risks, decisions, occupants]);
   const cellLabels = useMemo(() => Object.fromEntries(marks.map(({ cell, percent, intercept, decision }) =>
-    [cell, `Bed ${cell + 1}, ${percent}% shatter risk${intercept ? `, ${intercept}% Shell intercept` : ''}${decision ? ', ' + decision : ''}`])), [marks]);
+    [cell, `Bed ${cell + 1}, ${percent}% shatter risk${intercept ? `, ${intercept}% chance your shell takes the hit` : ''}${decision ? ', ' + decision : ''}`])), [marks]);
   return <View style={styles.board}>
     <View style={{ width, height }}>
       <ConservatoryCanvas boardSize="3x4" width={width} height={height} occupants={occupants}
@@ -91,7 +91,7 @@ export function StormBoard({ board, width, height, selected, onCell, onDrop, dro
         {board.pieces.flatMap(piece => {
           if (piece.kind !== 'copper_reed') return [];
           const position = layout.hitRects[piece.cell];
-          return position ? [<Label key={piece.cell} accessibilityLabel={'Reed redirects ' + windNames[piece.redirect]}
+          return position ? [<Label key={piece.cell} accessibilityLabel={'Reed points ' + windNames[piece.redirect]}
             style={[styles.reedDirection, { top: position.y + 3, left: position.x + 4 }]}>
             {windArrows[piece.redirect]} {piece.redirect}
           </Label>] : [];
@@ -136,7 +136,7 @@ export function StormTray({ selected, placed, onSelect, onDrop }: {
   const ordered = orderTray(placed);
   return <View style={styles.trayWrap}>
     <View style={styles.trayHeading}>
-      <Label style={styles.pieceLabel}>{tray.length - placed.size} of {tray.length} remaining</Label>
+      <Label style={styles.pieceLabel}>{tray.length - placed.size} of {tray.length} left</Label>
       <Label style={styles.pieceLabel}>{selected ? 'Tap a bed' : 'Tap or drag'}</Label>
     </View>
     <ScrollView horizontal accessibilityLabel="Daily Storm tray" showsHorizontalScrollIndicator

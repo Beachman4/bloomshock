@@ -37,7 +37,7 @@ describe('Renderer strikes and visible beds', () => {
     for (const strikes of [specimen.strikes, [...specimen.strikes, 'lightning']]) {
       const layout = boardScene('2x2', 340, 510, [{ id: 'wet', cellId: 0, speciesId: 'brinewick', rarity: 'common', strikes }]);
       expect(resolveMarks(strike, layout, [pop])).toEqual([{ cell: 0, multiplier: STRIKE_MATH.g[4], reaction: false }]);
-      expect(resolveMarks(strike, layout, [{ ...pop, tone: 'teal', text: 'Shell saved' }])).toEqual([]);
+      expect(resolveMarks(strike, layout, [{ ...pop, tone: 'teal', text: 'Saved by shell' }])).toEqual([]);
     }
   });
 

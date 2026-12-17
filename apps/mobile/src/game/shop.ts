@@ -68,13 +68,13 @@ function purchase(garden: LocalGarden, deps: GardenDeps, epoch: number, slot: Sh
 }
 
 export function buyLocalSeed(garden: LocalGarden, deps: GardenDeps, epochId: number, slotId: number): LocalGarden {
-  if (!Number.isSafeInteger(epochId) || epochId < 0) throw new EngineError('INVALID_SHOP_EPOCH', 'Choose a current shop offer.');
+  if (!Number.isSafeInteger(epochId) || epochId < 0) throw new EngineError('INVALID_SHOP_EPOCH', 'That offer is gone. Check the new stock.');
   if (garden.purchasedSlots.includes(slotKey(epochId, slotId))) return garden;
   const now = Math.max(garden.updatedAtMs, deps.now());
   const stock = localShop(garden.userId, epochId * epochMs);
   const slot = stock.slots.find(entry => entry.slot === slotId);
   if (!slot || now < stock.startsAtMs || now > stock.expiresAtMs + BELL_JAR.graceSeconds * 1_000) {
-    throw new EngineError('OFFER_EXPIRED', 'This shop offer has expired.');
+    throw new EngineError('OFFER_EXPIRED', 'Too late. The shop has new stock.');
   }
   return purchase(garden, deps, epochId, slot);
 }
@@ -83,7 +83,7 @@ export function buyLocalBellJar(garden: LocalGarden, deps: GardenDeps, id: strin
   if (garden.purchasedSlots.includes(id)) return garden;
   const slot: BellJarReservation | undefined = garden.bellJar.find(entry => entry.reservationId === id);
   if (!slot || slot.expiresAtMs <= Math.max(garden.updatedAtMs, deps.now())) {
-    throw new EngineError('RESERVATION_EXPIRED', 'This Bell Jar offer has expired.');
+    throw new EngineError('RESERVATION_EXPIRED', 'That saved seed is gone.');
   }
   return purchase(garden, deps, slot.shopEpochId, slot);
 }

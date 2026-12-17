@@ -91,10 +91,10 @@ export function IncomingWind({ wind, name }: { wind: Wind; name: string }) {
 const consignment = FTUE_CONSIGNMENT_SEEDS.map(seed => {
   const minutes = 'growthOverrideMs' in seed ? seed.growthOverrideMs / MINUTE_MS : undefined;
   return {
-    name: minutes === undefined ? 'Welcome Mythic Seed' : `${minutes}m Accelerated Sprout`,
+    name: minutes === undefined ? 'Mythic Seed' : `${minutes}-Minute Sprout`,
     art: speciesArtId(seed.speciesId, seed.rarity),
     rarity: displayName(seed.rarity),
-    detail: minutes === undefined ? `Grows in ${WEATHER.growthMinutes[seed.rarity]} minutes. Highest base seed value.`
+    detail: minutes === undefined ? `Grows in ${WEATHER.growthMinutes[seed.rarity]} minutes. No seed starts out worth more.`
       : `Ready to harvest in ${minutes} minutes.`,
   };
 });
@@ -151,7 +151,7 @@ export function Consignment({ ready, countdown, width, height }: { ready: boolea
           image={loaded[item.art] === false ? null : images?.[index]}
           onLoadEnd={success => setLoaded(current => ({ ...current, [item.art]: success }))} />)}
       </View>
-      {!cardsReady && <View style={styles.cardLoading} accessibilityRole="progressbar" accessibilityLabel="Preparing consignment">
+      {!cardsReady && <View style={styles.cardLoading} accessibilityRole="progressbar" accessibilityLabel="Opening your gift">
         <ActivityIndicator color={colors.gold} />
       </View>}
     </View>

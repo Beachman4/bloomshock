@@ -38,8 +38,8 @@ it('plays all five storms with placement, a harvest and timeout Hold, then copie
     day: day - 1, dayNumber, seed, forecast: [],
   }));
   await act(async () => {});
-  expect(screen.getByText("Unranked Practice (Yesterday's Seed)")).toBeTruthy();
-  expect(screen.getByText(/Archived storm #41/)).toBeTruthy();
+  expect(screen.getByText('Practice · Yesterday’s storm')).toBeTruthy();
+  expect(screen.getByText(/Storm #41/)).toBeTruthy();
   expect(fetch).toHaveBeenCalledWith('/v1/daily-storm/yesterday', expect.objectContaining({ credentials: 'include' }));
   click('Start practice');
   expect(screen.getByRole('timer').textContent).toBe('30s');
@@ -54,8 +54,8 @@ it('plays all five storms with placement, a harvest and timeout Hold, then copie
   click('Bed 2, empty');
   click('Copper Reed 1');
   click('Bed 3, empty');
-  expect(screen.getByRole('alert').textContent).toBe('Choose a Reed redirect first.');
-  click('Redirect West');
+  expect(screen.getByRole('alert').textContent).toBe('Pick a direction for the Reed first.');
+  click('Point West');
   click('Bed 3, empty');
   click('Rainspoon 2, on board');
   click('Bed 4, empty');
@@ -80,13 +80,13 @@ it('plays all five storms with placement, a harvest and timeout Hold, then copie
   tick(DAILY_STORM.placementSeconds * 1_000);
   expect(screen.getByRole('heading', { name: /Storm 1 ·/ })).toBeTruthy();
   expect(screen.getByRole('timer').textContent).toBe('8s');
-  expect(screen.getByText('No choice = Hold')).toBeTruthy();
+  expect(screen.getByText('Plants hold unless you harvest')).toBeTruthy();
   const bed = within(screen.getByRole('group', { name: 'Bed 1' }));
   fireEvent.click(bed.getByRole('button', { name: 'Harvest' }));
   expect(bed.getByRole('button', { name: 'Harvest' }).getAttribute('aria-pressed')).toBe('true');
   for (let index = 0; index < DAILY_STORM.stormCount; index++) {
     tick(DAILY_STORM.decisionSeconds * 1_000);
-    expect(screen.getByText('Storm resolving')).toBeTruthy();
+    expect(screen.getByText('Storm hitting…')).toBeTruthy();
     if (index === 0) expect(screen.getByText(/Harvested Bed 1/)).toBeTruthy();
     tick(DAILY_STORM.resolveSeconds * 1_000);
     if (index < DAILY_STORM.stormCount - 1) expect(screen.getByRole('heading', { name: new RegExp('Storm ' + (index + 2) + ' ·') })).toBeTruthy();
@@ -102,8 +102,8 @@ it('plays all five storms with placement, a harvest and timeout Hold, then copie
   const { medal, parDelta } = dailyStormMedal(score.score, score.par);
   expect(screen.getByText(medal === 'No Medal' ? 'No medal' : medal + ' medal')).toBeTruthy();
   expect(screen.getByText((100 + parDelta) + '%')).toBeTruthy();
-  expect(screen.getByText('Realized outcome')).toBeTruthy();
-  click('Copy share string');
+  expect(screen.getByText('Your harvest')).toBeTruthy();
+  click('Copy result');
   await act(async () => {});
   const share = clipboard.mock.calls[0]?.[0] ?? '';
   const code = share.split('/').at(-1) ?? '';
@@ -116,7 +116,7 @@ it('plays all five storms with placement, a harvest and timeout Hold, then copie
     ok: true, value: expect.objectContaining({ event: 'daily_storm_web_played', properties: { day: day - 1 } }),
   });
   expect(button('Practice again')).toBeTruthy();
-  const install = screen.getByRole('link', { name: /today’s ranked storm in app/i });
+  const install = screen.getByRole('link', { name: /play ranked in app/i });
   expect(install.getAttribute('href')).toBe('/get');
   install.addEventListener('click', event => event.preventDefault());
   fireEvent.click(install);
@@ -131,7 +131,7 @@ it('opens ranked OneLink and attributes the click to the incoming Daily Storm sh
   expect(fetch).not.toHaveBeenCalled();
   click('Start practice');
   tick(DAILY_STORM.totalSeconds * 1_000);
-  const install = screen.getByRole('link', { name: /today’s ranked storm in app/i });
+  const install = screen.getByRole('link', { name: /play ranked in app/i });
   const destination = new URL(install.getAttribute('href')!);
   expect(destination.searchParams.get('deep_link_value')).toBe('daily_storm_ranked');
   expect(destination.searchParams.get('deep_link_sub1')).toBe('storm-42');
@@ -148,8 +148,8 @@ it('catches up on a visibility change and exposes a selectable copy fallback', a
   click('Start practice');
   vi.setSystemTime(timestamp + DAILY_STORM.totalSeconds * 1_000);
   fireEvent(document, new Event('visibilitychange'));
-  expect(screen.getByText('Decision Score')).toBeTruthy();
-  click('Copy share string');
+  expect(screen.getByText('Score')).toBeTruthy();
+  click('Copy result');
   await act(async () => {});
   const text = screen.getByRole('textbox', { name: /select and copy/i }) as HTMLTextAreaElement;
   expect(text.value).toMatch(new RegExp('Daily Storm #' + (day - 1)));
@@ -168,7 +168,7 @@ it.each([
   setup(undefined, undefined, archive);
   await act(async () => {});
   click('Start practice');
-  expect(screen.getByText(/offline demo seed/i)).toBeTruthy();
+  expect(screen.getByText(/offline demo storm/i)).toBeTruthy();
 });
 
 it('bounds archive loading and keeps the fallback seed when a reply arrives during the run', async () => {
@@ -179,10 +179,10 @@ it('bounds archive loading and keeps the fallback seed when a reply arrives duri
   expect((button('Start practice') as HTMLButtonElement).disabled).toBe(true);
   tick(1);
   click('Start practice');
-  expect(screen.getByText(/offline demo seed/i)).toBeTruthy();
+  expect(screen.getByText(/offline demo storm/i)).toBeTruthy();
   await act(async () => { reply(json(200, { day: day - 1, seed: 'too late', dayNumber: 41 })); });
   expect(fetch.mock.calls.at(-1)?.[1].signal?.aborted).toBe(true);
-  expect(screen.getByText(/offline demo seed/i)).toBeTruthy();
+  expect(screen.getByText(/offline demo storm/i)).toBeTruthy();
   expect(screen.getAllByRole('columnheader').slice(1).map(heading => heading.querySelector('.weather-name')?.textContent))
     .toEqual(dailyStormWebDemo(day).forecast.map(storm => label(storm.weather)));
 });
@@ -191,7 +191,7 @@ it('accepts an integer seed and uses the archive day when no display number is s
   const seed = 12;
   setup(undefined, undefined, () => json(200, { day: day - 1, seed }));
   await act(async () => {});
-  expect(screen.getByText(new RegExp('Archived storm #' + (day - 1)))).toBeTruthy();
+  expect(screen.getByText(new RegExp('Storm #' + (day - 1)))).toBeTruthy();
   click('Start practice');
   expect(screen.getAllByRole('columnheader').slice(1).map(heading => heading.querySelector('.weather-name')?.textContent))
     .toEqual(dailyStormWebDemo(day, () => seed).forecast.map(storm => label(storm.weather)));

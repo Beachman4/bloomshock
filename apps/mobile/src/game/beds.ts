@@ -6,7 +6,7 @@ const expanded = [0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 export function bedCell(bedNumber: number, columns: number): number {
   const index = bedNumber - 1;
   const cell = columns === 2 ? (index >= 0 && index < 4 && Number.isInteger(index) ? index : undefined) : expanded[index];
-  if (cell === undefined) throw new EngineError('INVALID_BED', 'Choose an unlocked bed.');
+  if (cell === undefined) throw new EngineError('INVALID_BED', 'That bed is locked. Pick another.');
   return cell;
 }
 
@@ -27,7 +27,7 @@ export function relocate(pieces: readonly BoardPiece[], oldCell: number, destina
 
 export function footprint(kind: 'flora' | 'titan', cell: number, columns: number): readonly number[] {
   if (kind === 'flora') return [cell];
-  if (cell % columns === columns - 1) throw new EngineError('INVALID_BED', 'The Titan needs a 2 × 2 area.');
+  if (cell % columns === columns - 1) throw new EngineError('INVALID_BED', 'The Titan needs a 2×2 space.');
   return [cell, cell + 1, cell + columns, cell + columns + 1];
 }
 
@@ -35,7 +35,7 @@ export function validateBeds(board: Board, count: number): void {
   validateBoard(board);
   const available = new Set(unlockedCells(count, board.columns));
   if (board.pieces.some(piece => occupiedCells(piece).some(cell => !available.has(cell)))) {
-    throw new EngineError('BED_LOCKED', 'That footprint needs more unlocked beds.');
+    throw new EngineError('BED_LOCKED', 'That won’t fit. Unlock more beds.');
   }
 }
 

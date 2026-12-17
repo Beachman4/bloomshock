@@ -70,7 +70,7 @@ describe('Hatchery funding', () => {
       balances: result.state.balances, pulls: result.receipt.pulls, bannerLocked: true });
     expect(decoded.pulls[0]).toMatchObject({ refunded: false, stars: GACHA.fusionCopies.length });
     expect(refundLabel(decoded.pulls[1]!)).toContain('1 ticket');
-    expect(refundLabel(decoded.pulls[5]!)).toContain('50 promo 💧 · 50 purchased 💧');
+    expect(refundLabel(decoded.pulls[5]!)).toContain('50 bonus 💧 · 50 purchased 💧');
     expect(result.state.balances).toEqual({ ...balances, tickets: 1 });
     expect(() => decodeHatchReceipt({ ...decoded, pulls: [{ refunded: true, funding: { tickets: 1, promo: 10, purchased: 0 } }] }))
       .toThrow(ApiProtocolError);

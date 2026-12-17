@@ -4,7 +4,7 @@ import { array, boolean, member, object } from '../net/decode-fields';
 
 export const alertChannelLabels = {
   prismatic_drops: 'Prismatic drops',
-  bell_jar_catchup: 'Bell Jar reservations',
+  bell_jar_catchup: 'Bell Jar seeds',
   weather_storms: 'Weather and storms',
   guild_totems: 'Guild Storm Totems',
   raids_revenge: 'Raids and revenge',
@@ -39,7 +39,7 @@ export function timeLabel(minutes: number): string {
 
 function timeMinute(raw: string): number {
   const match = /^(\d{1,2}):(\d{2})$/.exec(raw.trim());
-  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) throw new ApiProtocolError('Enter a local time as HH:MM.');
+  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) throw new ApiProtocolError('Enter a time like 23:00.');
   return Number(match[1]) * 60 + Number(match[2]);
 }
 

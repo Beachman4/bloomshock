@@ -113,7 +113,7 @@ export function decodeSync(value: unknown) {
   const rows = nonnegative(garden.rows);
   const columns = nonnegative(garden.columns);
   if (!((rows === 2 && columns === 2) || ((rows === 3 || rows === 4) && columns === 4))) {
-    throw new ApiProtocolError('Unexpected garden dimensions.');
+    throw new ApiProtocolError('Your garden didn’t load. Try again.');
   }
   const beds = array(garden.beds, value => {
     const bed = object(value);
@@ -254,7 +254,7 @@ export type ServerProfile = ReturnType<typeof decodeMe>;
 export function sendGardenAction(api: ApiClient, snapshot: ServerSnapshot, action: GardenAction, key: string) {
   const bed = (number: number) => {
     const found = snapshot.garden.beds.find(bed => bed.number === number);
-    if (!found) throw new ApiError(409, 'BED_LOCKED', 'Choose an unlocked bed.');
+    if (!found) throw new ApiError(409, 'BED_LOCKED', 'That bed is locked. Pick another.');
     return found;
   };
   const bedId = (number: number) => bed(number).bedId;
@@ -268,7 +268,7 @@ export function sendGardenAction(api: ApiClient, snapshot: ServerSnapshot, actio
     case 'hold': return Promise.resolve({});
     case 'resolvePrompt': {
       const promptId = action.promptId ?? snapshot.nextPrompt?.promptId;
-      if (!promptId) throw new ApiError(409, 'NO_QUEUED_STRIKE', 'There is no eligible queued strike.');
+      if (!promptId) throw new ApiError(409, 'NO_QUEUED_STRIKE', 'No strike is waiting.');
       return post('/v1/garden/queued-strike/resolve', { promptId, choice: action.choice });
     }
     case 'buySeed': return post('/v1/shop/buy', { shopEpochId: action.epochId, slot: action.slot });
@@ -281,9 +281,9 @@ export function sendGardenAction(api: ApiClient, snapshot: ServerSnapshot, actio
     case 'move': {
       const source = bed(action.fromBed);
       const plant = snapshot.garden.plants.find(plant => plant.cells.includes(source.cell));
-      if (!plant) throw new ApiError(409, 'BED_EMPTY', 'Choose a planted bed.');
+      if (!plant) throw new ApiError(409, 'BED_EMPTY', 'There’s nothing in that bed.');
       return post('/v1/garden/move', { plantId: plant.plantId, targetBedId: bedId(action.toBed) });
     }
-    case 'ftue': throw new ApiError(409, 'FTUE_ALREADY_CLAIMED', 'The tutorial is already complete.');
+    case 'ftue': throw new ApiError(409, 'FTUE_ALREADY_CLAIMED', 'You already finished the tutorial.');
   }
 }

@@ -16,13 +16,13 @@ export function StormEvents({ storm }: { storm: RealizedStorm }) {
       const outcome = event.result.outcome;
       return [{
         text: bedName(cell) + ' · ' + (outcome === 'shattered' ? 'Shattered'
-          : outcome === 'intercepted' ? 'Glass shell broke' : plan.reaction.id ? reactionLabel(plan.reaction.id) : 'Strike held'),
+          : outcome === 'intercepted' ? 'Glass shell broke' : plan.reaction.id ? reactionLabel(plan.reaction.id) : 'Survived'),
         danger: outcome === 'shattered',
       }];
     }
-    if (event.kind === 'shield') return [{ text: bedName(event.cell) + ' · Canopy shielded', danger: false }];
+    if (event.kind === 'shield') return [{ text: bedName(event.cell) + ' · Canopy blocked it', danger: false }];
     if (event.kind === 'bolt' && event.redirect !== undefined) {
-      return [{ text: bedName(event.cell) + ' · Reed redirected to ' + bedName(event.redirect), danger: false }];
+      return [{ text: bedName(event.cell) + ' · Reed sent it to ' + bedName(event.redirect), danger: false }];
     }
     return [];
   });
@@ -92,7 +92,7 @@ export function StormResult({ attempt, dayNumber, referral, restart }: {
     fallback.current?.select();
   }, [copy]);
 
-  if (!score) return <p className="notice" role="status">Calculating Decision Score…</p>;
+  if (!score) return <p className="notice" role="status">Tallying your score…</p>;
   const { medal, parDelta } = dailyStormMedal(score.score, score.par);
   const share = dailyStormShare(dayNumber, code, attempt.storms, score.score, score.par);
   const emoji = attempt.storms.map(storm => dailyStormEmoji(storm));
@@ -119,21 +119,21 @@ export function StormResult({ attempt, dayNumber, referral, restart }: {
       <p className="kicker">Storm #{dayNumber} complete</p>
       <h2 ref={resultTitle} tabIndex={-1} id="result-title">{medal === 'No Medal' ? 'No medal' : medal + ' medal'}</h2>
       <dl className="measurements">
-        <div><dt>Decision Score</dt><dd>{number(score.score)} {CURRENCIES.appraisal.glyph}</dd><small>Expected appraisal</small></div>
-        <div><dt>Par</dt><dd>{100 + parDelta}%</dd><small>Reference layout = 100%</small></div>
-        <div><dt>Realized outcome</dt><dd>{number(score.realizedAppraisal)} {CURRENCIES.appraisal.glyph}</dd><small>Actual harvest</small></div>
+        <div><dt>Score</dt><dd>{number(score.score)} {CURRENCIES.appraisal.glyph}</dd><small>Rates your choices</small></div>
+        <div><dt>Par</dt><dd>{100 + parDelta}%</dd><small>100% earns a Storm medal</small></div>
+        <div><dt>Your harvest</dt><dd>{number(score.realizedAppraisal)} {CURRENCIES.appraisal.glyph}</dd><small>What you brought home</small></div>
       </dl>
       <p className="emoji-row" aria-label={'Storm outcomes ' + emoji.join(' ')}>{emoji.join(' ')}</p>
       <div className="button-row">
-        <button className="button secondary" onClick={() => void copyShare()}>Copy share string</button>
+        <button className="button secondary" onClick={() => void copyShare()}>Copy result</button>
         <button className="button secondary" onClick={() => setReplay(replay === undefined ? 0 : undefined)}>
           {replay === undefined ? 'Replay storms' : 'Close replay'}
         </button>
       </div>
-      {copy === 'manual' && <label className="copy-fallback">Select and copy this share string
+      {copy === 'manual' && <label className="copy-fallback">Select and copy your result
         <textarea ref={fallback} readOnly value={share} rows={3} />
       </label>}
-      <p role="status" className="action-status">{copy === 'copied' ? 'Share string copied.' : ''}</p>
+      <p role="status" className="action-status">{copy === 'copied' ? 'Copied!' : ''}</p>
     </div>
     {round && replay !== undefined && <section className="storm-log" aria-label="Storm replay">
       <h3>Storm {replay + 1} · {emoji[replay]}</h3>
@@ -145,7 +145,7 @@ export function StormResult({ attempt, dayNumber, referral, restart }: {
     </section>}
     <div className="result-cta">
       <a className="button primary" href={installLink('daily_storm', referral)}
-        onClick={() => emit('daily_storm', referral ?? code, { event: 'install_from_share' })}>Play Today’s Ranked Storm in App <span aria-hidden="true">↗</span></a>
+        onClick={() => emit('daily_storm', referral ?? code, { event: 'install_from_share' })}>Play Ranked in App <span aria-hidden="true">↗</span></a>
       <button className="text-button" onClick={restart}>Practice again</button>
     </div>
   </section>;

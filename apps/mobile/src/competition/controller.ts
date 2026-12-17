@@ -30,19 +30,19 @@ export function championshipWindow(attemptsUsed: number, nowMs: number) {
 
 export function competitionFailure(error: unknown) {
   if (error instanceof ApiUnavailableError) return {
-    kind: 'offline' as const, message: 'Reconnect to see the latest competition results.',
+    kind: 'offline' as const, message: 'You’re offline. Reconnect and try again.',
   };
   if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
     return {
       kind: error.code === 'GUILD_REQUIRED' ? 'join' as const : 'blocked' as const,
       message: error.status === 404 && (error.code === 'NOT_FOUND' || error.code === 'HTTP_ERROR')
-        ? 'This competition is unavailable right now.' : error.message,
+        ? 'This event isn’t available right now.' : error.message,
     };
   }
   return {
     kind: 'unavailable' as const,
     message: error instanceof ApiProtocolError
-      ? 'Competition details could not load.' : 'Competition service is unavailable right now.',
+      ? 'The event didn’t load. Try again.' : 'This event is down right now. Try again soon.',
   };
 }
 

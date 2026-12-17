@@ -42,7 +42,7 @@ export function AlertPreferences({ showQuietHours = true }: { showQuietHours?: b
     setBusy(true);
     setMessage('');
     try { await work(); }
-    catch (error) { setMessage(error instanceof Error ? error.message : 'Settings could not be saved.'); }
+    catch (error) { setMessage(error instanceof Error ? error.message : 'Couldn’t save your settings.'); }
     finally { inFlight.current = false; setBusy(false); }
   }
 
@@ -73,10 +73,10 @@ export function AlertPreferences({ showQuietHours = true }: { showQuietHours?: b
   }
 
   return <View style={styles.group}>
-    <Label>Free alert filters</Label>
-    <Body muted>Choose which updates reach your device. Local Quiet Hours control when raid beacons go dark.</Body>
-    {!online && <Body muted>Connect to sync alert filters.</Body>}
-    {online && settings.isPending && <Body muted>Loading alert preferences…</Body>}
+    <Label>Push alerts</Label>
+    <Body muted>Pick the alerts you want. Your raid beacon stays dark during Quiet Hours.</Body>
+    {!online && <Body muted>Connect to change your alerts.</Body>}
+    {online && settings.isPending && <Body muted>Loading alerts…</Body>}
     {settings.isError && <Notice>{settings.error.message}</Notice>}
     {prefs && <>
       {alertChannels.map(id => toggle(alertChannelLabels[id], prefs.channels[id], enabled => change({ channels: { [id]: enabled } })))}
@@ -87,12 +87,12 @@ export function AlertPreferences({ showQuietHours = true }: { showQuietHours?: b
       {BELL_JAR.eligibleRarities.map(rarity => toggle(displayName(rarity), prefs.filters.bellJarRarities.includes(rarity), value =>
         change({ filters: { bellJarRarities: value ? [...prefs.filters.bellJarRarities, rarity] :
           prefs.filters.bellJarRarities.filter(entry => entry !== rarity) } })))}
-      {toggle('Higher alert frequency', prefs.hardcore, hardcore => change({ hardcore }))}
+      {toggle('More alerts', prefs.hardcore, hardcore => change({ hardcore }))}
     </>}
     {showQuietHours && <>
-      <Label>Local Quiet Hours</Label>
-      <Body muted>Default {quietHoursRules.start}–{quietHoursRules.end}. Up to {quietHoursRules.maxHours} hours in any rolling day, editable every {quietHoursRules.editCooldownDays} days.</Body>
-      {quiet.editedAt !== undefined && <Body muted>Last edited {new Date(quiet.editedAt).toLocaleDateString()}.</Body>}
+      <Label>Quiet Hours</Label>
+      <Body muted>Starts as {quietHoursRules.start}–{quietHoursRules.end}. Up to {quietHoursRules.maxHours} hours in any 24. You can change it every {quietHoursRules.editCooldownDays} days.</Body>
+      {quiet.editedAt !== undefined && <Body muted>Last changed {new Date(quiet.editedAt).toLocaleDateString()}.</Body>}
       <View style={styles.timeRow}>
         <View style={styles.fill}><Body>Start</Body>
           <TextInput accessibilityLabel="Quiet Hours start" style={styles.input} value={clock.start} maxLength={5}
@@ -104,7 +104,7 @@ export function AlertPreferences({ showQuietHours = true }: { showQuietHours?: b
         </View>
       </View>
       <Button label="Save Quiet Hours" variant="secondary" disabled={busy || !clockDraft || (!offline && !online)} onPress={saveQuiet} />
-      {offline && <Body muted>Offline Quiet Hours apply to this garden.</Body>}
+      {offline && <Body muted>These Quiet Hours only cover your offline garden.</Body>}
     </>}
     {message ? <Notice>{message}</Notice> : null}
   </View>;

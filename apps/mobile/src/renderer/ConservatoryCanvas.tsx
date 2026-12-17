@@ -395,7 +395,7 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
         const slop = { top: hitSlopY, bottom: hitSlopY, left: hitSlopX, right: hitSlopX };
         const covered = occupant !== undefined && occupant.cellId !== cell;
         return <Pressable key={cell} accessible={!covered} importantForAccessibility={covered ? 'no' : 'auto'}
-          accessibilityRole="button" accessibilityLabel={cellLabels?.[cell] ?? (occupant ? 'Inspect specimen in bed ' + (cell + 1) : 'Empty bed ' + (cell + 1))}
+          accessibilityRole="button" accessibilityLabel={cellLabels?.[cell] ?? (occupant ? 'Look at plant in bed ' + (cell + 1) : 'Empty bed ' + (cell + 1))}
           accessibilityState={{ selected: selectedCell === cell }} onPress={() => {
             const hit = boardCellAt(layout, left + hitWidth / 2, top + hitHeight / 2);
             if (hit !== undefined) onCellPress(hit);

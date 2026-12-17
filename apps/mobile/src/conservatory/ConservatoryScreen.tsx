@@ -236,7 +236,7 @@ export function ConservatoryScreen() {
         const after = gardenStore.getState();
         const local = after.demo.trophies.length > before.demo.trophies.length ? after.demo.trophies.at(-1) : undefined;
         const name = target ? displayName(target.kind === 'titan' ? 'starfruit_titan' : speciesArtId(target.speciesId, target.rarity)) :
-          local ? displayName(speciesArtId(local.speciesId, 'mythic')) : 'Specimen';
+          local ? displayName(speciesArtId(local.speciesId, 'mythic')) : 'Plant';
         const feedback = local ? { name, appraisal: local.appraisal, suncoins: after.demo.suncoins - before.demo.suncoins } :
           trophyFromReceipt(receipt, name);
         haptic('success');
@@ -246,7 +246,7 @@ export function ConservatoryScreen() {
           : [action.type === 'preserve' ? 'cloche_place' : 'harvest_coins']);
         if (feedback) { setTrophy(feedback); setPage('trophy'); }
       } else if (action.type === 'plant' || action.type === 'move') haptic('select');
-    }).catch(value => setError(value instanceof Error ? value.message : 'Action unavailable.'))
+    }).catch(value => setError(value instanceof Error ? value.message : 'That didn’t work. Try again.'))
       .finally(() => { inFlight.current = false; });
   }, [sound]);
 
@@ -293,11 +293,11 @@ export function ConservatoryScreen() {
   const threat = current && current.weather !== 'clear' ? current : forecast?.exact.find(epoch => epoch.weather !== 'clear');
   const now = state.nowMs;
   const livePrompt = !page && prompt && declinedPrompt !== prompt.promptId ? prompt : null;
-  const name = plant ? displayName(plant.kind === 'titan' ? 'starfruit_titan' : speciesArtId(plant.speciesId, plant.rarity)) : 'Specimen';
+  const name = plant ? displayName(plant.kind === 'titan' ? 'starfruit_titan' : speciesArtId(plant.speciesId, plant.rarity)) : 'Plant';
   const layout = garden?.rows === 4 ? '4x4' : garden?.rows === 3 ? '3x4' : '2x2';
   const summary = garden ? visibleGridLabel(layout, unlocked, occupiedBeds(garden.beds, garden.plants)) : undefined;
   const title = { forecast: 'Storm forecast', inspect: name, bottle: 'Storm Bottling', bellJar: 'Bell Jar',
-    replay: 'Offline strike replay', trophy: trophy?.preserved ? 'Specimen preserved' : 'Harvest trophy', reed: 'Copper Reed redirect' };
+    replay: 'Strike replay', trophy: trophy?.preserved ? 'Plant preserved' : 'Harvest trophy', reed: 'Aim the Copper Reed' };
   const showPage = page && (page !== 'inspect' || !!plant);
   return <Screen scroll={false} compact gutter={space.md}>
     <ScrollView style={styles.fill} keyboardShouldPersistTaps="handled"
@@ -313,7 +313,7 @@ export function ConservatoryScreen() {
           <SurfaceBackdrop />
           <Icon name="wind" size={18} />
           <Label numberOfLines={1} adjustsFontSizeToFit style={[styles.weatherLabel, styles.fill]}>
-            {current ? displayName(current.weather) + ' · ' + compass[current.wind] + ' wind' : 'Weather syncing'}
+            {current ? displayName(current.weather) + ' · ' + compass[current.wind] + ' wind' : 'Loading weather…'}
           </Label>
           {current && <Countdown label="Current weather ends in" endsAtMs={current.startsAtMs + EPOCH_MS} nowMs={now} />}
           <Icon name="chevron" size={14} />
@@ -329,7 +329,7 @@ export function ConservatoryScreen() {
       </View>
       <View onLayout={event => setFooterHeight(event.nativeEvent.layout.height)} style={styles.chrome}>
         <Surface style={styles.footer}>
-          <Body muted style={styles.gridSummary}>{summary ? `${summary.grid} · ${openBedsLabel(summary.openBeds)}` : 'Beds syncing'}</Body>
+          <Body muted style={styles.gridSummary}>{summary ? `${summary.grid} · ${openBedsLabel(summary.openBeds)}` : 'Loading beds…'}</Body>
           <Body accessibilityLabel={amount(selectSuncoins(state)) + ' Suncoins'} style={styles.balance}>
             <CurrencyGlyph kind="suncoins" /> {amount(selectSuncoins(state))}
           </Body>
@@ -337,14 +337,14 @@ export function ConservatoryScreen() {
         {seeds?.length ? <View style={styles.tray}>
           <View style={styles.header}>
             <Label>Seed tray</Label>
-            <Body muted style={styles.small}>{selected ? 'Choose an empty bed' : 'Tap a seed or drag it to a bed'}</Body>
+            <Body muted style={styles.small}>{selected ? 'Pick an empty bed' : 'Tap a seed or drag it to a bed'}</Body>
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} removeClippedSubviews={false}
             contentContainerStyle={styles.seedRow}>
             {seeds.map(seed => <SeedTile key={seed.id} seed={seed} selected={seed.id === seedId} onPress={onSeed}
               drop={onDrag} reduced={reducedMotion} />)}
           </ScrollView>
-        </View> : seeds === null ? <Body muted>Seed inventory syncs with your garden.</Body> :
+        </View> : seeds === null ? <Body muted>Loading your seeds…</Body> :
           <View style={styles.header}>
             <Body muted>Tray is empty</Body>
             <Button compact label="Get seeds" variant="secondary" onPress={() => router.push('/shop')} />
@@ -353,7 +353,7 @@ export function ConservatoryScreen() {
           <Button fill compact stacked icon="jar" label="Bottle" accessibilityLabel="Storm Bottling"
             variant="secondary" onPress={pick('bottle')} />
           <Button fill compact stacked icon="shield" label="Bell Jar"
-            accessibilityLabel={jar?.length ? `Bell Jar, ${jar.length} reserved` : 'Bell Jar'}
+            accessibilityLabel={jar?.length ? `Bell Jar, ${jar.length} saved` : 'Bell Jar'}
             variant="secondary" onPress={pick('bellJar')} />
           <Button fill compact stacked icon="replay" label="Replay" accessibilityLabel="Strike replay"
             variant="secondary" onPress={pick('replay')} />
@@ -364,15 +364,15 @@ export function ConservatoryScreen() {
           style={styles.inbound}>
           <Label style={{ color: colors.crimson }}>Raid inbound ›</Label>
           {incoming.status === 'LOCKED' && incoming.commitAtMs !== undefined &&
-            <Countdown label="Raid commits in" endsAtMs={incoming.commitAtMs} nowMs={now} />}
-          {incoming.status === 'COMMITTED' && <Body>Committed</Body>}
+            <Countdown label="Raid starts in" endsAtMs={incoming.commitAtMs} nowMs={now} />}
+          {incoming.status === 'COMMITTED' && <Body>Under attack</Body>}
         </Pressable>}
-        {shattered && <Notice tone="danger">A specimen shattered.</Notice>}
+        {shattered && <Notice tone="danger">A plant shattered.</Notice>}
         {state.error && state.mode === 'server' && <Notice>{state.error}<Body onPress={state.clearError}> Dismiss</Body></Notice>}
         {!!account && starterAccount === account && starterOffer(storage, account, firstHarvest, now).visible &&
           <Button label="View Starter offer" variant="quiet" onPress={() => router.push({ pathname: '/store', params: { offer: 'starter' } })} />}
         {error && !livePrompt && !showPage ? <Notice tone="danger">{error}</Notice> : null}
-        {!!prompt && !livePrompt && !showPage && <Button label={'Queued ' + displayName(prompt.weather) + ' strike'}
+        {!!prompt && !livePrompt && !showPage && <Button label={displayName(prompt.weather) + ' strike waiting'}
           variant="secondary" onPress={() => setDeclinedPrompt(undefined)} />}
       </View>
     </ScrollView>
@@ -380,7 +380,7 @@ export function ConservatoryScreen() {
     {livePrompt && <Sheet visible title={(() => {
       const bedId = garden?.plants.find(plant => plant.plantId === livePrompt.plantId)?.bedId;
       const bed = garden?.beds.find(item => item.bedId === bedId);
-      return bed ? `Queued strike · Bed ${bed.number}` : 'Queued strike';
+      return bed ? `Strike waiting · Bed ${bed.number}` : 'Strike waiting';
     })()} onClose={() => { setDeclinedPrompt(livePrompt.promptId); setError(''); }}
       footer={<HarvestHold harvestDisabled={state.pending} holdDisabled={state.pending}
         onHarvest={() => perform({ type: 'resolvePrompt', promptId: livePrompt.promptId, choice: 'harvest' })}
@@ -398,25 +398,25 @@ export function ConservatoryScreen() {
       {page === 'bellJar' && <>
         {jar?.length ? jar.map(item => <View key={item.reservationId} style={styles.bellJar}>
           <Label>{displayName(speciesArtId(item.speciesId, item.rarity))}</Label>
-          <Countdown endsAtMs={item.expiresAtMs} nowMs={now} label="Reservation expires in" />
+          <Countdown endsAtMs={item.expiresAtMs} nowMs={now} label="Saved for" />
           <Button label={<>Claim for {amount(item.price)} <CurrencyGlyph kind="suncoins" /></>}
             disabled={state.pending || selectSuncoins(state) < item.price || now >= item.expiresAtMs}
             onPress={() => perform({ type: 'buyBellJar', reservationId: item.reservationId })} />
-        </View>) : <Body muted>{jar === null ? 'Bell Jar status is syncing.' : 'No seeds are reserved.'}</Body>}
+        </View>) : <Body muted>{jar === null ? 'Checking your Bell Jar…' : 'No seeds saved.'}</Body>}
         <Button label="Open Seed Shop" variant="quiet" onPress={() => { close(); router.push('/shop'); }} />
       </>}
       {page === 'replay' && (demo.replayLog ? <ReplayPlayer encoded={demo.replayLog} width={radius}
-        height={Math.round(canvasHeight * 0.88)} reducedMotion={reducedMotion} /> : <Body muted>No offline strike replay is available yet.</Body>)}
+        height={Math.round(canvasHeight * 0.88)} reducedMotion={reducedMotion} /> : <Body muted>No replay saved yet.</Body>)}
       {page === 'trophy' && trophy && <>
         <Label>{trophy.name}</Label>
         <Title style={{ color: colors.copper }}>{amount(trophy.appraisal)} <CurrencyGlyph kind="appraisal" /></Title>
         {!trophy.preserved && <>
-          <Body><CurrencyGlyph kind="suncoins" /> {amount(trophy.suncoins)} credited</Body>
+          <Body><CurrencyGlyph kind="suncoins" /> {amount(trophy.suncoins)} earned</Body>
           <RewardedButton placement="harvest_bonus" />
         </>}
       </>}
       {page === 'reed' && <>
-        <Body>Choose the neighboring direction for redirected lightning.</Body>
+        <Body>Where should it send lightning?</Body>
         <View style={styles.tools}>{WEATHER.winds.map(wind => <Button key={wind} label={compass[wind]} variant="secondary"
           onPress={() => redirectReed(wind)} />)}</View>
       </>}

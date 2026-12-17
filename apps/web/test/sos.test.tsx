@@ -30,7 +30,7 @@ function hold(button: HTMLElement, key = ' ') {
 describe('SOS', () => {
   it.each([
     ['armed', 'Standing Guard'], ['live', 'Raid inbound'], ['saved', 'Raid delayed'],
-    ['raided', 'A raid got through'], ['expired', 'This signal has faded'],
+    ['raided', 'A raid got through'], ['expired', 'This SOS has expired'],
   ])('shows the %s state with a persistent demo notice', (state, heading) => {
     vi.stubGlobal('fetch', vi.fn(async () => json(200, {})));
     renderSos('demo-' + state);
@@ -49,21 +49,21 @@ describe('SOS', () => {
     const fetch = vi.fn(async () => json(200, {}));
     vi.stubGlobal('fetch', fetch);
     renderSos('demo-armed');
-    const button = screen.getByRole('button', { name: /arm standing guard/i });
+    const button = screen.getByRole('button', { name: /stand guard/i });
     fireEvent.pointerDown(button, { button: 0, pointerId: 1 });
     tick(1_999);
-    expect(screen.queryByText('✦ Standing Guard is armed.')).toBeNull();
+    expect(screen.queryByText('✦ You’re standing guard.')).toBeNull();
     fireEvent.pointerUp(button, { pointerId: 1 });
     tick(1);
-    expect(screen.queryByText('✦ Standing Guard is armed.')).toBeNull();
+    expect(screen.queryByText('✦ You’re standing guard.')).toBeNull();
     expect(events(fetch)).toHaveLength(1);
     expect(tapBodies(fetch)).toEqual([]);
     fireEvent.pointerDown(button, { button: 0, pointerId: 1 });
     tick(1_999);
-    expect(screen.queryByText('✦ Standing Guard is armed.')).toBeNull();
+    expect(screen.queryByText('✦ You’re standing guard.')).toBeNull();
     tick(1);
     tick(4_000);
-    expect(screen.getByText('✦ Standing Guard is armed.')).toBeTruthy();
+    expect(screen.getByText('✦ You’re standing guard.')).toBeTruthy();
     const emitted = events(fetch);
     expect(emitted).toHaveLength(2);
     expect(emitted.every(event => validateAnonymousWebEvent(event).ok)).toBe(true);
@@ -77,7 +77,7 @@ describe('SOS', () => {
     vi.useFakeTimers();
     vi.stubGlobal('fetch', vi.fn(async () => json(200, {})));
     renderSos('demo-live');
-    const button = screen.getByRole('button', { name: /reinforce the vine/i });
+    const button = screen.getByRole('button', { name: /hold them off/i });
     for (const cancel of [fireEvent.pointerLeave, fireEvent.pointerCancel]) {
       fireEvent.pointerDown(button, { button: 0, pointerId: 1 });
       tick(1_000);
@@ -107,7 +107,7 @@ describe('SOS', () => {
     expect(screen.getByRole('timer').textContent).toBe('00:11');
     tick(1_000);
     expect(screen.getByRole('timer').textContent).toBe('00:10');
-    const button = screen.getByRole('button', { name: /reinforce the vine/i });
+    const button = screen.getByRole('button', { name: /hold them off/i });
     fireEvent.keyDown(button, { key: ' ' });
     fireEvent.keyDown(button, { key: ' ', repeat: true });
     tick(2_500);
@@ -119,7 +119,7 @@ describe('SOS', () => {
     tick(1);
     fireEvent.keyUp(button, { key: ' ' });
     await flush();
-    expect(screen.getByText('The server verified your tap.')).toBeTruthy();
+    expect(screen.getByText('Your tap counted!')).toBeTruthy();
     const taps = fetch.mock.calls.filter(([path]) => path.endsWith('/tap'));
     expect(taps).toEqual([['/v1/raid/sos/tap', expect.objectContaining({
       method: 'POST', credentials: 'include', body: JSON.stringify({ token: 'friend', phase: 'start' }),
@@ -145,7 +145,7 @@ describe('SOS', () => {
     vi.stubGlobal('fetch', fetch);
     renderSos('friend');
     await flush();
-    const button = screen.getByRole('button', { name: /reinforce the vine/i });
+    const button = screen.getByRole('button', { name: /hold them off/i });
     fireEvent.keyDown(button, { key: 'Enter' });
     const first = reply;
     tick(1_999);
@@ -173,7 +173,7 @@ describe('SOS', () => {
       () => page.unmount(),
     ]) {
       await flush();
-      const button = screen.getByRole('button', { name: /reinforce the vine/i });
+      const button = screen.getByRole('button', { name: /hold them off/i });
       fireEvent.keyDown(button, { key: 'Enter' });
       await flush();
       tick(1_999);
@@ -196,12 +196,12 @@ describe('SOS', () => {
     vi.stubGlobal('fetch', fetch);
     renderSos('friend');
     await flush();
-    fireEvent.keyDown(screen.getByRole('button', { name: /reinforce the vine/i }), { key: ' ' });
+    fireEvent.keyDown(screen.getByRole('button', { name: /hold them off/i }), { key: ' ' });
     await flush();
     tick(2_000);
     await flush();
-    expect(screen.getByText('This is a demonstration.')).toBeTruthy();
-    expect(screen.queryByText('The server verified your tap.')).toBeNull();
+    expect(screen.getByText('This is a demo.')).toBeTruthy();
+    expect(screen.queryByText('Your tap counted!')).toBeNull();
     expect(events(fetch)).not.toContainEqual(expect.objectContaining({ properties: { verified: true } }));
     expect(tapBodies(fetch)).toEqual(phase === 'start' ? [{ token: 'friend', phase: 'start' }] : [
       { token: 'friend', phase: 'start' }, { token: 'friend', phase: 'finish', nonce: 'hold-proof' },
@@ -220,7 +220,7 @@ describe('SOS', () => {
     vi.stubGlobal('fetch', fetch);
     const page = render(<App path="/s/friend" />);
     await flush();
-    fireEvent.keyDown(screen.getByRole('button', { name: /reinforce the vine/i }), { key: ' ' });
+    fireEvent.keyDown(screen.getByRole('button', { name: /hold them off/i }), { key: ' ' });
     await flush();
     tick(2_000);
     const finish = fetch.mock.calls.at(-1);
@@ -234,8 +234,8 @@ describe('SOS', () => {
 
   it.each([
     ['SOS_RATE_LIMITED', 'start', /too many attempts/i],
-    ['SOS_ALREADY_EXTENDED', 'finish', /already been extended/i],
-    ['SOS_UNAVAILABLE', 'finish', /could not be verified/i],
+    ['SOS_ALREADY_EXTENDED', 'finish', /already been delayed/i],
+    ['SOS_UNAVAILABLE', 'finish', /tap didn’t count/i],
   ])('shows a plain message for %s', async (code, phase, message) => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
@@ -245,12 +245,12 @@ describe('SOS', () => {
     }));
     renderSos('friend');
     await flush();
-    fireEvent.keyDown(screen.getByRole('button', { name: /reinforce the vine/i }), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByRole('button', { name: /hold them off/i }), { key: 'Enter' });
     await flush();
     tick(2_000);
     await flush();
     expect(screen.getByRole('alert').textContent).toMatch(message);
-    expect(screen.queryByText('This is a demonstration.')).toBeNull();
+    expect(screen.queryByText('This is a demo.')).toBeNull();
   });
 
   it('attaches a cosmetic assist with Enter in the raided demo', () => {
@@ -258,7 +258,7 @@ describe('SOS', () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(200, {})));
     renderSos('demo-raided');
     hold(screen.getByRole('button', { name: /send revenge assist/i }), 'Enter');
-    expect(screen.getByText('✦ Revenge Assist attached.')).toBeTruthy();
+    expect(screen.getByText('✦ Revenge Assist sent.')).toBeTruthy();
   });
 
   it.each(['RATE_LIMITED', { code: 'RATE_LIMITED', message: 'Slow down' }])('shows the 4xx server answer for %j', async error => {
@@ -266,7 +266,7 @@ describe('SOS', () => {
       : json(429, { error })));
     renderSos('rate-limited');
     expect((await screen.findByRole('alert')).textContent).toMatch(/too many attempts/i);
-    expect(screen.queryByText('This is a demonstration.')).toBeNull();
+    expect(screen.queryByText('This is a demo.')).toBeNull();
   });
 
   it('offers a retryable offline demo and records its tap as unverified', async () => {
@@ -278,10 +278,10 @@ describe('SOS', () => {
     vi.stubGlobal('fetch', fetch);
     renderSos('offline');
     await flush();
-    expect(screen.getByText('We couldn’t reach the conservatory.')).toBeTruthy();
-    expect(screen.getByText('This is a demonstration.')).toBeTruthy();
+    expect(screen.getByText('We couldn’t reach your friend’s garden.')).toBeTruthy();
+    expect(screen.getByText('This is a demo.')).toBeTruthy();
     expect(screen.queryByText(/Aster/)).toBeNull();
-    hold(screen.getByRole('button', { name: /reinforce the vine/i }));
+    hold(screen.getByRole('button', { name: /hold them off/i }));
     expect(screen.getByRole('heading', { name: 'Raid delayed' })).toBeTruthy();
     expect(events(fetch).at(-1)).toEqual(expect.objectContaining({
       event: 'web_reinforce_tap', properties: { verified: false },
@@ -304,7 +304,7 @@ describe('SOS', () => {
     render(<App path="/s/friend" />);
     await flush();
     expect(screen.getByText(new RegExp(RAID.sos.minutes + ' more minutes'))).toBeTruthy();
-    expect(screen.queryByText(/conservatory held/i)).toBeNull();
+    expect(screen.queryByText(/garden held/i)).toBeNull();
     expect(screen.getByRole('timer').textContent).toBe('00:11');
     tick(10_000);
     expect(screen.getByRole('timer').textContent).toBe('00:01');
@@ -314,8 +314,8 @@ describe('SOS', () => {
     tick(3_000);
     expect(get).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('timer').textContent).toBe('00:00');
-    expect(screen.getByText(/scheduled raid time has arrived/i)).toBeTruthy();
-    expect(screen.queryByText(/conservatory held/i)).toBeNull();
+    expect(screen.getByText(/raid is starting now/i)).toBeTruthy();
+    expect(screen.queryByText(/garden held/i)).toBeNull();
   });
 
   it.each(['armed', 'saved'])('passes the token and tracks the install CTA in %s', async page => {
@@ -330,12 +330,12 @@ describe('SOS', () => {
     expect(destination.searchParams.get('deep_link_sub1')).toBe('friend');
     expect(destination.searchParams.has('af_sub1')).toBe(false);
     if (page === 'armed') {
-      const guard = screen.getByRole('button', { name: /arm standing guard/i });
+      const guard = screen.getByRole('button', { name: /stand guard/i });
       expect(guard.compareDocumentPosition(install) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(install.classList.contains('secondary')).toBe(true);
-      expect(screen.getByText(/push notification in the app/i)).toBeTruthy();
+      expect(screen.getByText(/when your guard delays a raid/i)).toBeTruthy();
     } else {
-      expect(screen.getByText(/conservatory held/i)).toBeTruthy();
+      expect(screen.getByText(/garden held/i)).toBeTruthy();
       expect(screen.queryByRole('timer')).toBeNull();
     }
     install.addEventListener('click', event => event.preventDefault());
@@ -360,15 +360,15 @@ describe('SOS', () => {
     expect(events(fetch).at(-1)).toEqual(expect.objectContaining({
       event: 'install_from_share', artifact_type: 'sos', share_code: 'demo-armed',
     }));
-    hold(screen.getByRole('button', { name: /arm standing guard/i }));
+    hold(screen.getByRole('button', { name: /stand guard/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Reset demo' }));
-    expect(screen.getByRole('button', { name: /arm standing guard/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /stand guard/i })).toBeTruthy();
   });
 
   it('describes install clicks for each artifact in the privacy copy', () => {
     render(<App path="/privacy" />);
     expect(screen.getByText(/recognize a returning browser/)).toBeTruthy();
-    expect(screen.getByText(/install-link clicks on SOS, replay and Daily Storm pages/)).toBeTruthy();
-    expect(screen.getByText(/Demo SOS tokens are omitted/)).toBeTruthy();
+    expect(screen.getByText(/On SOS, replay, and Daily Storm pages we record link opens, SOS help attempts, finished practice runs, and clicks on install links/)).toBeTruthy();
+    expect(screen.getByText(/Install links on demo SOS pages never include the SOS code/)).toBeTruthy();
   });
 });

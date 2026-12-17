@@ -18,11 +18,11 @@ export function canonical(value: Json): string {
 export function idempotencyKey(request: FastifyRequest, bodyKey?: string): string {
   const header = request.headers['idempotency-key'];
   if ((header !== undefined && typeof header !== 'string') || (header && bodyKey && header !== bodyKey)) {
-    throw new HttpError(400, 'INVALID_IDEMPOTENCY_KEY', 'Supply one idempotency key.');
+    throw new HttpError(400, 'INVALID_IDEMPOTENCY_KEY', 'Something went wrong. Try again.');
   }
   const key = header ?? bodyKey;
   if (!key || !/^[\x21-\x7e]{1,128}$/.test(key) || key.includes(',')) {
-    throw new HttpError(400, 'INVALID_IDEMPOTENCY_KEY', 'Supply a valid idempotency key.');
+    throw new HttpError(400, 'INVALID_IDEMPOTENCY_KEY', 'Something went wrong. Try again.');
   }
   return key;
 }
@@ -42,7 +42,7 @@ export async function withIdempotency(tx: Transaction, options: {
   if (!created) {
     const prior = await tx.get('idempotency_keys', pk, { forUpdate: true });
     if (!prior || prior.request_hash !== request_hash) {
-      throw new HttpError(409, 'IDEMPOTENCY_CONFLICT', 'This idempotency key was already used for a different request.');
+      throw new HttpError(409, 'IDEMPOTENCY_CONFLICT', 'That already went through. Refresh and try again.');
     }
     const payload = prior.response;
     if (prior.status_code === null || payload === null || typeof payload !== 'object' || !('body' in payload)) {

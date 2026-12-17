@@ -35,13 +35,13 @@ export function useCompetitionSubmission(kind: CompetitionKind) {
   }, [key, kind]);
 
   async function submit(body: CompetitionRequest) {
-    if (sending.current) throw new Error('Your attempt is already being submitted.');
+    if (sending.current) throw new Error('Already sending your run. Hang tight.');
     if (!accountId || api.authenticatedAccountId !== accountId) {
-      throw new ApiError(401, 'AUTH_REQUIRED', 'Sign in again to submit this attempt.');
+      throw new ApiError(401, 'AUTH_REQUIRED', 'Sign in again to submit your run.');
     }
     const saved = readPending(key, kind);
     if (saved && JSON.stringify(saved.body) !== JSON.stringify(body)) {
-      throw new Error('Retry your previous attempt before submitting a new one.');
+      throw new Error('Send your last run first.');
     }
 
     const entry = saved ?? { body, key: randomUUID() };

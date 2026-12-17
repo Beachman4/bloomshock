@@ -8,5 +8,5 @@ const ReplayLanding = lazy(() => import('../../src/links/ReplayLanding'));
 
 export default function ReplayLink() {
   const { code } = useLocalSearchParams<{ code: string }>();
-  return validPublicCode(code) ? <TutorialGate><Suspense fallback={null}><ReplayLanding code={code} /></Suspense></TutorialGate> : <Screen><Notice>Replay link unavailable.</Notice></Screen>;
+  return validPublicCode(code) ? <TutorialGate><Suspense fallback={null}><ReplayLanding code={code} /></Suspense></TutorialGate> : <Screen><Notice>This replay link doesn’t work.</Notice></Screen>;
 }

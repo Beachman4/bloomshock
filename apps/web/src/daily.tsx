@@ -16,11 +16,11 @@ const ms = 1_000;
 const archiveWaitMs = 3_000;
 const tray = dailyStormTray();
 const reasons: Record<string, string> = {
-  INVALID_CELL: 'Choose a free bed. Titan needs four free cells.',
+  INVALID_CELL: 'Pick a free bed. Titan needs four.',
   INVALID_TITAN: 'Titan needs a clear 2×2 space.',
-  MISSING_REDIRECT: 'Choose a Reed redirect first.',
-  PLACEMENT_CLOSED: 'Placement has closed.',
-  DECISION_UNAVAILABLE: 'That decision window has closed.',
+  MISSING_REDIRECT: 'Pick a direction for the Reed first.',
+  PLACEMENT_CLOSED: 'Time’s up. Your beds are locked.',
+  DECISION_UNAVAILABLE: 'Too late for that storm.',
 };
 
 interface RunState {
@@ -87,7 +87,7 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
       setError('');
       return true;
     } catch (cause) {
-      setError(cause instanceof EngineError ? reasons[cause.code] ?? cause.message : 'This piece cannot be placed here.');
+      setError(cause instanceof EngineError ? reasons[cause.code] ?? cause.message : 'That piece won’t fit there.');
       return false;
     }
   }
@@ -103,7 +103,7 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
     if (!selected) {
       const at = occupant && placements.find(entry => entry.cell === pieceCell(occupant));
       if (at) select(at.pieceId);
-      else setError('Choose a tray piece first.');
+      else setError('Pick a piece first.');
       return;
     }
     if (occupant && pieceCell(occupant) === selectedPlacement?.cell && cell === selectedPlacement.cell) {
@@ -160,7 +160,7 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
       publish({ ...current, attempt: decideDailyStorm(current.attempt, cell, choice, timestamp), now: timestamp });
       setError('');
     } catch (cause) {
-      setError(cause instanceof EngineError ? reasons[cause.code] ?? cause.message : 'That decision is unavailable.');
+      setError(cause instanceof EngineError ? reasons[cause.code] ?? cause.message : 'You can’t do that right now.');
     }
   }
 
@@ -173,10 +173,10 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
 
   return <div className={'gameplay ' + view.phase}>
     <div className="phase-bar">
-      <div><h2 ref={phaseHeading} tabIndex={-1}>{placing ? 'Place your specimens' :
+      <div><h2 ref={phaseHeading} tabIndex={-1}>{placing ? 'Place your plants' :
         'Storm ' + (index + 1) + ' · ' + (activeWeather ? label(activeWeather) : '')}</h2>
-        <p>{placing ? 'Select a piece, then a bed.' : deciding ? 'No choice = Hold' : 'Storm resolving'}</p></div>
-      <span role="timer" aria-label={placing ? 'Placement time' : deciding ? 'Decision time' : 'Resolution time'}>
+        <p>{placing ? 'Pick a piece, then a bed.' : deciding ? 'Plants hold unless you harvest' : 'Storm hitting…'}</p></div>
+      <span role="timer" aria-label={placing ? 'Placement time' : deciding ? 'Decision time' : 'Storm time left'}>
         {Math.ceil(remaining / ms)}<small>s</small>
       </span>
     </div>
@@ -185,7 +185,7 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
       <Forecast forecast={view.forecast} attempt={attempt} {...(placing ? {} : { current: index })} />
     </div>
     {placing && <section className="placement-tools" aria-label="Placement controls">
-      <div className="tray" aria-label="Specimen tray">
+      <div className="tray" aria-label="Your plants">
         {tray.map(piece => {
           const used = placements.some(entry => entry.pieceId === piece.id);
           const name = pieceLabel[piece.kind] + ' ' + piece.id.split('-').at(-1);
@@ -208,8 +208,8 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
       </div>
       <div className="placement-actions">
         {selectedKind && <span>{pieceLabel[selectedKind]}</span>}
-        {selectedKind === 'copper_reed' && <div className="redirect" role="group" aria-label="Reed redirect">
-          {WEATHER.winds.map(wind => <button key={wind} aria-pressed={redirect === wind} aria-label={'Redirect ' + windName[wind]}
+        {selectedKind === 'copper_reed' && <div className="redirect" role="group" aria-label="Reed direction">
+          {WEATHER.winds.map(wind => <button key={wind} aria-pressed={redirect === wind} aria-label={'Point ' + windName[wind]}
             onClick={() => chooseWind(wind)}>{wind}</button>)}
         </div>}
         {selectedPlacement && <button className="text-button" onClick={() => {
@@ -218,7 +218,7 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
       </div>
     </section>}
     {deciding && <section className="decision-grid" aria-label="Harvest or hold">
-      {live.length === 0 && <p>No live beds to decide.</p>}
+      {live.length === 0 && <p>No plants left to harvest.</p>}
       {live.map(piece => {
         const cell = pieceCell(piece);
         const threat = threats.get(cell);
@@ -233,7 +233,7 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
         </div>;
       })}
     </section>}
-    {view.phase === 'resolution' && resolved && <section aria-label="Storm resolution"><StormEvents storm={resolved} /></section>}
+    {view.phase === 'resolution' && resolved && <section aria-label="Storm results"><StormEvents storm={resolved} /></section>}
     <p className="error placement-error" role="alert">{error}</p>
   </div>;
 }
@@ -241,8 +241,8 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
 export function Daily({ day, code }: { day: number; code: string | undefined }) {
   const currentDay = today();
   if (!Number.isSafeInteger(day) || day < 2 || day > currentDay) return <PageMessage title="Storm unavailable">
-    <p>{day > currentDay ? 'That UTC day has not arrived yet.' : 'This link does not name a playable UTC day.'}</p>
-    <a className="button primary" href={dailyLink()}>Open today’s practice</a>
+    <p>{day > currentDay ? 'That storm hasn’t hit yet.' : 'This link doesn’t lead to a storm.'}</p>
+    <a className="button primary" href={dailyLink()}>Play practice</a>
   </PageMessage>;
   return <DailyPractice key={day} day={day} code={code} fetchArchive={day === currentDay} />;
 }
@@ -284,8 +284,8 @@ function DailyPractice({ day, code, fetchArchive }: { day: number; code: string 
     };
   }, [day, loadArchive]);
 
-  const practiceLabel = storm?.source === 'offline' ? 'Unranked Practice (Offline Demo Seed)'
-    : storm?.source === 'local' ? 'Unranked Practice (Local Demo Seed)' : "Unranked Practice (Yesterday's Seed)";
+  const practiceLabel = storm?.source === 'offline' ? 'Practice · Offline demo storm'
+    : storm?.source === 'local' ? 'Practice · Demo storm' : 'Practice · Yesterday’s storm';
 
   return <><Header /><main className={'wrap daily ' + (initial ? 'daily-active' : 'daily-intro')}>
     <div className="daily-heading">
@@ -295,9 +295,9 @@ function DailyPractice({ day, code, fetchArchive }: { day: number; code: string 
     {initial && storm ? <PracticeRun initial={initial} dayNumber={storm.dayNumber} referral={code} restart={() => setInitial(undefined)} />
       : <div className="daily-start">
         <section>
-          <h2>Same storm. Same odds. Same luck.</h2>
-          <p>Build a layout in {config.placementSeconds} seconds. Then choose when to harvest through {config.stormCount} storms.</p>
-          <p className="subtle">Your decisions set the score. The weather decides what survives.</p>
+          <h2>Everyone gets the same storm.</h2>
+          <p>Place your plants in {config.placementSeconds} seconds. Then survive {config.stormCount} storms.</p>
+          <p className="subtle">Smart calls score, even when the weather turns on you.</p>
           <button className="button primary" disabled={!storm} onClick={() => {
             if (!storm) return;
             const now = Date.now();
@@ -305,10 +305,10 @@ function DailyPractice({ day, code, fetchArchive }: { day: number; code: string 
             setInitial({ attempt, placements: [], now });
           }}>Start practice <span aria-hidden="true">↗</span></button>
           {storm ? <small className="seed-note">
-            {storm.source === 'archive' ? 'Archived storm' : 'Demo storm'} #{storm.dayNumber} · {config.totalSeconds} seconds
+            {storm.source === 'archive' ? 'Storm' : 'Demo storm'} #{storm.dayNumber} · {config.totalSeconds} seconds
           </small> : <small className="seed-note" role="status">Loading yesterday’s storm…</small>}
         </section>
-        <PlantPlate species="starfruit_titan" caption="Starfruit Titan · 2×2 footprint" />
+        <PlantPlate species="starfruit_titan" caption="Starfruit Titan · Fills 2×2 beds" />
       </div>}
   </main></>;
 }

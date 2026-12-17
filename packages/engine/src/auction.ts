@@ -148,7 +148,7 @@ export function listAuction(state: AuctionState, input: ListAuction): AuctionRes
       now >= state.resetAt - AUCTION.closeMinutesBeforeReset * minute || !Number.isSafeInteger(durationMs) ||
       durationMs < 24 * hour || durationMs > 48 * hour ||
       Object.values(state.listings).filter(listing => listing.seller === seller && listing.createdAt > now - week).length >= 3) {
-    reject('Listing is ineligible.');
+    reject('You can’t list this trophy right now.');
   }
   const fee = Math.max(1, Number((BigInt(reserve) + 49n) / 50n));
   const treasuryCredit = Math.floor(fee / 2);
@@ -173,12 +173,12 @@ export function bidAuction(state: AuctionState, id: string, bidder: AuctionBidde
   assertMoney(max);
   const listing = state.listings[id];
   if (!listing || listing.status !== 'open' || listing.season !== state.season || now < listing.createdAt ||
-      now >= listing.endAt || max === 0 || bidder.id === listing.seller) reject('Bid is ineligible.');
+      now >= listing.endAt || max === 0 || bidder.id === listing.seller) reject('You can’t bid on this trophy.');
   if (bidder.kind === 'player') {
     const commitments = Object.values(state.listings).filter(other => other.id !== id && other.leader?.bidder.kind === 'player' &&
       other.leader.bidder.id === bidder.id && (other.status === 'open' || other.status === 'disputed' ||
         (other.status === 'sold' && (other.settledAt ?? -Infinity) > now - week)));
-    if (!eligible(player(state, bidder.id), now) || commitments.length >= 5) reject('Bidder fails account or win limit.');
+    if (!eligible(player(state, bidder.id), now) || commitments.length >= 5) reject('You can’t bid yet, or you’re at your limit of 5 wins a week.');
   } else {
     const trophy = state.trophies[listing.trophyId] ?? reject('Unknown trophy.');
     const allowed = band?.(trophy.species, trophy.appraisal);
@@ -191,7 +191,7 @@ export function bidAuction(state: AuctionState, id: string, bidder: AuctionBidde
   const same = old?.bidder.id === bidder.id && old.bidder.kind === bidder.kind;
   const minimum = same ? BigInt(old.max) + increment(old.max) :
     old ? BigInt(listing.price) + increment(listing.price) : BigInt(listing.reserve);
-  if (BigInt(max) < minimum) reject('Bid fails the minimum increment.');
+  if (BigInt(max) < minimum) reject('That bid is too low. Go higher.');
   const postings: LedgerPosting[] = [];
   let next = state;
   if (same) {

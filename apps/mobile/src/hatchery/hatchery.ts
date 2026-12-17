@@ -61,7 +61,7 @@ export function decodeBanner(value: unknown): HatchBanner {
       itemOdds.length !== roster.length || new Set(itemOdds.map(item => item.petId)).size !== itemOdds.length ||
       itemOdds.some(item => !expected.itemOdds.some(known => item.petId === known.petId &&
         item.rarity === known.rarity && item.probability === known.probability))) {
-    throw new ApiProtocolError('The Hatchery odds could not be verified.');
+    throw new ApiProtocolError('Couldn’t check the hatch odds. Try again.');
   }
   return { ...expected, locked, targets, rarityOdds, itemOdds };
 }
@@ -116,11 +116,11 @@ export function previewFunding(balances: HatchBalances, count: PullCount, practi
 
 export function fundingLabel(funding: HatchFunding, practice = false): string {
   if (practice) return `${funding.tickets.toLocaleString()} practice ticket${funding.tickets === 1 ? '' : 's'}`;
-  return `${funding.tickets.toLocaleString()} ticket${funding.tickets === 1 ? '' : 's'} · ${funding.promo.toLocaleString()} promo 💧 · ${funding.purchased.toLocaleString()} purchased 💧`;
+  return `${funding.tickets.toLocaleString()} ticket${funding.tickets === 1 ? '' : 's'} · ${funding.promo.toLocaleString()} bonus 💧 · ${funding.purchased.toLocaleString()} purchased 💧`;
 }
 
 export function refundLabel(pull: HatchPull, practice = false) {
-  return pull.refunded ? `Returned to original funding · ${fundingLabel(pull.funding, practice)}` : null;
+  return pull.refunded ? `Refunded · ${fundingLabel(pull.funding, practice)}` : null;
 }
 
 const petNames: Readonly<Record<string, readonly string[]>> = {

@@ -39,7 +39,7 @@ function phase(garden: LocalGarden, step: FtueStep, deadlineMs?: number): LocalG
 }
 
 function expect(garden: LocalGarden, step: FtueStep) {
-  if (garden.ftue.step !== step) throw new EngineError('FTUE_ORDER', 'Finish the current tutorial step first.');
+  if (garden.ftue.step !== step) throw new EngineError('FTUE_ORDER', 'Finish this step first.');
 }
 
 function scriptedStrike(garden: LocalGarden, weather: StrikeWeather, atMs: number): LocalGarden {
@@ -53,7 +53,7 @@ function scriptedStrike(garden: LocalGarden, weather: StrikeWeather, atMs: numbe
 
 function tutorialHarvest(garden: LocalGarden): LocalGarden {
   const primary = garden.offline.board.pieces.find(piece => isFlora(piece) && piece.plant.id === garden.ftue.primaryId);
-  if (!primary || !isFlora(primary)) throw new EngineError('FTUE_PLANT_MISSING', 'The tutorial plant is missing.');
+  if (!primary || !isFlora(primary)) throw new EngineError('FTUE_PLANT_MISSING', 'Something went wrong. Restart the game.');
   const granted = garden.trophies.some(trophy => trophy.id === primary.plant.id && trophy.heirloom);
   return phase({
     ...garden,
@@ -82,7 +82,7 @@ function tutorialRaid(garden: LocalGarden, now: number, random: GardenDeps['rand
 function startTutorialRaidClock(state: RaidState, now: number): RaidState {
   const raid = state.raids[raidId];
   if (raid?.status !== 'COMMITTED' || !raid.game) {
-    throw new EngineError('FTUE_RAID_MISSING', 'The tutorial raid is unavailable.');
+    throw new EngineError('FTUE_RAID_MISSING', 'Something went wrong. Restart the game.');
   }
   // The vines and their tells are already on screen. Only their play window moves.
   return { ...state, raids: { ...state.raids, [raidId]: { ...raid, commitAt: now, game: { ...raid.game, startAt: now } } } };
@@ -187,7 +187,7 @@ export function ftueAction(garden: LocalGarden, action: FtueAction, deps: Garden
     }
     case 'claim_consignment': {
       expect(garden, 'consignment');
-      if (now < (garden.ftue.deadlineMs ?? 0)) throw new EngineError('CONSIGNMENT_PENDING', 'The consignment is opening.');
+      if (now < (garden.ftue.deadlineMs ?? 0)) throw new EngineError('CONSIGNMENT_PENDING', 'Your gift is still opening.');
       const seeds = FTUE_CONSIGNMENT_SEEDS.map(seed => ({ ...seed, id: deps.id() }));
       return phase({ ...garden, seeds: [...garden.seeds, ...seeds] }, 'welcome_plant');
     }

@@ -9,7 +9,7 @@ let loading: Promise<ReturnType<typeof decodeArtBin>> | undefined;
 export function loadArtPaths() {
   loading ??= (async () => {
     const asset = await Asset.fromModule(artModule).downloadAsync();
-    if (!asset.localUri) throw new Error('The bundled garden art is unavailable.');
+    if (!asset.localUri) throw new Error('Couldn’t load the garden art. Restart the game.');
     const result = decodeArtBin(await new File(asset.localUri).bytes());
     startupCheckpoint('art decoded');
     return result;

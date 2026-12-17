@@ -142,7 +142,7 @@ export function createGardenStore({
 
   return createStore<GardenStore>((set, get) => {
     function report(error: unknown) {
-      const message = error instanceof Error ? error.message : 'Something went wrong.';
+      const message = error instanceof Error ? error.message : 'Something went wrong. Try again.';
       if (error instanceof ApiUnavailableError) {
         if (get().mode === 'server') saveDemo(storage, get().demo);
         stopEvents?.();
@@ -202,7 +202,7 @@ export function createGardenStore({
           const demo = get().demo;
           const { inviterCode: _rejected, ...ftue } = demo.ftue;
           updateDemo({ ...demo, ftue }, true);
-          referralNotice = 'That invite could not be applied. Your tutorial rewards continued without it.';
+          referralNotice = 'That invite didn’t work. You still got your tutorial rewards.';
           storage.set(`ftue.referral-notice:${session.accountId}`, referralNotice);
           ftueReceipt = await claim();
         }
@@ -373,12 +373,12 @@ export function createGardenStore({
         return syncFlight;
       },
       async deleteAccount() {
-        if (deletingAccount || get().pending) throw new Error('Wait for your current action to finish.');
+        if (deletingAccount || get().pending) throw new Error('One sec. Still finishing your last move.');
         const account = api.authenticatedAccountId;
         deletingAccount = true;
         try {
           await syncFlight;
-          if (account !== api.authenticatedAccountId) throw new Error('Your signed-in account changed. Review the account and try again.');
+          if (account !== api.authenticatedAccountId) throw new Error('You’ve switched accounts. Check which one you’re on, then try again.');
           await api.deleteAccount();
           session = undefined;
           reportedOffset = undefined;
@@ -399,7 +399,7 @@ export function createGardenStore({
       },
       async dispatch(action, key = deps.id()) {
         const state = get();
-        if (state.pending || deletingAccount) throw new ApiError(409, 'ACTION_PENDING', 'Wait for the current action to finish.');
+        if (state.pending || deletingAccount) throw new ApiError(409, 'ACTION_PENDING', 'One sec. Still finishing your last move.');
         set({ error: null });
         if (state.mode === 'demo') {
           get().tick();
@@ -411,7 +411,7 @@ export function createGardenStore({
           }
           return undefined;
         }
-        if (!state.server) throw new ApiError(409, 'SYNC_PENDING', 'Wait for the garden to sync.');
+        if (!state.server) throw new ApiError(409, 'SYNC_PENDING', 'Your garden is still loading. Try again.');
         set({ pending: true });
         try {
           const result = await sendGardenAction(api, state.server.snapshot, action, key);
@@ -426,7 +426,7 @@ export function createGardenStore({
           return result;
         } catch (error) {
           if (error instanceof ApiUnavailableError) report(error);
-          else set({ error: error instanceof Error ? error.message : 'Action unavailable.' });
+          else set({ error: error instanceof Error ? error.message : 'That didn’t work. Try again.' });
           throw error;
         } finally {
           set({ pending: false });

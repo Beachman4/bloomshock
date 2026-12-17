@@ -87,7 +87,7 @@ describe('competitive storm planning', () => {
     });
     expect(competitionFailure(new ApiError(409, 'ATTEMPT_LIMIT', 'Today’s attempts are used.')).kind).toBe('blocked');
     expect(competitionFailure(new ApiError(404, 'NOT_FOUND', 'The requested route does not exist.'))).toEqual({
-      kind: 'blocked', message: 'This competition is unavailable right now.',
+      kind: 'blocked', message: 'This event isn’t available right now.',
     });
     expect(competitionFailure(new ApiError(409, 'GUILD_REQUIRED', 'Join a guild first.'))).toEqual({
       kind: 'join', message: 'Join a guild first.',

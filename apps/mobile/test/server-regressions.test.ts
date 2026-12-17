@@ -134,7 +134,7 @@ describe('mobile against the Fastify memory server', () => {
       await store.getState().sync();
       expect(store.getState().mode).toBe('server');
       expect(store.getState().demo.ftue.inviterCode).toBeUndefined();
-      expect(store.getState().error).toMatch(/invite.*continued/i);
+      expect(store.getState().error).toMatch(/invite.*tutorial rewards/i);
       expect(selectSuncoins(store.getState())).toBe(600);
       expect(f.calls.filter(x => x.path === '/v1/ftue/claim')).toHaveLength(2);
       const restarted = f.restart().store;
@@ -300,7 +300,7 @@ describe('mobile against the Fastify memory server', () => {
       const placements = [{ pieceId: 'flora-5', cell: 0 }, { pieceId: 'copper_reed-1', cell: 2, redirect: 'W' }];
       f.lose('/v1/daily-storm/placement');
       await expect(api.request('/v1/daily-storm/placement', decodeRankedStorm, { method: 'POST',
-        body: { attemptId: revealed.attemptId, placements } })).rejects.toThrow('unreachable');
+        body: { attemptId: revealed.attemptId, placements } })).rejects.toThrow('Can’t reach Bloomshock');
       const recovered = await api.request(`/v1/daily-storm/attempt?attemptId=${revealed.attemptId}`, decodeRankedStorm);
       expect(placementsFromBoard(recovered.board)).toEqual(placements);
       expect(await api.request('/v1/daily-storm/submit', decodeRankedStorm, {
@@ -330,7 +330,7 @@ describe('mobile against the Fastify memory server', () => {
       const stock = store.getState().server!.shop!;
       f.failStorage();
       await expect(store.getState().dispatch({ type: 'buySeed', epochId: stock.shopEpochId, slot: stock.slots[0]!.slot }))
-        .rejects.toThrow('Device storage is unavailable');
+        .rejects.toThrow('Can’t save to your device');
       expect(f.calls.some(call => call.path === '/v1/shop/buy')).toBe(false);
       expect(selectSuncoins(store.getState())).toBe(600);
     } finally { await f.h.close(); }

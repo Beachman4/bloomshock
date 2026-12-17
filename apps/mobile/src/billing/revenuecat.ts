@@ -42,7 +42,7 @@ export function revenueCatBilling(accountId: string | undefined) {
       }),
       purchase: productId => withIdentity(async () => {
         const product = cache.get(productId);
-        if (!product) throw new Error('This product is unavailable in your store.');
+        if (!product) throw new Error('Not available in your app store.');
         if (api.authenticatedAccountId === appUserID) track('purchase_started', { sku_id: productId });
         const { transaction } = await Purchases.purchaseStoreProduct(product);
         return { transactionId: transaction.transactionIdentifier };

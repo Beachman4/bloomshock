@@ -118,15 +118,15 @@ function probeFfmpeg() {
 }
 
 async function unavailableReason(deps: AppDeps) {
-  if (!deps.replayRenderer) return 'Replay rendering is not configured.';
+  if (!deps.replayRenderer) return 'Replay videos aren’t available right now.';
   const now = deps.clock.now();
   let probe = probeCache.get(deps);
   if (!probe || probe.expiresAt <= now) {
     const result = (async () => {
       const ffmpeg = await Promise.resolve().then(deps.replayFfmpegProbe ?? probeFfmpeg).catch(() => false);
-      if (!ffmpeg) return 'FFmpeg is unavailable.';
+      if (!ffmpeg) return 'Replay videos aren’t available right now.';
       if (!await replayStorageWritable(deps.config.replayStorageDir).catch(() => false)) {
-        return 'Replay storage is unavailable.';
+        return 'Replay videos aren’t available right now.';
       }
     })();
     probe = { expiresAt: now + settings.probeCacheMs, result };
@@ -140,7 +140,7 @@ export function validateReplayLog(log: string, frames?: number) {
     const timeline = replayTimeline(log);
     if (frames !== undefined && frames !== timeline.frames) throw new Error('Invalid frame count');
   } catch {
-    throw new HttpError(400, 'INVALID_REPLAY_LOG', 'The strike log does not match the replay envelope.');
+    throw new HttpError(400, 'INVALID_REPLAY_LOG', 'We couldn’t read this replay.');
   }
 }
 
@@ -186,7 +186,7 @@ export async function requestReplayExport(deps: AppDeps, accountId: string, log:
     const key = { account_id: accountId, day: utcDay(now) };
     const usage = await tx.get('replay_export_usage', key);
     if ((usage?.count ?? 0) >= replayFormat.dailyLimit) {
-      throw new HttpError(429, 'REPLAY_EXPORT_LIMIT', 'The daily replay export limit has been reached.');
+      throw new HttpError(429, 'REPLAY_EXPORT_LIMIT', 'No more replay videos today. Come back tomorrow.');
     }
     if (usage) await tx.update('replay_export_usage', key, { count: usage.count + 1 });
     else await tx.insert('replay_export_usage', { ...key, count: 1 });
@@ -207,7 +207,7 @@ export async function requestReplayExport(deps: AppDeps, accountId: string, log:
 }
 
 export function replayNotFound() {
-  return new HttpError(404, 'REPLAY_NOT_FOUND', 'This replay is unavailable.');
+  return new HttpError(404, 'REPLAY_NOT_FOUND', 'This replay is gone or private.');
 }
 
 export async function getReplayExport(deps: AppDeps, id: string, viewerId?: string, code?: string) {
