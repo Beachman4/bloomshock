@@ -1,0 +1,13 @@
+gradle.projectsLoaded {
+    gradle.rootProject.subprojects { module ->
+        ["com.android.library", "com.android.application"].each { plugin ->
+            module.plugins.withId(plugin) {
+                module.androidComponents.finalizeDsl { dsl ->
+                    dsl.externalNativeBuild.cmake.buildStagingDirectory =
+                        module.rootProject.file(".n/" + module.name)
+                    dsl.defaultConfig.externalNativeBuild.cmake.arguments "-DCMAKE_OBJECT_PATH_MAX=220"
+                }
+            }
+        }
+    }
+}

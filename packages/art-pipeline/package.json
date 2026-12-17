@@ -1,0 +1,15 @@
+{
+  "name": "@bloomshock/art-pipeline",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./build": "./src/compiler.ts"
+  },
+  "scripts": {
+    "build:assets": "tsx src/build-assets.ts",
+    "check:assets": "tsx src/build-assets.ts --check",
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  }
+}

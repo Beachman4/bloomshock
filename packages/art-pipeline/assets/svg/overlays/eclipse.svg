@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">
+  <title>Eclipse</title>
+  <defs>
+    <linearGradient id="prism" gradientUnits="userSpaceOnUse" x1="-245" y1="600" x2="1253" y2="260">
+      <stop offset="0" stop-color="#b48cfc" stop-opacity="0.85"/>
+      <stop offset="0.2" stop-color="#e5dafc"/>
+      <stop offset="0.4" stop-color="#b5f3ed"/>
+      <stop offset="0.6" stop-color="#8ad7ef" stop-opacity=".89"/>
+      <stop offset="0.8" stop-color="#d5a3f0"/>
+      <stop offset="1" stop-color="#f4edff"/>
+    </linearGradient>
+  </defs>
+  <g id="anchor-core" data-anchor="core">
+    <path d="M-165 695C-458 547 124 195 546 90C858 13 1056 16 1174 116C1208 147 1194 186 1159 236C1171 187 1141 162 1071 146C801 100 293 261 41 440C-110 548 -196 631 -165 695Z" fill="url(#prism)"/>
+    <path d="M-176 551C-262 626 -290 695 -215 746C-153 794 -49 798 68 773L36 727C-97 743 -158 715 -163 668C-172 637 -148 594 -99 540Z" fill="url(#prism)"/>
+    <path d="M657 628C959 522 1229 347 1253 246C1259 226 1256 200 1240 178C1291 201 1290 269 1246 333C1170 445 961 586 696 683Z" fill="url(#prism)"/>
+    <path d="M916 417C1033 319 1067 236 1052 184C1132 209 1123 298 1033 386C1004 419 958 452 899 481Z" fill="url(#prism)" opacity=".77"/>
+    <path d="M-175 512L-181 455L-134 414L-147 472Z M1054 65L1107 39L1143 54L1107 88Z M1134 466L1183 423L1191 452L1153 494Z" fill="url(#prism)"/>
+    <path d="M-214 622C-158 469 131 299 397 200M547 151C807 65 1082 62 1153 145M-238 699Q-194 771 -5 757M734 646C982 548 1171 425 1244 307" fill="none" stroke="#f4f0ff" stroke-width="16" stroke-linejoin="round" stroke-linecap="round" opacity=".83"/>
+    <path d="M-101 542Q-150 590 -171 634M956 389Q1032 316 1057 260M1096 438Q1209 355 1238 294" fill="none" stroke="#e9fbff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</svg>

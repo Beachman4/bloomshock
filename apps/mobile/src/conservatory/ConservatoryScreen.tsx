@@ -1,0 +1,394 @@
+﻿import { useQuery } from '@tanstack/react-query';
+import { Redirect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { WEATHER, type Wind } from '@bloomshock/engine';
+import { api, gardenStore, useGarden } from '../game/native-store';
+import type { Seed } from '../game/model';
+import type { GardenAction } from '../game/local-garden';
+import {
+  selectBellJar, selectBottledStorm, selectForecast, selectFtueComplete, selectGarden, selectOffline, selectPrompt, selectSeeds, selectSuncoins,
+} from '../game/store';
+import { EPOCH_MS } from '../game/weather';
+import { record } from '../net/api';
+import { haptic } from '../platform/haptics';
+import { decodeInbox } from '../raid/service';
+import { ConservatoryCanvas } from '../renderer/ConservatoryCanvas';
+import { SpecimenImage } from '../renderer/SpecimenImage';
+import { displayName, speciesArtId } from '../renderer/species';
+import type { CanvasDropPoint, CanvasPop, CanvasStrike } from '../renderer/types';
+import { ReplayPlayer } from '../replay/ReplayPlayer';
+import { starterOffer } from '../shop/starter-offer';
+import { storage } from '../platform/native-storage';
+import { Body, Button, Countdown, CurrencyGlyph, Icon, Label, Notice, Screen, Sheet, Surface, SurfaceBackdrop, Title } from '../ui';
+import { colors, space } from '../theme';
+import { BottleDetails, ForecastDetails, LoginDecision, RewardedButton, SpecimenDetails } from './Details';
+import { HarvestHold } from './HarvestHold';
+import { useReducedMotion } from './preferences';
+import { amount, compass, latestStrike, occupiedBeds, openBedsLabel, specimenOccupants, strikeFeedback } from './view';
+
+const emptyEvents: readonly Record<string, unknown>[] = [];
+type Page = 'forecast' | 'inspect' | 'bottle' | 'bellJar' | 'replay' | 'trophy' | 'reed';
+
+function seedArt(seed: Seed) {
+  return seed.kind === 'titan' ? 'starfruit_titan' : speciesArtId(seed.speciesId, seed.rarity);
+}
+
+function SeedTile({ seed, selected, reduced, onPress, drop }: {
+  readonly seed: Seed; readonly selected: boolean; readonly reduced: boolean;
+  readonly onPress: (seed: Seed) => void; readonly drop: (seed: Seed, point: CanvasDropPoint) => void;
+}) {
+  const offset = useSharedValue({ x: 0, y: 0 });
+  const pan = useMemo(() => Gesture.Pan().activateAfterLongPress(160).enabled(!reduced)
+    .onUpdate(event => { offset.value = { x: event.translationX, y: event.translationY }; })
+    .onEnd(event => { scheduleOnRN(drop, seed, { x: event.absoluteX, y: event.absoluteY }); })
+    .onFinalize(() => { offset.value = { x: 0, y: 0 }; }), [seed, reduced, offset, drop]);
+  const style = useAnimatedStyle(() => ({ transform: [{ translateX: offset.value.x }, { translateY: offset.value.y }] }));
+  const artId = seedArt(seed);
+  return <GestureDetector gesture={pan}>
+    <Animated.View style={style}>
+      <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityHint="Select a bed to plant"
+        onPress={() => onPress(seed)} style={[styles.seed, selected && styles.selectedSeed]}>
+        <SurfaceBackdrop rule={false} />
+        <SpecimenImage artId={artId} width={60} height={50} />
+        <Body numberOfLines={2} style={styles.seedName}>{displayName(artId)}</Body>
+        <Label style={styles.seedRarity}>{displayName(seed.rarity)}</Label>
+      </Pressable>
+    </Animated.View>
+  </GestureDetector>;
+}
+
+interface TrophyFeedback { readonly name: string; readonly appraisal: number; readonly suncoins: number; readonly preserved?: boolean }
+function trophyFromReceipt(receipt: Record<string, unknown> | undefined, name: string): TrophyFeedback | undefined {
+  const body = record(receipt?.harvest) ?? receipt;
+  const trophy = record(body?.trophy);
+  if (!trophy || typeof trophy.appraisal !== 'number') return undefined;
+  return { name, appraisal: trophy.appraisal, suncoins: typeof body?.suncoins === 'number' ? body.suncoins : 0,
+    preserved: body?.terminal === 'preserve' };
+}
+
+export function ConservatoryScreen() {
+  const state = useGarden(value => value);
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const router = useRouter();
+  const reducedMotion = useReducedMotion();
+  const [page, setPage] = useState<Page>();
+  const [error, setError] = useState('');
+  const [shattered, setShattered] = useState(false);
+  const [seedId, setSeedId] = useState<string>();
+  const [selection, setSelection] = useState<{ plantId?: string; cell: number }>();
+  const [declinedPrompt, setDeclinedPrompt] = useState<string>();
+  const [drop, setDrop] = useState<{ seed: Seed; point: CanvasDropPoint }>();
+  const [trophy, setTrophy] = useState<TrophyFeedback>();
+  const [reed, setReed] = useState<{ seed: Seed; bed: number }>();
+  const inFlight = useRef(false);
+  const [viewport, setViewport] = useState(0);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [footerHeight, setFooterHeight] = useState(0);
+  const [extrasHeight, setExtrasHeight] = useState(0);
+  const radius = Math.max(1, windowWidth - space.md * 2);
+  const availableHeight = viewport - headerHeight - footerHeight - extrasHeight;
+  const canvasHeight = Math.floor(Math.max(152, viewport ? availableHeight : windowHeight * 0.46));
+  const demo = state.demo;
+  const snapshotGarden = state.server?.snapshot.garden;
+  const serverEvents = state.server?.snapshot.events ?? emptyEvents;
+  const offline = selectOffline(state);
+  const garden = useMemo(() => selectGarden(state),
+    [offline, snapshotGarden, demo.offline.board, demo.unlockedBeds, demo.overnightBeds, demo.lanternBed, demo.species]);
+  const occupants = useMemo(() => garden ? specimenOccupants(garden.plants, garden.beds, offline ? emptyEvents : serverEvents) : [],
+    [garden, offline, serverEvents]);
+  const unlockedKey = garden?.beds.map(bed => bed.cell).join(',');
+  const unlocked = useMemo(() => unlockedKey ? unlockedKey.split(',').map(Number) : undefined, [unlockedKey]);
+  const forecast = selectForecast(state);
+  const seeds = selectSeeds(state);
+  const prompt = selectPrompt(state);
+  const jar = selectBellJar(state);
+  const selected = seeds?.find(seed => seed.id === seedId);
+  const plant = garden?.plants.find(item => item.plantId === selection?.plantId);
+  const [onlineStrike, setOnlineStrike] = useState<readonly CanvasStrike[]>();
+  const [onlinePop, setOnlinePop] = useState<readonly CanvasPop[]>();
+  const priorOccupants = useRef(occupants);
+  const seen = useRef<number | undefined>(undefined);
+  const online = state.mode === 'server' && state.connection === 'online';
+  const [starterAccount, setStarterAccount] = useState<string>();
+  const account = online ? state.server?.accountId : undefined;
+  const firstHarvest = state.server?.firstHarvestAtMs;
+  useEffect(() => {
+    if (!account || firstHarvest === undefined) return;
+    const offer = starterOffer(storage, account, firstHarvest, gardenStore.getState().nowMs, true);
+    if (!offer.visible) return;
+    offer.shown();
+    setStarterAccount(account);
+  }, [account, firstHarvest]);
+  const inbox = useQuery({ queryKey: ['conservatory-inbound', state.server?.accountId, state.server?.snapshot.cursor],
+    queryFn: ({ signal }) => api.request('/v1/raid/inbound', decodeInbox, { signal }), enabled: online, staleTime: 30_000 });
+  const incoming = inbox.data?.inbound.find(raid => raid.status === 'LOCKED' || raid.status === 'COMMITTED');
+  const handledNotification = useRef(0);
+  useEffect(() => {
+    if (!online || state.notificationRefresh === handledNotification.current) return;
+    let active = true;
+    void inbox.refetch().then(({ data }) => {
+      if (!active || !data) return;
+      handledNotification.current = state.notificationRefresh;
+      if (!data.inbound.some(item => item.status === 'LOCKED' || item.status === 'COMMITTED')) setPage('forecast');
+    });
+    return () => { active = false; };
+  }, [online, state.notificationRefresh, inbox.refetch]);
+
+  useEffect(() => {
+    if (offline) return;
+    const targets = [...occupants, ...priorOccupants.current];
+    priorOccupants.current = occupants;
+    const hit = latestStrike(serverEvents, targets, gardenStore.getState().nowMs);
+    if (!hit || seen.current === hit.id) return;
+    seen.current = hit.id;
+    setOnlineStrike([hit.animation]);
+    setOnlinePop(hit.pop ? [hit.pop] : undefined);
+    setShattered(hit.shattered);
+    haptic(hit.shattered ? 'warning' : 'strike');
+  }, [offline, serverEvents, occupants]);
+
+  const demoEvents = demo.events;
+  const demoStrike = demoEvents.at(-1);
+  const feedback = useMemo(() => demoStrike ? strikeFeedback(demoStrike.events, String(demoStrike.atMs)) : undefined, [demoStrike]);
+  useEffect(() => {
+    if (!offline || !demoStrike || Date.now() - demoStrike.atMs > 2200) return;
+    const shatteredNow = demoStrike.events.some(event => event.kind === 'resolution' && event.result.outcome === 'shattered');
+    setShattered(shatteredNow);
+    if (demoStrike.events.some(event => event.kind === 'resolution')) haptic(shatteredNow ? 'warning' : 'strike');
+  }, [offline, demoStrike]);
+  useEffect(() => {
+    if (!shattered) return;
+    const feedback = setTimeout(() => setShattered(false), 6400);
+    return () => clearTimeout(feedback);
+  }, [shattered]);
+
+  const perform = useCallback((action: GardenAction, success?: () => void) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setError('');
+    const before = gardenStore.getState();
+    const targetId = action.type === 'resolvePrompt' ? selectPrompt(before)?.plantId :
+      action.type === 'harvest' || action.type === 'preserve' ? action.plantId : undefined;
+    const target = targetId ? selectGarden(before)?.plants.find(item => item.plantId === targetId) : undefined;
+    void before.dispatch(action).then(receipt => {
+      success?.();
+      if (action.type === 'plant') setSeedId(undefined);
+      if (action.type === 'harvest' || action.type === 'preserve' || (action.type === 'resolvePrompt' && action.choice === 'harvest')) {
+        const after = gardenStore.getState();
+        const local = after.demo.trophies.length > before.demo.trophies.length ? after.demo.trophies.at(-1) : undefined;
+        const name = target ? displayName(target.kind === 'titan' ? 'starfruit_titan' : speciesArtId(target.speciesId, target.rarity)) :
+          local ? displayName(speciesArtId(local.speciesId, 'mythic')) : 'Specimen';
+        const feedback = local ? { name, appraisal: local.appraisal, suncoins: after.demo.suncoins - before.demo.suncoins } :
+          trophyFromReceipt(receipt, name);
+        haptic('success');
+        if (feedback) { setTrophy(feedback); setPage('trophy'); }
+      } else if (action.type === 'plant' || action.type === 'move') haptic('select');
+    }).catch(value => setError(value instanceof Error ? value.message : 'Action unavailable.'))
+      .finally(() => { inFlight.current = false; });
+  }, []);
+
+  const plantAt = useCallback((seed: Seed, cell: number) => {
+    const liveGarden = selectGarden(gardenStore.getState());
+    const bed = liveGarden?.beds.find(item => item.cell === cell);
+    if (!bed) return;
+    if (liveGarden && occupiedBeds(liveGarden.beds, liveGarden.plants).has(cell)) {
+      setError('Choose an empty bed.');
+      return;
+    }
+    if (seed.kind === 'copper_reed') {
+      setReed({ seed, bed: bed.number });
+      setPage('reed');
+      return;
+    }
+    perform({ type: 'plant', bed: bed.number, seedId: seed.id });
+  }, [perform]);
+
+  const onCell = useCallback((cell: number) => {
+    const bed = garden?.beds.find(item => item.cell === cell);
+    const occupant = bed && occupants.find(item => item.cellId === cell ||
+      garden?.plants.some(plant => plant.plantId === item.id && plant.cells.includes(cell)));
+    if (occupant) {
+      setSelection({ cell, plantId: occupant.id });
+      setPage('inspect');
+      haptic('select');
+    } else if (selected) plantAt(selected, cell);
+    else setSelection({ cell });
+  }, [garden, occupants, selected, plantAt]);
+  const onDrag = useCallback((seed: Seed, point: CanvasDropPoint) => {
+    setSeedId(seed.id);
+    setDrop({ seed, point });
+  }, []);
+  const onDrop = useCallback((cell: number) => { if (drop) plantAt(drop.seed, cell); }, [drop, plantAt]);
+  const onSeed = useCallback((seed: Seed) => setSeedId(prior => prior === seed.id ? undefined : seed.id), []);
+  const close = useCallback(() => { setPage(undefined); setError(''); }, []);
+  const pick = (value: Page) => () => { setError(''); setPage(value); };
+  const redirectReed = (wind: Wind) => {
+    if (reed) perform({ type: 'plant', bed: reed.bed, seedId: reed.seed.id, redirect: wind }, close);
+  };
+
+  if (!selectFtueComplete(state)) return <Redirect href="/ftue" />;
+  const current = forecast?.current;
+  const threat = current && current.weather !== 'clear' ? current : forecast?.exact.find(epoch => epoch.weather !== 'clear');
+  const open = garden ? garden.beds.length - occupiedBeds(garden.beds, garden.plants).size : undefined;
+  const now = state.nowMs;
+  const livePrompt = !page && prompt && declinedPrompt !== prompt.promptId ? prompt : null;
+  const name = plant ? displayName(plant.kind === 'titan' ? 'starfruit_titan' : speciesArtId(plant.speciesId, plant.rarity)) : 'Specimen';
+  const layout = garden?.rows === 4 ? '4x4' : garden?.rows === 3 ? '3x4' : '2x2';
+  const title = { forecast: 'Storm forecast', inspect: name, bottle: 'Storm Bottling', bellJar: 'Bell Jar',
+    replay: 'Offline strike replay', trophy: trophy?.preserved ? 'Specimen preserved' : 'Harvest trophy', reed: 'Copper Reed redirect' };
+  const showPage = page && (page !== 'inspect' || !!plant);
+  return <Screen scroll={false} compact gutter={space.md}>
+    <ScrollView style={styles.fill} keyboardShouldPersistTaps="handled"
+      onLayout={event => setViewport(event.nativeEvent.layout.height)}>
+      <View onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)} style={styles.chrome}>
+        <View style={styles.header}>
+          <Title style={styles.title}>Conservatory</Title>
+          <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => router.push('/settings')} style={styles.settings}>
+            <Icon name="settings" />
+          </Pressable>
+        </View>
+        <Pressable accessibilityRole="button" accessibilityHint="Opens storm forecast" onPress={pick('forecast')} style={styles.weatherBar}>
+          <SurfaceBackdrop />
+          <Icon name="wind" size={18} />
+          <Label numberOfLines={1} adjustsFontSizeToFit style={[styles.weatherLabel, styles.fill]}>
+            {current ? displayName(current.weather) + ' · ' + compass[current.wind] + ' wind' : 'Weather syncing'}
+          </Label>
+          {current && <Countdown label="Current weather ends in" endsAtMs={current.startsAtMs + EPOCH_MS} nowMs={now} />}
+          <Icon name="chevron" size={14} />
+        </Pressable>
+      </View>
+      <View style={styles.hero}>
+        {page === 'replay' ? <View style={{ width: radius, height: canvasHeight }} /> :
+        <ConservatoryCanvas width={radius} height={canvasHeight} boardSize={layout} occupants={occupants} unlockedCells={unlocked}
+          weather={current?.weather} wind={current?.wind} threat={threat}
+          arc={offline ? feedback?.arc : undefined} pops={offline ? (demoStrike && now - demoStrike.atMs < 4500 ? feedback?.pops : undefined) : onlinePop} strikeEvents={offline ? demoEvents : onlineStrike}
+          selectedCell={selection?.cell} onCellPress={onCell} onCellDrop={onDrop} dropPoint={drop?.point} reducedMotion={reducedMotion} />}
+      </View>
+      <View onLayout={event => setFooterHeight(event.nativeEvent.layout.height)} style={styles.chrome}>
+        <Surface style={styles.footer}>
+          <Body muted>{layout.replace('x', ' × ')} · {open === undefined ? 'Beds syncing' : openBedsLabel(open)}</Body>
+          <Body accessibilityLabel={amount(selectSuncoins(state)) + ' Suncoins'} style={styles.balance}>
+            <CurrencyGlyph kind="suncoins" /> {amount(selectSuncoins(state))}
+          </Body>
+        </Surface>
+        {seeds?.length ? <View style={styles.tray}>
+          <View style={styles.header}>
+            <Label>Seed tray</Label>
+            <Body muted style={styles.small}>{selected ? 'Choose an empty bed' : 'Tap a seed or drag it to a bed'}</Body>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} removeClippedSubviews={false}
+            contentContainerStyle={styles.seedRow}>
+            {seeds.map(seed => <SeedTile key={seed.id} seed={seed} selected={seed.id === seedId} onPress={onSeed}
+              drop={onDrag} reduced={reducedMotion} />)}
+          </ScrollView>
+        </View> : seeds === null ? <Body muted>Seed inventory syncs with your garden.</Body> :
+          <View style={styles.header}>
+            <Body muted>Tray is empty</Body>
+            <Button compact label="Get seeds" variant="secondary" onPress={() => router.push('/shop')} />
+          </View>}
+        <View style={styles.actionRow}>
+          <Button fill compact stacked icon="jar" label="Bottle" accessibilityLabel="Storm Bottling"
+            variant="secondary" onPress={pick('bottle')} />
+          <Button fill compact stacked icon="shield" label="Bell Jar"
+            accessibilityLabel={jar?.length ? `Bell Jar, ${jar.length} reserved` : 'Bell Jar'}
+            variant="secondary" onPress={pick('bellJar')} />
+          <Button fill compact stacked icon="replay" label="Replay" accessibilityLabel="Strike replay"
+            variant="secondary" onPress={pick('replay')} />
+        </View>
+      </View>
+      <View style={styles.extras} onLayout={event => setExtrasHeight(event.nativeEvent.layout.height)}>
+        {incoming && <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/raid/[id]', params: { id: incoming.id } })}
+          style={styles.inbound}>
+          <Label style={{ color: colors.crimson }}>Raid inbound ›</Label>
+          {incoming.status === 'LOCKED' && incoming.commitAtMs !== undefined &&
+            <Countdown label="Raid commits in" endsAtMs={incoming.commitAtMs} nowMs={now} />}
+          {incoming.status === 'COMMITTED' && <Body>Committed</Body>}
+        </Pressable>}
+        {shattered && <Notice tone="danger">A specimen shattered.</Notice>}
+        {state.error && state.mode === 'server' && <Notice>{state.error}<Body onPress={state.clearError}> Dismiss</Body></Notice>}
+        {!!account && starterAccount === account && starterOffer(storage, account, firstHarvest, now).visible &&
+          <Button label="View Starter offer" variant="quiet" onPress={() => router.push({ pathname: '/store', params: { offer: 'starter' } })} />}
+        {error && !livePrompt && !showPage ? <Notice tone="danger">{error}</Notice> : null}
+        {!!prompt && !livePrompt && !showPage && <Button label={'Queued ' + displayName(prompt.weather) + ' strike'}
+          variant="secondary" onPress={() => setDeclinedPrompt(undefined)} />}
+      </View>
+    </ScrollView>
+
+    {livePrompt && <Sheet visible title={(() => {
+      const bedId = garden?.plants.find(plant => plant.plantId === livePrompt.plantId)?.bedId;
+      const bed = garden?.beds.find(item => item.bedId === bedId);
+      return bed ? `Queued strike · Bed ${bed.number}` : 'Queued strike';
+    })()} onClose={() => { setDeclinedPrompt(livePrompt.promptId); setError(''); }}
+      footer={<HarvestHold harvestDisabled={state.pending} holdDisabled={state.pending}
+        onHarvest={() => perform({ type: 'resolvePrompt', promptId: livePrompt.promptId, choice: 'harvest' })}
+        onHold={() => perform({ type: 'resolvePrompt', promptId: livePrompt.promptId, choice: 'hold' })} />}>
+      <LoginDecision prompt={livePrompt} />
+      {error ? <Notice tone="danger">{error}</Notice> : null}
+    </Sheet>}
+    {page === 'inspect' && plant && garden && <SpecimenDetails key={plant.plantId} title={name}
+      state={state} plant={plant} garden={garden} forecast={forecast} perform={perform} close={close} error={error} />}
+    {showPage && page && page !== 'inspect' && <Sheet visible title={title[page]} onClose={close}>
+      {error ? <Notice tone="danger">{error}</Notice> : null}
+      {page === 'forecast' && <ForecastDetails forecast={forecast} now={now} />}
+      {page === 'bottle' && <BottleDetails bottle={offline ? demo.bottle : state.server?.bottle} jar={selectBottledStorm(state)}
+        forecast={forecast} now={now} pending={state.pending} perform={perform} close={close} />}
+      {page === 'bellJar' && <>
+        {jar?.length ? jar.map(item => <View key={item.reservationId} style={styles.bellJar}>
+          <Label>{displayName(speciesArtId(item.speciesId, item.rarity))}</Label>
+          <Countdown endsAtMs={item.expiresAtMs} nowMs={now} label="Reservation expires in" />
+          <Button label={<>Claim for {amount(item.price)} <CurrencyGlyph kind="suncoins" /></>}
+            disabled={state.pending || selectSuncoins(state) < item.price || now >= item.expiresAtMs}
+            onPress={() => perform({ type: 'buyBellJar', reservationId: item.reservationId })} />
+        </View>) : <Body muted>{jar === null ? 'Bell Jar status is syncing.' : 'No seeds are reserved.'}</Body>}
+        <Button label="Open Seed Shop" variant="quiet" onPress={() => { close(); router.push('/shop'); }} />
+      </>}
+      {page === 'replay' && (demo.replayLog ? <ReplayPlayer encoded={demo.replayLog} width={radius}
+        height={Math.round(canvasHeight * 0.88)} reducedMotion={reducedMotion} /> : <Body muted>No offline strike replay is available yet.</Body>)}
+      {page === 'trophy' && trophy && <>
+        <Label>{trophy.name}</Label>
+        <Title style={{ color: colors.copper }}>{amount(trophy.appraisal)} <CurrencyGlyph kind="appraisal" /></Title>
+        {!trophy.preserved && <>
+          <Body><CurrencyGlyph kind="suncoins" /> {amount(trophy.suncoins)} credited</Body>
+          <RewardedButton placement="harvest_bonus" />
+        </>}
+      </>}
+      {page === 'reed' && <>
+        <Body>Choose the neighboring direction for redirected lightning.</Body>
+        <View style={styles.tools}>{WEATHER.winds.map(wind => <Button key={wind} label={compass[wind]} variant="secondary"
+          onPress={() => redirectReed(wind)} />)}</View>
+      </>}
+    </Sheet>}
+  </Screen>;
+}
+
+const styles = StyleSheet.create({
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
+  title: { fontSize: 37, flexShrink: 1 },
+  settings: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' },
+  chrome: { gap: space.sm },
+  extras: { gap: space.sm },
+  actionRow: { flexDirection: 'row', gap: space.xs },
+  hero: { borderTopColor: colors.copper, borderTopWidth: StyleSheet.hairlineWidth, backgroundColor: colors.panel },
+  weatherBar: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 8, gap: 8, overflow: 'hidden' },
+  weatherLabel: { letterSpacing: 0.8, fontSize: 14 },
+  fill: { flex: 1 },
+  small: { fontSize: 15 },
+  footer: { minHeight: 44, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 12,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.trace },
+  balance: { color: colors.copper, fontSize: 22 },
+  inbound: { minHeight: 48, justifyContent: 'space-between', flexDirection: 'row', alignItems: 'center',
+    paddingHorizontal: 12, backgroundColor: colors.deep, borderTopWidth: 1, borderTopColor: colors.crimson },
+  tray: { gap: 8 },
+  seedRow: { gap: 8 },
+  seed: { width: 103, minHeight: 98, alignItems: 'center', justifyContent: 'flex-start', backgroundColor: colors.panel,
+    padding: 4, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace, overflow: 'hidden' },
+  selectedSeed: { borderColor: colors.cyan },
+  seedName: { minHeight: 34, fontSize: 16, lineHeight: 17, textAlign: 'center' },
+  seedRarity: { fontSize: 11, letterSpacing: 1, marginTop: 2 },
+  tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  bellJar: { gap: 8 },
+});

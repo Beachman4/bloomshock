@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920">
+  <title>Conservatory arch</title>
+  <defs>
+    <linearGradient id="jade" gradientUnits="userSpaceOnUse" x1="130" y1="180" x2="810" y2="820">
+      <stop offset="0" stop-color="#5d9f86"/>
+      <stop offset="0.3333" stop-color="#245244"/>
+      <stop offset="0.6667" stop-color="#102e29"/>
+      <stop offset="1" stop-color="#0a141c"/>
+    </linearGradient>
+    <linearGradient id="archCu" gradientUnits="userSpaceOnUse" x1="40" y1="67" x2="1000" y2="1511">
+      <stop offset="0" stop-color="#c59272"/>
+      <stop offset="0.25" stop-color="#80553e"/>
+      <stop offset="0.5" stop-color="#56362d"/>
+      <stop offset="0.75" stop-color="#94674d"/>
+      <stop offset="1" stop-color="#3d292a"/>
+    </linearGradient>
+    <linearGradient id="archIron" gradientUnits="userSpaceOnUse" x1="30" y1="36" x2="1040" y2="1370">
+      <stop offset="0" stop-color="#29343a"/>
+      <stop offset="0.3333" stop-color="#101821"/>
+      <stop offset="0.6667" stop-color="#22272c"/>
+      <stop offset="1" stop-color="#090e17"/>
+    </linearGradient>
+  </defs>
+  <g id="layer-0-base">
+    <path d="M0 0H1080V1920H1028V610C1028 359 838 211 540 54C241 211 52 359 52 610V1920H0Z" fill="url(#archIron)" stroke="url(#archCu)" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M0 0H406L540 41L675 0H1080V330C979 221 869 194 747 128C645 73 586 53 540 22C472 65 405 85 335 125C196 196 86 245 0 335Z" fill="url(#archIron)" stroke="#624c47" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M0 628C7 394 192 209 540 38C876 201 1069 385 1080 628" fill="none" stroke="url(#archCu)" stroke-width="18" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M22 1920V623C29 407 213 227 540 59C872 233 1049 414 1057 623V1920" fill="none" stroke="url(#archCu)" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M8 1920V636C8 393 209 213 540 47C885 222 1071 413 1073 635V1920" fill="none" stroke="#bc956d" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".63"/>
+    <path d="M43 1920V614C49 398 232 231 540 72C842 223 1032 400 1038 614V1920" fill="none" stroke="#668487" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M0 399L52 348L67 371L20 430Z M1080 403L1027 349L1015 374L1055 430Z" fill="url(#archCu)" stroke="#af8668" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M0 616L65 605L69 635L0 666Z M1080 616L1015 605L1011 635L1080 666Z" fill="url(#archCu)" stroke="#af8668" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M0 1532L63 1499V1541L0 1578Z M1080 1532L1017 1499V1541L1080 1578Z" fill="url(#archCu)" stroke="#a48062" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M0 1663L73 1614L74 1661L0 1698Z M1080 1663L1007 1614V1661L1080 1698Z" fill="url(#archCu)" stroke="#a48062" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M282 135L270 110L384 53L405 75Z M793 135L804 110L694 53L674 75Z" fill="url(#archCu)" stroke="#ae856c" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M539 8L588 40L570 88L540 118L512 91L492 41Z" fill="url(#archCu)" stroke="#d8a97d" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M540 30L562 54L539 88L519 55Z" fill="url(#jade)" stroke="#a2b7a0" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M538 49L551 54L540 71L530 54Z" fill="#97c6b4"/>
+    <path d="M0 206Q69 149 139 124Q222 90 257 46C220 125 129 170 72 181Q29 190 0 227Z M1080 205Q1011 149 941 124Q863 91 818 45C841 119 921 167 1004 182Q1049 192 1080 227Z" fill="url(#archCu)" stroke="#b18b6b" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M5 202Q29 152 62 156Q95 160 105 127Q114 103 94 94Q77 87 63 105Q59 116 73 120Q87 121 89 110" fill="none" stroke="url(#archCu)" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M17 163Q32 113 64 116Q86 119 73 140Q64 148 51 141" fill="none" stroke="url(#archCu)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M98 127Q111 108 143 109Q167 116 174 94Q181 74 158 70Q146 68 141 79Q139 91 151 89" fill="none" stroke="url(#archCu)" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M103 102Q105 70 126 58Q142 48 151 63" fill="none" stroke="url(#archCu)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M175 103Q220 73 210 48Q206 31 194 36Q185 41 190 52" fill="none" stroke="url(#archCu)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M40 135Q12 123 8 93Q21 96 41 111Z M76 98Q54 74 60 54Q78 66 84 90Z M123 88Q116 60 134 40Q138 66 123 88Z M176 65Q171 45 191 27Q193 45 176 65Z" fill="url(#archCu)" stroke="#c3976f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M30 820C29 765 12 752 13 707M20 899Q52 875 36 840Q31 827 21 842Q13 856 26 862M18 917Q33 951 19 984M12 1032Q30 1005 30 978" fill="none" stroke="url(#archCu)" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M30 1489Q21 1450 30 1422Q49 1376 27 1368Q11 1367 10 1387Q11 1401 22 1396M28 1338Q19 1304 34 1275M34 1288Q55 1255 35 1229Q21 1212 13 1230Q8 1245 24 1252" fill="none" stroke="url(#archCu)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M22 690 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)"/>
+    <path d="M22 771 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)"/>
+    <path d="M22 1084 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)"/>
+    <path d="M22 1126 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)"/>
+    <path d="M22 1172 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)"/>
+    <path d="M22 1457 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)"/>
+    <path d="M22 1708 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)"/>
+    <path d="M22 1783 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)"/>
+    <path d="M22 1863 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)"/>
+    <path d="M5 202Q29 152 62 156Q95 160 105 127Q114 103 94 94Q77 87 63 105Q59 116 73 120Q87 121 89 110" fill="none" stroke="url(#archCu)" stroke-width="10" stroke-linejoin="round" stroke-linecap="round" transform="translate(1080 0) scale(-1 1)"/>
+    <path d="M17 163Q32 113 64 116Q86 119 73 140Q64 148 51 141" fill="none" stroke="url(#archCu)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" transform="translate(1080 0) scale(-1 1)"/>
+    <path d="M98 127Q111 108 143 109Q167 116 174 94Q181 74 158 70Q146 68 141 79Q139 91 151 89" fill="none" stroke="url(#archCu)" stroke-width="8" stroke-linejoin="round" stroke-linecap="round" transform="translate(1080 0) scale(-1 1)"/>
+    <path d="M103 102Q105 70 126 58Q142 48 151 63" fill="none" stroke="url(#archCu)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" transform="translate(1080 0) scale(-1 1)"/>
+    <path d="M175 103Q220 73 210 48Q206 31 194 36Q185 41 190 52" fill="none" stroke="url(#archCu)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" transform="translate(1080 0) scale(-1 1)"/>
+    <path d="M40 135Q12 123 8 93Q21 96 41 111Z M76 98Q54 74 60 54Q78 66 84 90Z M123 88Q116 60 134 40Q138 66 123 88Z M176 65Q171 45 191 27Q193 45 176 65Z" fill="url(#archCu)" stroke="#c3976f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="translate(1080 0) scale(-1 1)"/>
+    <path d="M30 820C29 765 12 752 13 707M20 899Q52 875 36 840Q31 827 21 842Q13 856 26 862M18 917Q33 951 19 984M12 1032Q30 1005 30 978" fill="none" stroke="url(#archCu)" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" transform="translate(1080 0) scale(-1 1)"/>
+    <path d="M30 1489Q21 1450 30 1422Q49 1376 27 1368Q11 1367 10 1387Q11 1401 22 1396M28 1338Q19 1304 34 1275M34 1288Q55 1255 35 1229Q21 1212 13 1230Q8 1245 24 1252" fill="none" stroke="url(#archCu)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" transform="translate(1080 0) scale(-1 1)"/>
+    <path d="M22 690 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)" transform="translate(1080 0) scale(-1 1)"/>
+    <path d="M22 771 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)" transform="translate(1080 0) scale(-1 1)"/>
+    <path d="M22 1084 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)" transform="translate(1080 0) scale(-1 1)"/>
+    <path d="M22 1126 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)" transform="translate(1080 0) scale(-1 1)"/>
+    <path d="M22 1172 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)" transform="translate(1080 0) scale(-1 1)"/>
+    <path d="M22 1457 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)" transform="translate(1080 0) scale(-1 1)"/>
+    <path d="M22 1708 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)" transform="translate(1080 0) scale(-1 1)"/>
+    <path d="M22 1783 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)" transform="translate(1080 0) scale(-1 1)"/>
+    <path d="M22 1863 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0Z" fill="url(#archCu)" transform="translate(1080 0) scale(-1 1)"/>
+  </g>
+  <g id="layer-1-veins">
+    <path d="M540 57L540 76M55 344Q124 274 190 234M857 230Q928 270 990 337M27 720V791M1054 793V720" fill="none" stroke="#5ff2e0" stroke-width="24" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".16" data-blend="screen"/>
+    <path d="M540 57L540 76M55 344Q124 274 190 234M857 230Q928 270 990 337M27 720V791M1054 793V720" fill="none" stroke="#5ff2e0" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".36" data-blend="screen"/>
+    <path d="M540 57L540 76M55 344Q124 274 190 234M857 230Q928 270 990 337M27 720V791M1054 793V720" fill="none" stroke="#9cdaca" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" data-blend="screen"/>
+  </g>
+  <g id="layer-2-specular">
+    <path d="M516 39L535 24M90 306Q122 278 152 255M312 154L365 124M800 172L841 198M1029 519L1036 549M28 627L53 618" fill="none" stroke="#e9fbff" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".59" data-blend="screen"/>
+  </g>
+</svg>

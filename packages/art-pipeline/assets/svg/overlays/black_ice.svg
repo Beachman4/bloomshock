@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">
+  <title>Black ice</title>
+  <defs>
+    <radialGradient id="obsidian" gradientUnits="userSpaceOnUse" cx="481" cy="428" r="816">
+      <stop offset=".39" stop-color="#11121d" stop-opacity=".06"/>
+      <stop offset=".57" stop-color="#11121d" stop-opacity=".67"/>
+      <stop offset=".73" stop-color="#131c2b"/>
+      <stop offset=".94" stop-color="#26394a"/>
+      <stop offset="1" stop-color="#425b70"/>
+    </radialGradient>
+    <radialGradient id="frost-rim" gradientUnits="userSpaceOnUse" cx="481" cy="428" r="815">
+      <stop offset=".42" stop-color="#617a9c" stop-opacity="0"/>
+      <stop offset=".64" stop-color="#788da9" stop-opacity=".59"/>
+      <stop offset=".85" stop-color="#a6c7e5" stop-opacity=".88"/>
+      <stop offset="1" stop-color="#e0faff"/>
+    </radialGradient>
+    <linearGradient id="frost-face" gradientUnits="userSpaceOnUse" x1="-222" y1="5" x2="1166" y2="806">
+      <stop offset="0" stop-color="#bbddf2" stop-opacity=".62"/>
+      <stop offset=".30" stop-color="#6b99bb" stop-opacity=".30"/>
+      <stop offset=".58" stop-color="#22445a" stop-opacity=".09"/>
+      <stop offset="1" stop-color="#7997c1" stop-opacity=".43"/>
+    </linearGradient>
+  </defs>
+  <g id="anchor-core" data-anchor="core">
+    <path d="M164 495Q41 459-54 345L-110 263L-101 226L-161 112L-207-106Q-47-63 10 67L58 110L61 155Q157 242 195 368L209 471Z" fill="url(#obsidian)" stroke="url(#frost-rim)" stroke-width="12" stroke-linejoin="bevel"/>
+    <path d="M160 500Q25 525-104 476L-176 442L-193 405L-242 376L-278 311L-190 321L-154 348L-105 339L-77 362L-32 351Q64 367 139 427L188 472Z" fill="url(#obsidian)" stroke="url(#frost-rim)" stroke-width="12" stroke-linejoin="bevel"/>
+    <path d="M293 632Q185 768 39 789L-55 785L-79 819L-184 838L-213 817L-176 748L-133 704L-125 650Q-40 554 89 546Q171 538 269 566Z" fill="url(#obsidian)" stroke="url(#frost-rim)" stroke-width="12" stroke-linejoin="bevel"/>
+    <path d="M467 694Q460 841 375 932L315 967L295 1044L166 1137L178 1034L153 984L166 923L159 865Q181 757 293 696L402 663Z" fill="url(#obsidian)" stroke="url(#frost-rim)" stroke-width="12" stroke-linejoin="bevel"/>
+    <path d="M774 432Q812 280 959 203L1038 164L1044 117L1115 77L1224-32Q1237 99 1179 174L1145 202L1159 231L1112 282Q1018 386 869 465L814 475Z" fill="url(#obsidian)" stroke="url(#frost-rim)" stroke-width="12" stroke-linejoin="bevel"/>
+    <path d="M826 583Q921 482 1054 455L1111 464L1157 420L1225 397L1270 323Q1277 467 1211 547L1165 586L1176 622L1107 653Q977 719 852 653L804 625Z" fill="url(#obsidian)" stroke="url(#frost-rim)" stroke-width="12" stroke-linejoin="bevel"/>
+    <path d="M736 697Q884 661 989 716L1043 761L1094 746L1133 805L1137 848Q1180 914 1239 922L1169 947L1103 940L1062 911L1011 915Q861 888 800 798Z" fill="url(#obsidian)" stroke="url(#frost-rim)" stroke-width="12" stroke-linejoin="bevel"/>
+    <path d="M-207-106L-68 93L-10 231L110 372L3 320L-63 227L-143 109Z M-278 311L-111 403L3 417L-90 444L-170 398Z M-213 817L-106 650L-6 589
+      L94 585L-19 655L-80 743Z M166 1137L257 961L319 834L337 774L336 901L292 982Z M1224-32L1109 182L1001 276L875 365L982 253
+      L1097 134Z M1270 323L1184 492L1088 554L952 591L1041 532L1144 465Z M1239 922L1113 886L1083 840L995 818L883 739L1003 778
+      L1083 798L1137 848Z" fill="url(#frost-face)"/>
+    <path d="M-180-66L-68 93L-10 231L147 412M-278 311L-111 403L3 417L113 461M-206 811L-81 729L-19 655L152 590M174 1117L257 961L319 834
+      L395 746M1219-21L1109 182L1001 276L856 406M1266 350L1184 492L1088 554L884 603M1220 925L1113 886L1083 840L995 818L830 740" fill="none" stroke="url(#frost-rim)" stroke-width="12" stroke-linecap="round" stroke-linejoin="bevel"/>
+    <path d="M-134 6L-85 13L-38 76L-31 116L-68 93L-100 101L-139 43Z M-31 116L15 151L47 213L43 263L-10 231L-50 206L-69 154L-68 93 M43 263
+      L91 273L126 333L122 375L67 324L29 313L2 277L-10 231 M-192 361L-152 358L-113 371L-74 392L-66 413L-111 403L-144 425L-193 398Z
+      M-66 413L-13 384L40 404L74 437L45 452L3 417L-22 447L-70 436L-111 403 M-152 777L-146 730L-118 692L-72 679L-81 729L-55 750
+      L-100 774Z M-72 679L-50 634L-1 607L46 605L26 637L-19 655L-9 687L-49 714L-81 729 M26 637L77 631L126 604L139 572L89 567L46 605
+      M217 1045L196 1009L214 952L248 922L257 961L284 951L268 988L239 1020Z M248 922L248 880L276 832L322 806L319 834L338 864L313 909
+      L257 961 M322 806L341 767L378 743L395 746L394 779L366 814L319 834" fill="none" stroke="url(#frost-rim)" stroke-width="8" stroke-linecap="round" stroke-linejoin="bevel" stroke-opacity=".78"/>
+    <path d="M1159 65L1174 98L1154 142L1119 185L1109 182L1088 149L1109 110Z M1119 185L1123 222L1087 262L1037 288L1001 276L989 251L1026 212
+      L1076 198L1109 182 M1037 288L1025 320L974 360L918 373L900 361L919 327L961 293L1001 276 M1228 407L1241 439L1219 479L1184 492
+      L1156 477L1182 435Z M1184 492L1200 523L1163 563L1111 577L1088 554L1064 534L1112 504L1156 477 M1111 577L1078 613L1023 623
+      L977 595L1007 565L1064 534 M1161 901L1134 855L1105 834L1083 840L1074 870L1106 896L1134 916Z M1134 855L1128 823L1081 801
+      L1043 812L1083 840L1067 869L1118 880 M1043 812L1018 773L969 757L917 778L949 810L995 818L1009 851L1067 869" fill="none" stroke="url(#frost-rim)" stroke-width="8" stroke-linecap="round" stroke-linejoin="bevel" stroke-opacity=".78"/>
+    <path d="M-206-104L-154-82L-111-50M-272 318L-242 376M-210 811L-176 748L-149 721M177 1032L174 1080M1222-26L1224 23M1269 333L1267 385M1195 910L1229 923L1195 936" fill="none" stroke="#e9fbff" stroke-width="13" stroke-linecap="round" stroke-linejoin="bevel" stroke-opacity=".88"/>
+    <path d="M-113 148L-54 161M-134 73L-105 54M-104 414L-82 424M-127 754L-108 766M249 973L244 1001M1109 181L1139 164M1182 493L1212 492M1083 840L1098 853" fill="none" stroke="#def5ff" stroke-width="7" stroke-linejoin="bevel" stroke-linecap="round" stroke-opacity=".55"/>
+    <path d="M-169-63L-132-24L-116 12L-145-16Z M-271 314L-247 331L-239 365L-263 342Z M-196 796L-179 759L-142 732L-165 766Z M177 1115
+      L194 1065L210 1052L193 1099Z M1215-17L1212 31L1195 55L1203 20Z M1264 352L1253 418L1234 446L1246 405Z M1198 919L1162 907
+      L1134 881L1155 895Z" fill="#d8f5ff" opacity=".59"/>
+    <path d="M-141-3L-123 1L-128-15M-37 137L-17 148L-21 166M-12 420L6 441L18 440M-43 641L-38 661L-19 655M253 916L269 928L280 908M1056 223
+      L1074 225L1081 209M1146 516L1164 518L1174 507M1016 818L1030 840L1047 844" fill="none" stroke="#c0dcf2" stroke-width="7" opacity=".40" stroke-linecap="round" stroke-linejoin="bevel"/>
+    <path d="M-34 183L-6 197L5 218M-103 388L-78 391M-67 712L-51 693L-30 685M272 925L284 908M1084 199L1102 191M1164 508L1178 501M1122 880L1136 901" fill="none" stroke="#d3ebff" stroke-width="8" stroke-linecap="round" stroke-opacity=".47"/>
+  </g>
+</svg>

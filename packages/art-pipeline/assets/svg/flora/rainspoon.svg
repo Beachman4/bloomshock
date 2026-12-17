@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">
+  <title>Rainspoon</title>
+  <metadata>{"rarity":"common","crown_anchor":[0.396,0.248],"stem_anchor":[0.492,0.726],"core_bounds":[0.287,0.233,0.339,0.414]}</metadata>
+  <defs>
+    <linearGradient id="bottle" gradientUnits="userSpaceOnUse" x1="303" y1="373" x2="619" y2="563">
+      <stop offset="0.000" stop-color="#78a18c"/>
+      <stop offset="0.333" stop-color="#326654"/>
+      <stop offset="0.680" stop-color="#153a32"/>
+      <stop offset="1.000" stop-color="#141e26"/>
+    </linearGradient>
+    <linearGradient id="hood" gradientUnits="userSpaceOnUse" x1="249" y1="223" x2="479" y2="358">
+      <stop offset="0.000" stop-color="#adbaa1"/>
+      <stop offset="0.333" stop-color="#4d8373"/>
+      <stop offset="0.667" stop-color="#253f39"/>
+      <stop offset="1.000" stop-color="#29232d"/>
+    </linearGradient>
+    <linearGradient id="lip" gradientUnits="userSpaceOnUse" x1="295" y1="328" x2="593" y2="378">
+      <stop offset="0.000" stop-color="#cf9c75"/>
+      <stop offset="0.333" stop-color="#9d624f"/>
+      <stop offset="0.667" stop-color="#513841"/>
+      <stop offset="1.000" stop-color="#7a6557"/>
+    </linearGradient>
+    <linearGradient id="leaves" gradientUnits="userSpaceOnUse" x1="441" y1="642" x2="601" y2="837">
+      <stop offset="0.000" stop-color="#57826c"/>
+      <stop offset="0.333" stop-color="#25483f"/>
+      <stop offset="0.667" stop-color="#172d2a"/>
+      <stop offset="1.000" stop-color="#15262c"/>
+    </linearGradient>
+    <linearGradient id="rhizome" gradientUnits="userSpaceOnUse" x1="505" y1="902" x2="527" y2="976">
+      <stop offset="0.000" stop-color="#5e6450"/>
+      <stop offset="0.500" stop-color="#2b352c"/>
+      <stop offset="1.000" stop-color="#151820"/>
+    </linearGradient>
+  </defs>
+  <g id="layer-0-base">
+    <path d="M493 917 Q471 943 414 953 Q388 957 369 975 Q398 970 424 974 Q450 966 465 970 Q475 962 494 965 Q507 972 523 964 Q547 957 572 969 Q597 964 646 978 Q623 954 585 951 Q543 945 536 918 Z" fill="url(#rhizome)"/>
+    <path d="M507 934 Q486 951 445 952 M492 948 Q463 951 424 965 M526 932 Q540 947 574 952 L609 966 M532 947 Q545 954 570 958 M517 943 Q507 954 488 956" fill="none" stroke="#877e5b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.69"/>
+    <path d="M411 972 l-12 7 h19 l10 -9 Z M600 972 l14 8 h20 l-15 -5 Z M551 974 l10 5 h18 l-15 -5 Z" fill="#5e6450"/>
+    <path d="M492 945 C517 872 505 772 466 704 C415 682 393 634 390 589 L423 563 C418 638 477 660 493 690 C538 772 543 876 526 944 Q510 954 492 945 Z" fill="url(#leaves)" stroke="#527360" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M512 903 Q349 730 247 747 Q363 864 512 903 Z" fill="url(#leaves)" stroke="#659481" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.96"/>
+    <path d="M512 903 Q368 808 247 747 M447.0 861.1 Q426.2 836.1 405.4 805.2 M447.0 861.1 Q433.5 869.6 420.0 870.1 M375.1 817.3 Q354.8 792.7 334.6 762.1 M375.1 817.3 Q362.0 828.0 349.0 830.7 M306.4 778.2 Q289.4 764.9 272.4 745.7 M306.4 778.2 Q294.5 783.3 282.5 780.3" fill="none" stroke="#659481" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.77"/>
+    <path d="M520 914 Q664 696 767 631 Q653 893 520 914 Z" fill="url(#leaves)" stroke="#5d8971" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.96"/>
+    <path d="M520 914 Q644 787 767 631 M577.0 854.0 Q596.4 820.1 615.8 780.1 M577.0 854.0 Q590.1 869.0 603.2 875.9 M642.5 781.2 Q662.1 745.4 681.6 703.7 M642.5 781.2 Q655.8 798.1 669.1 807.0 M707.9 704.2 Q724.8 679.5 741.7 648.8 M707.9 704.2 Q720.1 708.2 732.4 704.2" fill="none" stroke="#5d8971" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.77"/>
+    <path d="M515 929 Q569 805 676 788 Q646 910 515 929 Z" fill="url(#leaves)" stroke="#6c967d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.96"/>
+    <path d="M515 929 Q608 858 676 788 M556.5 896.4 Q557.9 878.9 559.3 855.3 M556.5 896.4 Q572.5 905.3 588.5 906.3 M600.9 859.0 Q601.2 841.0 601.5 817.0 M600.9 859.0 Q617.3 869.2 633.7 871.5 M641.9 821.7 Q646.5 810.6 651.1 793.6 M641.9 821.7 Q653.3 826.0 664.7 822.3" fill="none" stroke="#6c967d" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.77"/>
+    <path d="M317 360 C325 434 285 484 314 555 C338 614 407 650 477 646 C542 640 596 598 618 529 C638 468 614 417 583 358 C523 393 397 409 317 360 Z" fill="url(#bottle)" stroke="#648975" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M366 392 C369 457 326 527 378 588 C404 621 449 635 484 632 C444 611 433 565 448 517 C460 477 477 435 457 399 Z" fill="#92bb83" opacity="0.22"/>
+    <path d="M543 394 C593 490 575 603 486 639 C552 628 592 591 610 527 C627 467 598 420 582 390 Z" fill="#121e24" opacity="0.52"/>
+    <path d="M345 391 C350 461 312 504 340 563 Q369 623 457 638 M380 402 C397 454 347 515 363 551 Q388 610 451 630 M431 411 C430 487 395 509 408 559 Q420 610 472 630 M494 407 C507 460 470 524 472 571 Q473 607 487 624 M529 403 C552 478 523 570 497 621 M557 396 C596 467 574 552 521 609" fill="none" stroke="#9ac29c" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" opacity="0.53"/>
+    <path d="M337 472 l19 17 m-23 8 l16 16 m-16 10 l20 14 m-15 11 l23 17 m-13 10 l23 14 M448 495 l22 -11 m-29 28 l22 -11 m-25 31 l20 -9 m-21 31 l20 -9 m-16 32 l18 -11 M563 470 l17 -12 m-14 36 l17 -11 m-21 34 l17 -9 m-26 33 l16 -10" fill="none" stroke="#17302d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.72"/>
+    <path d="M305 357 C313 327 371 311 420 306 C498 296 570 311 595 348 C616 373 580 400 519 413 C455 427 320 426 305 379 Q301 366 305 357 Z" fill="url(#lip)" stroke="#c09479" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M321 358 C359 325 493 315 551 334 C594 348 594 373 547 387 C477 410 363 408 328 382 Q315 373 321 358 Z" fill="#1b2224" stroke="#80574b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M325 368 C375 343 491 334 569 349 Q546 330 484 326 Q374 321 323 355 Z" fill="#764e44"/>
+    <path d="M333 373 Q403 390 522 365 Q482 398 372 391 Q348 388 333 373 Z" fill="#51766b" opacity="0.39"/>
+    <path d="M346 378 C370 389 424 388 446 386 M463 384 Q481 381 493 378 M306 339 Q313 348 322 352" fill="none" stroke="#b7c4a1" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" opacity="0.63"/>
+    <path d="M322 353 C305 343 288 316 287 285 C287 252 304 222 336 198 C325 230 346 241 393 237 C456 225 506 218 549 253 C505 255 483 274 452 290 C415 308 379 299 360 316 Q341 330 322 353 Z" fill="url(#hood)" stroke="#83a68f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M291 283 C313 259 333 253 369 257 C426 263 480 238 529 250 C492 256 467 272 440 283 C387 304 347 293 323 337 C302 321 298 302 291 283 Z" fill="#bbc299" opacity="0.25"/>
+    <path d="M301 279 Q328 265 352 270 Q426 280 503 252 M315 312 Q346 283 387 283 Q449 275 476 264 M325 328 Q357 297 385 301 M332 273 l-12 20 m27 -20 l-12 19 m27 -18 l-12 16 m31 -17 l-13 14 m36 -17 l-14 13 M343 393 l9 7 m14 -2 l9 6 m18 -2 l8 6 m20 -4 l7 6 m24 -6 l6 6 m27 -7 l6 4 m24 -9 l6 4" fill="none" stroke="#4b483a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.75"/>
+  </g>
+  <g id="layer-1-veins">
+    <path d="M359 436 Q359 465 348 488 M393 409 Q400 433 397 456 M322 373 Q343 394 402 399" fill="none" stroke="#9cf4bd" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" opacity="0.074" data-blend="screen"/>
+    <path d="M359 436 Q359 465 348 488 M393 409 Q400 433 397 456 M322 373 Q343 394 402 399" fill="none" stroke="#9cf4bd" stroke-width="5.699999999999999" stroke-linecap="round" stroke-linejoin="round" opacity="0.138" data-blend="screen"/>
+    <path d="M359 436 Q359 465 348 488 M393 409 Q400 433 397 456 M322 373 Q343 394 402 399" fill="none" stroke="#9cf4bd" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.53" data-blend="plus"/>
+  </g>
+  <g id="layer-2-specular">
+    <path d="M293 266 Q299 243 318 225 M323 356 Q336 347 349 345 M333 553 Q342 574 359 584" fill="none" stroke="#e9fbff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.66" data-blend="screen"/>
+  </g>
+</svg>

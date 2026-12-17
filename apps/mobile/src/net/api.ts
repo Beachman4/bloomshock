@@ -1,0 +1,181 @@
+import { ServerClock } from './clock';
+import { definitiveStatus, durableMutation, type IntentJournal, type PendingIntent } from './intents';
+
+export const DEFAULT_API_URL = 'https://bloomshock.the9grounds.com';
+export type ApiPath = `/v1/${string}` | '/health';
+export type Decoder<T> = (value: unknown) => T;
+
+export function record(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown> : undefined;
+}
+
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'ApiError';
+  }
+}
+
+export class ApiUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super('The Bloomshock server is unreachable.', { cause });
+    this.name = 'ApiUnavailableError';
+  }
+}
+
+export class ApiProtocolError extends Error {
+  constructor(message = 'Unexpected response from the Bloomshock server.', options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'ApiProtocolError';
+  }
+}
+
+export interface ApiRequest {
+  readonly method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+  readonly body?: unknown;
+  readonly idempotencyKey?: string;
+  readonly signal?: AbortSignal;
+}
+
+export interface GuestSession { readonly accountId: string; readonly token: string }
+
+export const decodeGuest: Decoder<GuestSession> = value => {
+  const data = record(value);
+  if (typeof data?.accountId !== 'string' || !data.accountId || typeof data.token !== 'string' || !data.token) {
+    throw new ApiProtocolError('Invalid guest session response.');
+  }
+  return { accountId: data.accountId, token: data.token };
+};
+
+type HeaderSource = Pick<Headers, 'get'>;
+export type HttpResponse = Pick<Response, 'status' | 'ok' | 'json'> & { headers: HeaderSource };
+export type HttpFetch = (url: string, init: RequestInit) => Promise<HttpResponse>;
+
+export class ApiClient {
+  private token: string | undefined;
+  private accountId: string | undefined;
+  private journal: IntentJournal | undefined;
+  private readonly sending = new Map<string, Promise<unknown>>();
+  private readonly base: string;
+
+  constructor(
+    readonly clock: ServerClock,
+    baseUrl = process.env.EXPO_PUBLIC_API_URL || DEFAULT_API_URL,
+    private readonly fetcher: HttpFetch = fetch,
+    private readonly timeoutMs = 5_000,
+  ) {
+    this.base = baseUrl.replace(/\/+$/, '');
+  }
+
+  setToken(token: string | undefined) {
+    this.token = token;
+    this.accountId = undefined;
+  }
+
+  trackIntents(journal: IntentJournal) { this.journal = journal; }
+  get authenticated() { return this.token !== undefined; }
+  get authenticatedAccountId() { return this.accountId; }
+
+  assertDurableActions() {
+    if (!this.journal || !this.accountId) throw new Error('Sign in with device storage before making a purchase.');
+    this.journal.list(this.accountId);
+  }
+
+  prepare(path: ApiPath, request: ApiRequest = {}, accept = 'application/json') {
+    const headers = new Headers({ Accept: accept });
+    if (this.token) headers.set('Authorization', `Bearer ${this.token}`);
+    if (request.idempotencyKey) headers.set('Idempotency-Key', request.idempotencyKey);
+    if (request.body !== undefined) headers.set('Content-Type', 'application/json');
+    const init: RequestInit = { headers, method: request.method ?? 'GET' };
+    if (request.body !== undefined) init.body = JSON.stringify(request.body);
+    return { url: this.base + path, headers, init };
+  }
+
+  async request<T>(path: ApiPath, decode: Decoder<T>, request: ApiRequest = {}): Promise<T> {
+    if (this.journal && request.method === 'POST' && durableMutation(path)) {
+      const account = this.accountId;
+      if (!account) throw new ApiError(401, 'AUTH_REQUIRED', 'Sign in before sending this action.');
+      const intent = this.journal.enqueue(account, path, JSON.stringify(request.body ?? {}), request.idempotencyKey);
+      return decode(await this.sendIntent(account, intent, request.signal));
+    }
+    return this.send(path, decode, request);
+  }
+
+  private sendIntent(account: string, intent: PendingIntent, signal?: AbortSignal): Promise<unknown> {
+    const journal = this.journal;
+    if (!journal || account !== this.accountId) throw new ApiError(401, 'ACCOUNT_CHANGED', 'Sign back in to recover this action.');
+    const flightKey = JSON.stringify([account, intent.path, intent.key]);
+    const sending = this.sending.get(flightKey);
+    if (sending) return sending;
+    const flight = this.send(intent.path, value => value, { method: 'POST', body: JSON.parse(intent.body),
+      idempotencyKey: intent.key, ...(signal ? { signal } : {}) }).then(value => {
+      journal.finish(account, intent, value);
+      return value;
+    }, error => {
+      if (error instanceof ApiError && definitiveStatus(error.status) &&
+          !(intent.path === '/v1/guild/storm/activate' && error.code === 'GUILD_STORM_PURCHASE_REQUIRED')) {
+        journal.finish(account, intent);
+      }
+      throw error;
+    }).finally(() => { this.sending.delete(flightKey); });
+    this.sending.set(flightKey, flight);
+    return flight;
+  }
+
+  async reconcileIntents() {
+    const account = this.accountId;
+    if (!this.journal || !account) return;
+    for (const intent of this.journal.list(account)) {
+      try { await this.sendIntent(account, intent); }
+      catch (error) {
+        if (!(error instanceof ApiError) || error.status === 401) throw error;
+      }
+    }
+  }
+
+  private async send<T>(path: ApiPath, decode: Decoder<T>, request: ApiRequest): Promise<T> {
+    const { url, init } = this.prepare(path, request);
+    const abort = new AbortController();
+    const cancel = () => abort.abort();
+    request.signal?.addEventListener('abort', cancel, { once: true });
+    if (request.signal?.aborted) cancel();
+    const timeout = setTimeout(cancel, this.timeoutMs);
+    try {
+      const sentAt = this.clock.wallTime();
+      let response: HttpResponse;
+      try {
+        response = await this.fetcher(url, { ...init, signal: abort.signal });
+      } catch (error) {
+        if (request.signal?.aborted) throw error;
+        throw new ApiUnavailableError(error);
+      }
+      this.clock.observe(response.headers.get('X-Server-Time-Ms'), sentAt, this.clock.wallTime());
+      let body: unknown;
+      if (response.status !== 204) {
+        try { body = await response.json(); } catch (error) {
+          if (response.ok) throw new ApiProtocolError('The server returned invalid JSON.', { cause: error });
+        }
+      }
+      if (!response.ok) {
+        const detail = record(record(body)?.error);
+        throw new ApiError(response.status, typeof detail?.code === 'string' ? detail.code : 'HTTP_ERROR',
+          typeof detail?.message === 'string' ? detail.message : `Server returned HTTP ${response.status}.`);
+      }
+      return decode(body);
+    } finally {
+      clearTimeout(timeout);
+      request.signal?.removeEventListener('abort', cancel);
+    }
+  }
+
+  async guest(deviceKey: string, signal?: AbortSignal, utcOffsetMinutes = -new Date(this.clock.wallTime()).getTimezoneOffset()) {
+    const session = await this.request('/v1/auth/guest', decodeGuest, {
+      method: 'POST', body: { deviceKey, utcOffsetMinutes },
+      ...(signal ? { signal } : {}),
+    });
+    this.token = session.token;
+    this.accountId = session.accountId;
+    return session;
+  }
+}

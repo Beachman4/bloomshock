@@ -1,0 +1,328 @@
+import { dailyStormForecast, hatchRoster, RAID } from '@bloomshock/engine';
+import { describe, expect, it } from 'vitest';
+import { addFruit, enableRaidAccount, raidClock, seedSeason } from '../../server/test/raid-fixture';
+import { createHarness } from '../../server/test/support';
+import { applyPostings, walletAccount } from '../../server/src/services/wallet';
+import { chooseArchive, decodeArchived, decodeRankedStorm, placementsFromBoard, revealPractice } from '../src/daily/controller';
+import { createLocalGarden, type GardenAction } from '../src/game/local-garden';
+import { saveDemo } from '../src/game/persistence';
+import { createGardenStore, selectForecast, selectPrompt, selectSeeds, selectSuncoins } from '../src/game/store';
+import { ApiClient, record, type HttpFetch } from '../src/net/api';
+import { ServerClock } from '../src/net/clock';
+import { memoryStorage, storageWithFallback } from '../src/platform/storage';
+import { decodeBanner, decodeHatchReceipt } from '../src/hatchery/hatchery';
+import { authenticatedReplayWorker } from '../src/replay/exporter';
+import * as raids from '../src/raid/service';
+
+async function fixture() {
+  const h = await createHarness({ clock: raidClock() });
+  await seedSeason(h.deps);
+  const loopback = process.env.BLOOM_TEST_LOOPBACK === '1' ? await h.app.listen({ host: '127.0.0.1', port: 0 }) : undefined;
+  let wall = h.clock.now();
+  let offset = -360;
+  let offline = false;
+  let losePath: string | undefined;
+  let fail: { path: string; status: number } | undefined;
+  let ids = 0;
+  let failWrites = false;
+  const calls: { path: string; body: string | undefined; key: string | null }[] = [];
+  const fetcher: HttpFetch = async (url, init) => {
+    const path = new URL(url).pathname;
+    const body = typeof init.body === 'string' ? init.body : undefined;
+    const requestHeaders = new Headers(init.headers);
+    calls.push({ path, body, key: requestHeaders.get('Idempotency-Key') });
+    if (offline) throw new Error('Offline');
+    if (fail?.path === path) {
+      const { status } = fail;
+      fail = undefined;
+      return Response.json({ error: { code: 'RETRY_LATER', message: 'Try again.' } }, { status });
+    }
+    if (loopback) {
+      const response = await fetch(url, init);
+      wall++;
+      if (losePath === path) { await response.body?.cancel(); losePath = undefined; throw new Error('Response lost'); }
+      return response;
+    }
+    const response = await h.app.inject({
+      method: init.method as 'GET' | 'POST', url, headers: Object.fromEntries(requestHeaders),
+      ...(body === undefined ? {} : { payload: body }),
+    });
+    wall++;
+    if (losePath === path) { losePath = undefined; throw new Error('Response lost'); }
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(response.headers)) if (typeof value === 'string') headers.set(name, value);
+    return { headers, status: response.statusCode, ok: response.statusCode < 400, json: async () => JSON.parse(response.body) };
+  };
+  const deps = { now: () => wall, random: () => 0.25, id: () => `mobile-${String(++ids).padStart(32, '0')}`, utcOffsetMinutes: () => offset };
+  const native = memoryStorage();
+  const storage = storageWithFallback(() => ({ ...native, set(key, value) {
+    if (failWrites) throw new Error('Simulated storage loss');
+    native.set(key, value);
+  } }));
+  const client = () => new ApiClient(new ServerClock(deps.now), loopback ?? 'http://bloomshock.test', fetcher);
+  const restart = (api = client()) => ({ api, store: createGardenStore({ api, deps, storage }) });
+  const finishDemo = (inviterCode?: string) => {
+    const demo = createLocalGarden(deps);
+    saveDemo(storage, { ...demo, ftue: { ...demo.ftue, step: 'complete', choice: 'hold', ...(inviterCode ? { inviterCode } : {}) } });
+  };
+  return { h, calls, client, deps, finishDemo, restart, setOffset: (value: number) => { offset = value; },
+    setOffline: (value: boolean) => { offline = value; }, jumpWall: (ms: number) => { wall += ms; },
+    lose: (path: string) => { losePath = path; }, fail: (path: string, status: number) => { fail = { path, status }; },
+    failStorage: () => { failWrites = true; } };
+}
+
+describe('mobile against the Fastify memory server', () => {
+  it('applies a player cut without reading vine kinds and polls settlement', async () => {
+    const f = await fixture();
+    try {
+      const attackerApi = f.client(), defenderApi = f.client();
+      const attacker = await attackerApi.guest('mobile-attacker'.padEnd(32, '0'));
+      const defender = await defenderApi.guest('mobile-defender'.padEnd(32, '0'));
+      await enableRaidAccount(f.h.store, attacker, f.h.clock.now());
+      await enableRaidAccount(f.h.store, defender, f.h.clock.now());
+      const fruit = await addFruit(f.h.deps, defender);
+      await defenderApi.request('/v1/raid/defense', record, { method: 'POST', body: { bedId: fruit.bed_id, trapSlot: 5 } });
+      const raid = await attackerApi.request('/v1/raid/lock', raids.decodeRaid,
+        { method: 'POST', body: { plantId: fruit.id }, idempotencyKey: 'mobile-attack' });
+      f.h.clock.set(raid.commitAtMs!);
+      const active = await attackerApi.request('/v1/raid/commit', raids.decodeRaid, { method: 'POST', body: { raidId: raid.id } });
+      const cut = await raids.cutServerRaid(attackerApi, active, 0);
+      expect(cut?.game).toMatchObject({ cuts: [0] });
+      expect(cut).not.toHaveProperty('revealed');
+      expect(active.game?.vines[0]).not.toHaveProperty('kind');
+      f.h.clock.advance(RAID.miniGameSeconds * 1_000);
+      const inbox = await attackerApi.request('/v1/raid/inbound', raids.decodeInbox);
+      expect(raids.refreshRaid(cut!, inbox)).toMatchObject({ status: 'RESOLVED' });
+      expect(await raids.cutServerRaid(attackerApi, cut!, 1)).toMatchObject({ status: 'RESOLVED' });
+    } finally { await f.h.close(); }
+  });
+
+  it('uses integer server time and immediately restores local time on failover and wall-clock jumps', async () => {
+    const f = await fixture();
+    try {
+      f.finishDemo();
+      const { api, store } = f.restart();
+      await store.getState().sync();
+      expect(api.clock.now() % 1).toBe(0);
+      expect(store.getState().mode).toBe('server');
+      f.setOffline(true);
+      for (const jump of [-10_000, 60_000]) {
+        f.jumpWall(jump);
+        await store.getState().sync();
+        expect(store.getState().nowMs).toBe(f.deps.now());
+        expect(() => selectForecast(store.getState())).not.toThrow();
+        expect(() => selectPrompt(store.getState())).not.toThrow();
+      }
+      f.setOffline(false);
+      await store.getState().sync();
+      expect(store.getState().mode).toBe('server');
+      expect(Number.isInteger(store.getState().nowMs)).toBe(true);
+    } finally { await f.h.close(); }
+  });
+
+  it('drops a server-rejected inviter and tells the player while claiming exactly once', async () => {
+    const f = await fixture();
+    try {
+      f.finishDemo('bad-replay-code');
+      const { store } = f.restart();
+      await store.getState().sync();
+      expect(store.getState().mode).toBe('server');
+      expect(store.getState().demo.ftue.inviterCode).toBeUndefined();
+      expect(store.getState().error).toMatch(/invite.*continued/i);
+      expect(selectSuncoins(store.getState())).toBe(600);
+      expect(f.calls.filter(x => x.path === '/v1/ftue/claim')).toHaveLength(2);
+      const restarted = f.restart().store;
+      await restarted.getState().sync();
+      expect(f.calls.filter(x => x.path === '/v1/ftue/claim')).toHaveLength(2);
+      expect(selectSuncoins(restarted.getState())).toBe(600);
+    } finally { await f.h.close(); }
+  });
+
+  it('replays only tutorial welcome plants after a lost response and restart', async () => {
+    const f = await fixture();
+    try {
+      f.setOffline(true);
+      const { store } = f.restart();
+      const dispatch = (action: GardenAction) => store.getState().dispatch(action);
+      await dispatch({ type: 'ftue', action: { kind: 'plant' } });
+      await dispatch({ type: 'ftue', action: { kind: 'first_storm' } });
+      await dispatch({ type: 'ftue', action: { kind: 'lightning' } });
+      await dispatch({ type: 'ftue', action: { kind: 'blood_moon' } });
+      await dispatch({ type: 'ftue', action: { kind: 'siren_choice', choice: 'hold' } });
+      await dispatch({ type: 'ftue', action: { kind: 'aurora' } });
+      await dispatch({ type: 'ftue', action: { kind: 'harvest' } });
+      await dispatch({ type: 'ftue', action: { kind: 'north_wing' } });
+      await dispatch({ type: 'ftue', action: { kind: 'start_raid' } });
+      f.jumpWall(24_000);
+      await dispatch({ type: 'ftue', action: { kind: 'claim_consignment' } });
+      for (const seed of selectSeeds(store.getState()) ?? []) await dispatch({ type: 'plant', seedId: seed.id, bed: seed.growthOverrideMs ? 4 : 3 });
+      await dispatch({ type: 'ftue', action: { kind: 'complete' } });
+      await store.getState().sync();
+      f.setOffline(false);
+      f.lose('/v1/garden/plant');
+      await store.getState().sync();
+      const restarted = f.restart().store;
+      await restarted.getState().sync();
+      expect(selectSuncoins(restarted.getState())).toBe(600);
+      expect(selectSeeds(restarted.getState())).toEqual([]);
+      const garden = restarted.getState().server?.snapshot.garden;
+      const welcomeBeds = garden?.beds.filter(bed => bed.number >= 3).map(bed => bed.bedId);
+      const planted = garden?.plants.filter(plant => welcomeBeds?.includes(plant.bedId));
+      expect(planted).toHaveLength(2);
+      expect(planted?.map(plant => plant.rarity).sort()).toEqual(['common', 'mythic']);
+      const plants = f.calls.filter(x => x.path === '/v1/garden/plant');
+      expect(plants).toHaveLength(3);
+      expect(plants[0]).toEqual(plants[1]);
+    } finally { await f.h.close(); }
+  });
+
+  it('recovers a lost live seed purchase with the original body and key', async () => {
+    const f = await fixture();
+    try {
+      f.finishDemo();
+      const { store } = f.restart();
+      await store.getState().sync();
+      const shop = store.getState().server!.shop!;
+      const slot = shop.slots[0]!;
+      f.lose('/v1/shop/buy');
+      await expect(store.getState().dispatch({ type: 'buySeed', epochId: shop.shopEpochId, slot: slot.slot }, 'test-buy')).rejects.toThrow();
+      const next = f.restart().store;
+      await next.getState().sync();
+      expect(selectSuncoins(next.getState())).toBe(600 - slot.price);
+      expect(selectSeeds(next.getState())).toHaveLength(3);
+      const purchases = f.calls.filter(x => x.path === '/v1/shop/buy');
+      expect(purchases).toHaveLength(2);
+      expect(purchases[0]).toEqual(purchases[1]);
+    } finally { await f.h.close(); }
+  });
+
+  it('reports timezone changes without invoking push registration', async () => {
+    const f = await fixture();
+    try {
+      f.finishDemo();
+      const { store } = f.restart();
+      await store.getState().sync();
+      expect(store.getState().server?.profile.quietHours.utcOffsetMinutes).toBe(-360);
+      f.setOffset(-300);
+      await store.getState().sync();
+      expect(f.calls.filter(x => x.path === '/v1/auth/guest').map(x => JSON.parse(x.body ?? '{}').utcOffsetMinutes)).toEqual([-360, -300]);
+      expect(store.getState().server?.profile.utcOffsetMinutes).toBe(-300);
+      expect(f.calls.some(x => x.path.startsWith('/v1/push/device'))).toBe(false);
+    } finally { await f.h.close(); }
+  });
+
+  it.each([401, 408, 425, 429, 503])('reconciles an unchanged purchase after HTTP %s', async status => {
+    const f = await fixture();
+    try {
+      f.finishDemo();
+      const { store } = f.restart();
+      await store.getState().sync();
+      const quote = store.getState().server!.shop!;
+      const slot = quote.slots[0]!;
+      f.fail('/v1/shop/buy', status);
+      await expect(store.getState().dispatch({ type: 'buySeed', epochId: quote.shopEpochId, slot: slot.slot }, 'transient')).rejects.toMatchObject({ status });
+      const next = f.restart().store;
+      await next.getState().sync();
+      expect(selectSuncoins(next.getState())).toBe(600 - slot.price);
+      const attempts = f.calls.filter(x => x.path === '/v1/shop/buy');
+      expect(attempts).toHaveLength(2);
+      expect(attempts[0]).toEqual(attempts[1]);
+    } finally { await f.h.close(); }
+  });
+
+  it('fetches fresh disclosures for both targets and balance after a paid hatch', async () => {
+    const f = await fixture();
+    try {
+      f.finishDemo();
+      const { api, store } = f.restart();
+      await store.getState().sync();
+      const accountId = store.getState().server!.accountId;
+      await f.h.store.transaction(tx => applyPostings(tx, { txId: 'mobile-tickets', nowMs: f.h.clock.now(), reason: 'test' }, [
+        { account: walletAccount(accountId), currency: 'hatch_ticket', delta: 1 },
+        { account: 'system:test', currency: 'hatch_ticket', delta: -1 },
+      ]));
+      const [target, other] = hatchRoster('launch').filter(id => id.startsWith('pet_m_'));
+      const disclose = (id: string) => api.request(`/v1/gacha/disclosures?target=${id}`, decodeBanner);
+      const before = await disclose(target!);
+      const alternate = await disclose(other!);
+      const receipt = await api.request('/v1/gacha/pull', decodeHatchReceipt, { method: 'POST', body: {
+        target, count: 1, probTableVersion: before.probTableVersion, rosterVersion: before.rosterVersion,
+      } });
+      expect(receipt.pulls).toHaveLength(1);
+      const [fresh, freshAlternate] = await Promise.all([disclose(target!), disclose(other!), store.getState().sync()]);
+      if (fresh.locked || freshAlternate.locked || alternate.locked || before.locked) throw new Error('Expected open banners.');
+      expect(fresh.c).toBe(receipt.c);
+      expect(freshAlternate.c).toBe(receipt.c);
+      expect(alternate.c).toBe(before.c);
+      expect(store.getState().server?.profile.balances.hatchTickets).toBe(0);
+    } finally { await f.h.close(); }
+  });
+
+  it('uses the archive seed and recovers ranked pieces after the placement response is lost', async () => {
+    const f = await fixture();
+    try {
+      f.finishDemo();
+      const { api, store } = f.restart();
+      await store.getState().sync();
+      await api.request('/v1/profile/handle', record, { method: 'POST', body: { handle: 'MobileRanked' } });
+      const archive = await api.request('/v1/daily-storm/yesterday', decodeArchived);
+      expect(archive.day).not.toBe(archive.dayNumber);
+      expect(chooseArchive([archive], archive.dayNumber)).toEqual(archive);
+      expect(chooseArchive([archive], archive.dayNumber + 1)).toBeUndefined();
+      expect(revealPractice(archive.day, archive.seed, f.h.clock.now()).forecast).toEqual(dailyStormForecast(archive.seed));
+      const revealed = await api.request('/v1/daily-storm/reveal', decodeRankedStorm, {
+        method: 'POST', body: { mode: 'ranked', entryTicket: archive.entryTicket },
+      });
+      const placements = [{ pieceId: 'flora-5', cell: 0 }, { pieceId: 'copper_reed-1', cell: 2, redirect: 'W' }];
+      f.lose('/v1/daily-storm/placement');
+      await expect(api.request('/v1/daily-storm/placement', decodeRankedStorm, { method: 'POST',
+        body: { attemptId: revealed.attemptId, placements } })).rejects.toThrow('unreachable');
+      const recovered = await api.request(`/v1/daily-storm/attempt?attemptId=${revealed.attemptId}`, decodeRankedStorm);
+      expect(placementsFromBoard(recovered.board)).toEqual(placements);
+      expect(await api.request('/v1/daily-storm/submit', decodeRankedStorm, {
+        method: 'POST', body: { attemptId: revealed.attemptId },
+      })).toMatchObject({ phase: 'submitted' });
+    } finally { await f.h.close(); }
+  });
+
+  it('reports an unavailable replay worker against the current server', async () => {
+    const f = await fixture();
+    try {
+      f.finishDemo();
+      const { api, store } = f.restart();
+      await store.getState().sync();
+      expect(await authenticatedReplayWorker(api).capabilities()).toMatchObject({ available: false });
+      expect(f.calls.some(call => call.path === '/v1/replays/export/capabilities')).toBe(true);
+      expect(f.calls.some(call => call.path === '/v1/replays/export')).toBe(false);
+    } finally { await f.h.close(); }
+  });
+
+  it('refuses to dispatch a spend when writing the durable intent fails', async () => {
+    const f = await fixture();
+    try {
+      f.finishDemo();
+      const { store } = f.restart();
+      await store.getState().sync();
+      const stock = store.getState().server!.shop!;
+      f.failStorage();
+      await expect(store.getState().dispatch({ type: 'buySeed', epochId: stock.shopEpochId, slot: stock.slots[0]!.slot }))
+        .rejects.toThrow('Device storage is unavailable');
+      expect(f.calls.some(call => call.path === '/v1/shop/buy')).toBe(false);
+      expect(selectSuncoins(store.getState())).toBe(600);
+    } finally { await f.h.close(); }
+  });
+
+  it('exposes Starter eligibility from the first server-confirmed post-FTUE harvest', async () => {
+    const f = await fixture();
+    try {
+      f.finishDemo();
+      const { store } = f.restart();
+      await store.getState().sync();
+      expect(store.getState().server?.firstHarvestAtMs).toBeUndefined();
+      const plant = store.getState().server!.snapshot.garden.plants[0]!;
+      f.h.clock.set(Math.max(plant.readyAtMs, f.h.clock.now()));
+      await store.getState().dispatch({ type: 'harvest', plantId: plant.plantId });
+      expect(store.getState().server?.firstHarvestAtMs).toBe(f.h.clock.now());
+    } finally { await f.h.close(); }
+  });
+});

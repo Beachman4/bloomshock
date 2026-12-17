@@ -1,0 +1,145 @@
+version: "3.8"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-bloomshock}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-bloomshock}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - bloomshock-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-bloomshock} -d ${POSTGRES_DB:-bloomshock}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1"]
+    volumes:
+      - redis_data:/data
+    networks:
+      - bloomshock-internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+
+  api:
+    image: bloomshock-api:${IMAGE_TAG:-latest}
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      HOST: ${HOST:-0.0.0.0}
+      PORT: ${PORT:-4000}
+      CORS_ORIGIN: ${CORS_ORIGIN:-https://bloomshock.the9grounds.com}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      DATABASE_URL: postgres://${POSTGRES_USER:-bloomshock}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-bloomshock}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      # Stable across deploys because it determines weather history.
+      SERVER_SECRET: ${SERVER_SECRET:?SERVER_SECRET is required}
+      REVENUECAT_WEBHOOK_AUTH: ${REVENUECAT_WEBHOOK_AUTH:?REVENUECAT_WEBHOOK_AUTH is required}
+      REVENUECAT_ALLOW_SANDBOX: ${REVENUECAT_ALLOW_SANDBOX:-false}
+      MODERATION_OPERATOR_SECRET: ${MODERATION_OPERATOR_SECRET:?MODERATION_OPERATOR_SECRET is required}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:?ADMIN_API_KEY is required}
+      ADMOB_SSV_VERIFY_SIGNATURE: ${ADMOB_SSV_VERIFY_SIGNATURE:-true}
+      ADMOB_SSV_SECRET: ${ADMOB_SSV_SECRET:-}
+      ADMOB_AD_UNIT_MAP: ${ADMOB_AD_UNIT_MAP:-}
+      DAILY_STORM_ATTESTATION_SECRET: ${DAILY_STORM_ATTESTATION_SECRET:-}
+      DAILY_STORM_REQUIRE_ATTESTATION: ${DAILY_STORM_REQUIRE_ATTESTATION:-false}
+      SEASON_ONE_START_MS: ${SEASON_ONE_START_MS:-}
+      ASN_DB_PATH: ${ASN_DB_PATH:-}
+      GACHA_ALLOWED_REGIONS: ${GACHA_ALLOWED_REGIONS:-}
+      GACHA_DAILY_PURCHASED_LIMIT: ${GACHA_DAILY_PURCHASED_LIMIT:-}
+      PUSH_SIGNING_KEY: ${PUSH_SIGNING_KEY:-}
+      FCM_SERVICE_ACCOUNT_JSON: ${FCM_SERVICE_ACCOUNT_JSON:-}
+      BODY_LIMIT_BYTES: ${BODY_LIMIT_BYTES:-65536}
+      REQUESTS_PER_MINUTE: ${REQUESTS_PER_MINUTE:-120}
+      AUTHENTICATED_IP_REQUESTS_PER_MINUTE: ${AUTHENTICATED_IP_REQUESTS_PER_MINUTE:-1200}
+      REVENUECAT_REQUESTS_PER_MINUTE: ${REVENUECAT_REQUESTS_PER_MINUTE:-1200}
+      SESSION_TTL_MS: ${SESSION_TTL_MS:-2592000000}
+      CONFIG_VERSION: ${CONFIG_VERSION:-m3-v1}
+    volumes:
+      - asn_data:/geoip:ro
+    networks:
+      # The external overlay provides egress to APNs, FCM and RevenueCat.
+      - bloomshock-net
+      - bloomshock-internal
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    deploy:
+      replicas: 2
+      update_config:
+        order: start-first
+        parallelism: 1
+        delay: 10s
+        monitor: 20s
+        failure_action: rollback
+      rollback_config:
+        order: start-first
+        parallelism: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        window: 60s
+
+  web:
+    image: bloomshock-web:${IMAGE_TAG:-latest}
+    networks:
+      - bloomshock-net
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    deploy:
+      replicas: 1
+      update_config:
+        order: start-first
+        parallelism: 1
+        delay: 5s
+        monitor: 15s
+        failure_action: rollback
+      rollback_config:
+        order: start-first
+        parallelism: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+
+networks:
+  bloomshock-net:
+    name: ${OVERLAY_NET:-bloomshock-net}
+    external: true
+  bloomshock-internal:
+    driver: overlay
+    internal: true
+
+volumes:
+  postgres_data:
+  redis_data:
+  asn_data:

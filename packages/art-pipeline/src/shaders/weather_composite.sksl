@@ -1,0 +1,171 @@
+uniform float2 u_resolution;
+uniform float u_time;
+uniform float u_weather_type;
+uniform float u_intensity;
+uniform float u_tier;
+uniform shader image;
+
+// Polynomial hash on bounded cells. The same tile repeats when time wraps.
+float hashCell(float2 cell) {
+    float3 p = fract(float3(mod(cell, 120.0).xyx) * float3(0.1031, 0.11369, 0.13787));
+    p += dot(p, p.yzx + 19.19);
+    return fract((p.x + p.y) * p.z);
+}
+
+// A slender, slanted rain trail and its backlit bead.
+float2 rainTrail(float2 uv, float time, float density, float speed) {
+    float2 q = float2(uv.x + uv.y * 0.32, uv.y) * float2(density, density * 0.48);
+    float column = floor(q.x);
+    q.y -= time * speed + hashCell(float2(column, 6.0)) * 5.0;
+    float2 cell = floor(q);
+    float h = hashCell(cell);
+    float2 p = fract(q);
+    float offset = p.x - (0.19 + 0.62 * h);
+    float head = 0.46 + 0.34 * hashCell(cell + float2(4.0, 8.0));
+    float longAxis = p.y - head;
+    float trail = (1.0 - smoothstep(0.009, 0.055, abs(offset))) *
+                  smoothstep(-0.55, -0.08, longAxis) * (1.0 - smoothstep(0.0, 0.05, longAxis));
+    float bead = 1.0 - smoothstep(0.015, 0.062, length(float2(offset, longAxis * 1.75)));
+    float coverage = smoothstep(0.16, 0.48, h);
+    return float2(trail, bead) * coverage;
+}
+
+// A drop on the conservatory glass: lens normal, rounded belly and a bright upper rim.
+float4 glassDrop(float2 uv, float time) {
+    float2 q = uv * float2(14.0, 10.0);
+    float2 tile = floor(q);
+    float h = hashCell(tile + 33.0);
+    float2 center = float2(0.27 + 0.45 * h, 0.25 + 0.5 * hashCell(tile + 47.0));
+    float2 p = fract(q) - center;
+    p.y -= 0.042 * sin(time * 0.3141593 + h * 6.2831853);
+    float size = mix(0.065, 0.155, h);
+    float2 normal = p * float2(1.0, 0.77) / size;
+    float radius = length(normal);
+    float onGlass = smoothstep(0.47, 0.71, h);
+    float belly = (1.0 - smoothstep(0.76, 1.02, radius)) * onGlass;
+    float rim = smoothstep(0.54, 0.78, radius) * (1.0 - smoothstep(0.83, 1.08, radius));
+    float light = rim * (0.12 + 0.88 * clamp(-normal.y - 0.55 * normal.x, 0.0, 1.0)) * onGlass;
+    return float4(-normal * belly, belly, light);
+}
+
+float frostBranch(float2 p) {
+    float2 tile = floor(p);
+    float h = hashCell(tile);
+    float2 local = fract(p) - 0.5;
+    float angle = (h - 0.5) * 2.4;
+    float2 direction = float2(cos(angle), sin(angle));
+    float2 cell = float2(dot(local, direction), dot(local, float2(-direction.y, direction.x)));
+    cell = cell * mix(1.22, 0.85, h) + float2((h - 0.5) * 0.29, 0.0);
+    float stem = 1.0 - smoothstep(0.014, 0.074, abs(cell.x));
+    float fronds = 1.0 - smoothstep(0.024, 0.16, abs(fract((cell.y + abs(cell.x) * 0.8) * mix(4.0, 7.0, h)) - 0.5));
+    fronds *= 1.0 - smoothstep(0.06, 0.29, abs(cell.x) + 0.44 * cell.y);
+    float limit = 1.0 - smoothstep(0.19, 0.49, max(abs(local.x), abs(local.y)));
+    return max(stem * 0.72, fronds) * limit * mix(0.17, 1.0, h);
+}
+
+float lightningFlash(float time) {
+    // One broad, soft flash every four seconds, with no secondary peaks.
+    float cycle = mod(time, 4.0);
+    return smoothstep(0.65, 0.91, cycle) * (1.0 - smoothstep(0.91, 1.64, cycle));
+}
+
+float2 auroraCurtain(float2 uv, float phase, float anchor, float bend, float seed) {
+    float wave = sin(uv.x * 6.8 + phase * 3.0 + seed);
+    float fold = sin(uv.x * 22.0 - phase * 2.0 + seed * 2.0);
+    float ridge = anchor + bend * wave + 0.028 * fold + 0.15 * (uv.x - 0.5);
+    float d = uv.y - ridge;
+    float column = 0.66 + 0.2 * sin(uv.x * 58.0 + wave * 3.4 + phase * 5.0) +
+                   0.14 * sin(uv.x * 133.0 + fold * 2.1 - phase * 4.0);
+    float veil = smoothstep(-0.31, -0.026, d) * (1.0 - smoothstep(-0.013, 0.075, d)) * column;
+    float rim = (1.0 - smoothstep(0.006, 0.037, abs(d))) * (0.5 + 0.5 * column);
+    return float2(veil, rim);
+}
+
+half4 main(float2 p) {
+    half4 base = image.eval(p);
+    float amount = clamp(u_intensity, 0.0, 1.0);
+    float weather = u_weather_type;
+    if (amount <= 0.0 || weather < 0.5 || weather > 5.5 || base.a <= 0.0) return base;
+
+    float time = mod(u_time, 120.0);
+    float3 rgb = float3(base.rgb) / float(base.a);
+    if (u_tier >= 2.5) {
+        // Tier 3 uses only the original sample and a uniform tint.
+        if (weather < 1.5) rgb = mix(rgb, float3(0.09, 0.20, 0.23), amount * 0.16);
+        else if (weather < 2.5) rgb = mix(rgb, float3(0.32, 0.53, 0.62), amount * 0.19);
+        else if (weather < 3.5) rgb = mix(rgb, float3(0.54, 0.51, 0.73), amount * (0.08 + 0.10 * lightningFlash(time)));
+        else if (weather < 4.5) rgb = mix(rgb, float3(0.38, 0.045, 0.10), amount * 0.24);
+        else rgb = mix(rgb, float3(0.12, 0.47, 0.36), amount * 0.18);
+        return half4(half3(clamp(rgb, 0.0, 1.0) * float(base.a)), base.a);
+    }
+
+    float2 size = max(u_resolution, float2(1.0));
+    float2 uv = p / size;
+    float2 aspectUv = p / min(size.x, size.y);
+    bool high = u_tier < 1.5;
+    float phase = time * 0.05235988;
+
+    if (weather < 1.5) {
+        float2 rain = rainTrail(aspectUv, time, 32.0, 12.0);
+        float4 drop = float4(0.0);
+        float haze = 0.0;
+        if (high) {
+            float2 distant = rainTrail(aspectUv + float2(0.19, 0.27), time, 51.0, 17.0);
+            haze = 0.36 * distant.x + 0.16 * distant.y;
+            drop = glassDrop(aspectUv, time);
+        }
+        float2 offset = float2(-1.6, 2.8) * (rain.x + rain.y) + drop.xy * 13.0;
+        offset *= amount * clamp(min(size.x, size.y) / 480.0, 0.55, 2.0);
+        if (rain.x + rain.y + drop.z > 0.004) {
+            half4 refracted = image.eval(clamp(p + offset, float2(0.5), size - 0.5));
+            float3 wet = float3(refracted.rgb) / max(float(refracted.a), 0.0001);
+            rgb = mix(rgb, wet, min(0.85, rain.x * 0.64 + rain.y * 0.28 + drop.z * 0.82) * float(refracted.a));
+        }
+        rgb = mix(rgb, float3(0.055, 0.15, 0.19), amount * 0.15);
+        rgb *= 1.0 - amount * 0.16 * drop.z;
+        rgb += amount * (0.29 * rain.x + 0.34 * rain.y + haze + 0.57 * drop.w) * float3(0.45, 0.76, 0.86);
+    } else if (weather < 2.5) {
+        float2 nearEdge = min(uv, 1.0 - uv);
+        float edge = min(nearEdge.x, nearEdge.y);
+        float weave = 0.5 + 0.3 * sin(uv.x * 32.0 + uv.y * 27.0 + phase) +
+                      0.2 * sin(uv.x * 71.0 - uv.y * 52.0 - phase * 2.0);
+        float front = 0.055 + amount * (0.12 + weave * 0.12);
+        float rime = 1.0 - smoothstep(front * 0.44, front, edge);
+        float2 ice = aspectUv * 11.0 + 0.23 * sin(aspectUv.yx * float2(17.0, 13.0));
+        float branch = frostBranch(ice + float2(0.21, 0.32));
+        if (high) {
+            branch = max(branch, 0.59 * frostBranch(ice.yx * 2.42 + float2(0.35, 0.16)));
+        }
+        float grain = hashCell(floor(aspectUv * 105.0));
+        rgb = mix(rgb, float3(0.15, 0.29, 0.37), amount * (0.08 + 0.42 * rime));
+        rgb += amount * rime * (0.41 * branch + 0.05 * grain) * float3(0.52, 0.79, 0.88);
+    } else if (weather < 3.5) {
+        float flash = lightningFlash(time);
+        float upperLight = 1.0 - smoothstep(0.02, 0.89, length((uv - float2(0.29, 0.07)) * float2(0.96, 1.29)));
+        float cloud = 0.71;
+        if (high) {
+            float contour = uv.y * 11.0 + uv.x * 6.0 + 1.2 * sin(uv.x * 7.0 + phase * 3.0);
+            cloud = 0.60 + 0.40 * sin(contour);
+        }
+        rgb = mix(rgb, float3(0.12, 0.085, 0.20), amount * (0.11 + 0.10 * uv.y));
+        rgb += amount * (0.028 * upperLight + flash * (0.036 + 0.104 * upperLight * cloud)) * float3(0.69, 0.76, 1.0);
+    } else if (weather < 4.5) {
+        float2 center = (uv - float2(0.46, 0.43)) * float2(1.28, 1.14);
+        float radial = length(center);
+        float shade = smoothstep(0.16, 0.81, radial);
+        float spill = max(0.0, 1.0 - abs(radial - 0.51) * 2.1);
+        if (high) spill *= 0.83 + 0.17 * sin(uv.y * 14.0 + uv.x * 8.0 + phase);
+        rgb *= 1.0 - amount * shade * float3(0.24, 0.68, 0.55);
+        rgb += amount * (0.08 + 0.21 * shade * spill) * float3(0.93, 0.055, 0.15);
+    } else {
+        float2 veil = auroraCurtain(uv, phase, 0.42, 0.13, 0.2);
+        float2 echo = float2(0.0);
+        if (high) echo = auroraCurtain(uv, phase, 0.58, 0.10, 2.7);
+        float hue = smoothstep(0.02, 0.29, 0.46 - uv.y + 0.11 * sin(uv.x * 8.0 + phase * 2.0));
+        float3 curtain = mix(float3(0.14, 0.76, 0.51), float3(0.58, 0.26, 0.84), hue);
+        rgb = mix(rgb, float3(0.075, 0.12, 0.18), amount * 0.11);
+        rgb += amount * (curtain * (0.42 * veil.x + 0.17 * veil.y) + float3(0.35, 0.29, 0.83) * (0.23 * echo.x + 0.13 * echo.y));
+    }
+
+    return half4(half3(clamp(rgb, 0.0, 1.0) * float(base.a)), base.a);
+}

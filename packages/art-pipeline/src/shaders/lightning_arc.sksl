@@ -1,0 +1,47 @@
+uniform float2 u_from;
+uniform float2 u_to;
+uniform float u_time;
+uniform float u_seed;
+uniform float u_intensity;
+uniform float2 u_resolution;
+uniform float u_glow_scale;
+
+float arcHash(float index, float seed) {
+    float3 p = fract(float3(mod(index, 128.0), seed, mod(index + seed, 128.0)) * float3(0.1031, 0.11369, 0.13787));
+    p += dot(p, p.yzx + 19.19);
+    return fract((p.x + p.y) * p.z);
+}
+
+float jagged(float x, float seed) {
+    float cell = floor(x);
+    return mix(arcHash(cell, seed), arcHash(cell + 1.0, seed), fract(x)) * 2.0 - 1.0;
+}
+
+half4 main(float2 p) {
+    float2 delta = u_to - u_from;
+    float lengthPx = length(delta);
+    float amount = clamp(u_intensity, 0.0, 1.0);
+    float scale = clamp(u_glow_scale, 0.0, 1.0);
+    if (lengthPx < 0.001 || amount <= 0.0 || scale <= 0.0) return half4(0.0);
+
+    float2 axis = delta / lengthPx;
+    float2 normal = float2(-axis.y, axis.x);
+    float2 relative = p - u_from;
+    float along = dot(relative, axis);
+    float clampedAlong = clamp(along, 0.0, lengthPx);
+    float t = clampedAlong / lengthPx;
+    float pixelScale = clamp(min(u_resolution.x, u_resolution.y) / 600.0, 0.72, 2.0);
+    float time = mod(u_time, 32.0);
+    float seed = mod(u_seed, 257.0);
+    float taper = min(1.0, 6.0 * min(t, 1.0 - t));
+    float amplitude = min(lengthPx * 0.17, 23.0 * pixelScale);
+    float path = taper * amplitude * (0.76 * jagged(t * 10.0 + time * 4.0, seed) +
+                                      0.24 * jagged(t * 31.0 - time * 8.0, mod(seed + 19.0, 257.0)));
+    float distancePx = length(float2(along - clampedAlong, dot(relative, normal) - path)) / pixelScale;
+    float core = 1.0 - smoothstep(0.3, 1.75, distancePx);
+    float halo = 1.0 - smoothstep(0.4, 8.5, distancePx);
+    float energy = 0.87 + 0.13 * sin(time * 1.57079633 + t * 9.0);
+    float alpha = amount * scale * energy * (core * 0.77 + halo * halo * 0.23);
+    float3 color = mix(float3(0.25, 0.57, 0.98), float3(0.89, 0.96, 1.0), core);
+    return half4(half3(color * alpha), half(alpha));
+}

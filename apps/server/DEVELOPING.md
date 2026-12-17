@@ -1,0 +1,52 @@
+# Developing the server
+
+Run from the workspace root.
+
+```sh
+pnpm --filter @bloomshock/server dev
+pnpm --filter @bloomshock/server migrate
+pnpm exec tsc -p apps/server
+pnpm exec vitest run apps/server
+```
+
+A local process without `DATABASE_URL` uses the memory store. Production requires Postgres, `JWT_SECRET`, `SERVER_SECRET`, and `REVENUECAT_WEBHOOK_AUTH`. The API applies migrations under a Postgres advisory lock before accepting traffic or starting workers. Run the migration command separately when you need to apply the schema without starting the API.
+
+The first boot creates Season 1 and its Treasury. Set `SEASON_ONE_START_MS` to schedule its start using Unix milliseconds. Later boots keep the stored dates. Season 1 ends after 30 days, when the API logs an error and closes season-bound writes until rollover is available.
+
+Set `REDIS_URL` for BullMQ delivery, the push segment index, and event notifications. The index rebuilds from SQL, and dispatch checks caps and preferences in SQL before reserving deliveries. Core HTTP routes and SQL-backed event polling continue during a Redis outage.
+
+Set `ASN_DB_PATH` to a local GeoLite2-ASN MMDB file for web SOS verification. In Swarm, place the file in the `asn_data` volume on API nodes and use its container path under `/geoip`. Set `TRUST_PROXY=1` behind the single Caddy hop. Keep direct access to the Swarm API private so incoming forwarding headers pass through Caddy.
+
+Ranked Daily Storm accepts unattested attempts by default. Set `DAILY_STORM_ATTESTATION_SECRET` to enable signed proofs from the attestation gateway. Set `DAILY_STORM_REQUIRE_ATTESTATION=true` to require verification.
+
+Set `TEST_DATABASE_URL` to include the multi-connection Postgres tests. They create and drop a dedicated schema. Other SQL tests reuse a migrated PGlite database per test file and reset its data between harnesses. The empty-schema test applies all migrations from scratch.
+
+## Rewarded ads
+
+- `POST /v1/ads/start` requires a session and `{ placement, plantId? }`. Incubator ads require `plantId`. An optional `Idempotency-Key` replays the original response. The response includes `attempt_id`, `placement`, `status`, `ssv_custom_data`, `remaining_caps` (`global` and `placement`), and `expires_at` in Unix milliseconds. Pass `ssv_custom_data` directly to the AdMob SDK as a string. At a daily limit, the API returns `429 AD_REWARD_CAP_REACHED`.
+- `POST /v1/ads/client-complete` requires a session and `{ attempt_id }`. It records the owner's client callback and reports the current attempt state. Delivery requires a verified AdMob receipt.
+- `GET` or `POST /v1/webhooks/admob-ssv` takes the AdMob query. Forward the original query and parameter order through proxies. Set `ADMOB_SSV_VERIFY_SIGNATURE=true` for Google signature verification. The server verifies the UTF-8 percent-decoded query before `&signature=`, preserving literal `+` characters. The last two parameters must be `signature` and `key_id`, in that order. The server caches verifier keys for up to 24 hours and returns `503` if it cannot fetch keys. `ADMOB_SSV_SECRET` enables authorization through `X-AdMob-SSV-Secret`. With this authorization, `POST` can carry AdMob fields in a JSON body instead of a query. If the callback supplies a top-level `user_id`, it must match the account in `custom_data`. Either configured method can authorize the request. When both methods are unset, production returns `503`. In development and tests the callback accepts unsigned requests. Set `ADMOB_SSV_REQUESTS_PER_MINUTE` to adjust the separate per-IP callback limit (default 1,200).
+- `GET /v1/sync/delta` reconciles the caller's pending receipts before reading balances and inventory. Compensation appears in `notifications` once per attempt and in the event outbox under `ad_reward_compensated`.
+- `GET /v1/admin/ad-rewards/:userId` requires `X-Admin-Api-Key` and returns `attempts`, newest first, with the intended and delivered rewards and sanitized receipts. Set `ADMIN_API_KEY` to a value distinct from the other secrets. Production requires at least 32 characters when the key is configured. Requests are rejected when the key is unset.
+
+## Add a domain feature
+
+- **Tables.** Put the row interface and table definition in the closest file under `src/store/tables`. Keep the registry and migration in sync. For example, add a nullable timestamp with `finished_at: { type: "n", nullable: true }` and an SQL `safe_uint` column. Use a new numbered migration after the initial migration has been applied to a shared database.
+- **Services.** In your domain file under `src/services`, accept the injected dependencies and run the transition inside `store.transaction(async tx => { ... })`. For a harvest, lock accounts and wallets with `lockEconomyAccounts(tx, [accountId])`, then load the plant with `tx.get('plants', plantId, { forUpdate: true })`. Keep the account and bed/plant IDs ascending, then lock raids, auctions, guilds, and remaining records. Use the engine for calculations and call `applyPostings(tx, batch, postings)` for balances. Pass `walletAccount(id)` to engine operations that accept a ledger account name. The store may retry a transaction, so put external calls in outbox jobs.
+- **Routes.** Add your route to the existing `RoutePlugin` in `src/routes`, using a JSON schema for each input. For example, a garden read can call `requireAuth(request).id`. Social actions also call `requireHandle(account)`. Economy POSTs without a natural key use `idempotencyKey(request, bodyKey)` and `withIdempotency(tx, options, mutate)` in the mutation transaction. Pass the validated body with the key field removed.
+- **Jobs.** Register periodic work in the domain job array included by `worker.ts`. Use `appendJob` inside the mutation transaction for external delivery, and deduplicate execution by outbox ID.
+- **Events.** Append SSE events near the end of a mutation with `appendEvent(tx, deps.clock, { accountId, topic: 'shop.purchased', payload: { seedId } })`. Publish only client-visible fields. Readers resume by ID; Redis messages wake readers and the SQL outbox holds the events. For WebSocket or hijacked responses, preserve the time header set by the app.
+- **Telemetry.** Call `writeTelemetry(tx, deps.ids, 'app', { ...envelope, event: 'first_harvest', properties: { plant_id: plantId }, balance_delta: [] })`. The envelope carries account, cohort, server time, config version, and transaction ID. The telemetry package validates fields before storage.
+- **Tests.** Use `const h = await createHarness({ store: 'pglite' })`, obtain a session with `await h.guest()`, and call routes via `h.authed(guest, { method: 'GET', url: '/v1/me' })`. Switch to `store: 'memory'` for fast domain iteration, use `h.clock.advance(ms)` for timers, and use `h.grant(guest, 100)` for test funds.
+
+### Launch endpoint configuration
+
+Set `ADMOB_AD_UNIT_MAP` to a JSON object with all four placements when enforcing AdMob ad unit binding. Each placement takes one ID or an array of IDs. For example:
+
+```json
+{"harvest_bonus":["ca-app-pub-123/101","102"],"incubator_boost":"201","contract_fragment":"301","post_raid_shield":"401"}
+```
+
+Sync repeats `pendingAdCompensations` until the client acknowledges their attempt IDs at `POST /v1/ads/compensations/ack`.
+
+Production reports replay export as unavailable. The production entry point does not configure a renderer, and this deployment does not provision FFmpeg, headless Skia or media storage. Tests can inject `AppDeps.replayFfmpegProbe` and `AppDeps.replayRenderer`. A renderer must honor the supplied abort signal and return an HTTPS URL. The export API returns a job to poll until ready.

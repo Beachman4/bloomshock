@@ -1,0 +1,308 @@
+import { CURRENCIES, type Currency as CurrencyKind } from '@bloomshock/engine';
+import { createContext, memo, useContext, useMemo, type PropsWithChildren, type ReactElement, type ReactNode } from 'react';
+import { Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type TextProps } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useGarden } from '../game/native-store';
+import { selectOffline } from '../game/store';
+import { showFirstFrame } from '../platform/first-frame';
+import { colors, fonts, space, useGlyphFont } from '../theme';
+
+import { Icon, type IconName } from './icons';
+import { Surface, SurfaceBackdrop, surfaceFills } from './surface';
+
+export { Icon, type IconName } from './icons';
+export { Surface, SurfaceBackdrop } from './surface';
+
+export const TabSceneContext = createContext(false);
+
+// Keep the Android gesture area clear when the reported bottom inset is zero.
+export function navigationBottomInset(bottom: number) {
+  return Platform.OS === 'android' ? Math.max(bottom, 24) : bottom;
+}
+
+export const Screen = memo(function Screen({ children, scroll = true, gutter = space.lg, compact = false, onBack, onClose }: PropsWithChildren<{
+  scroll?: boolean; gutter?: number; compact?: boolean; onBack?: () => void; onClose?: () => void;
+}>) {
+  const glyphsReady = useGlyphFont();
+  const { bottom } = useSafeAreaInsets();
+  const inTabs = useContext(TabSceneContext);
+  if (!glyphsReady) return null;
+  const padding = compact ? space.sm : space.lg;
+  // The in-flow tab navigator already subtracts the tab bar and its safe inset.
+  const contentStyle = [{
+    paddingHorizontal: gutter, paddingTop: padding, paddingBottom: padding + (inTabs ? 0 : navigationBottomInset(bottom)),
+    gap: compact ? space.sm : space.md,
+  }];
+  const content = <>
+    <ScreenHeader compact={compact} onBack={onBack} onClose={onClose} />
+    {children}
+  </>;
+  return (
+    <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']} onLayout={showFirstFrame}>
+      <SurfaceBackdrop tone="screen" />
+      {scroll
+        ? <ScrollView contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled">{content}</ScrollView>
+        : <View style={[contentStyle, styles.fixedContent]}>{content}</View>}
+    </SafeAreaView>
+  );
+});
+
+const ScreenHeader = memo(function ScreenHeader({ compact, onBack, onClose }: {
+  compact: boolean; onBack: (() => void) | undefined; onClose: (() => void) | undefined;
+}) {
+  const offline = useGarden(selectOffline);
+  if (!onBack && !onClose) return offline ? <OfflineLabel compact={compact} /> : null;
+  return <View style={styles.screenHeader}>
+    {onBack && <IconButton name="back" label="Back" onPress={onBack} />}
+    {offline && <View style={styles.screenStatus}><OfflineLabel compact={compact} /></View>}
+    {onClose && <View style={styles.screenClose}><IconButton name="close" label="Close" onPress={onClose} /></View>}
+  </View>;
+});
+
+const IconButton = memo(function IconButton({ name, label, onPress }: { name: IconName; label: string; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+    style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>
+    <Icon name={name} />
+  </Pressable>;
+});
+
+export function Title({ style, ...props }: TextProps) {
+  return <Text accessibilityRole="header" {...props} style={[styles.title, style]} />;
+}
+
+export function Body({ style, muted = false, ...props }: TextProps & { muted?: boolean }) {
+  return <Text {...props} style={[styles.body, muted && styles.muted, style]} />;
+}
+
+export function Label({ style, ...props }: TextProps) {
+  return <Text {...props} style={[styles.label, style]} />;
+}
+
+export const Button = memo(function Button({ label, onPress, disabled = false, variant = 'primary', accessibilityHint, accessibilityLabel,
+  compact, icon, fill, stacked }: {
+  label: ReactNode; onPress: () => void; disabled?: boolean; compact?: boolean; accessibilityLabel?: string;
+  variant?: 'primary' | 'secondary' | 'danger' | 'quiet' | 'risk' | 'emerald'; accessibilityHint?: string | undefined;
+  icon?: IconName | ReactElement; fill?: boolean; stacked?: boolean;
+}) {
+  const disabledPrimary = disabled && variant === 'primary';
+  const tone = disabledPrimary ? 'disabledPrimary' : variant === 'secondary' ? 'raised' : variant;
+  const color = disabledPrimary ? colors.disabledBrassText
+    : variant === 'risk' ? colors.amber
+    : variant === 'primary' || variant === 'danger' || variant === 'emerald' ? colors.obsidian : colors.text;
+  return (
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} accessibilityHint={accessibilityHint}
+      accessibilityLabel={accessibilityLabel} onPress={onPress} disabled={disabled}
+      style={({ pressed }) => [styles.button, styles[variant], tone !== 'quiet' && surfaceFills[tone],
+        compact && styles.compactButton, fill && styles.fill, stacked && styles.stackedButton,
+        disabledPrimary ? styles.disabledPrimary : disabled && styles.disabled, pressed && styles.pressed]}>
+      {typeof icon === 'string' ? <Icon name={icon} size={18} color={color} /> : icon}
+      <Text numberOfLines={2} adjustsFontSizeToFit={!stacked} minimumFontScale={0.85}
+        style={[styles.buttonLabel, compact && styles.compactLabel, stacked && styles.stackedLabel, { color }]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+});
+
+export const Panel = memo(function Panel({ children, heading }: PropsWithChildren<{ heading?: string }>) {
+  return <Surface style={styles.panel}>{heading ? <Label>{heading}</Label> : null}{children}</Surface>;
+});
+
+type BadgeTone = keyof typeof colors.rarity | 'neutral' | 'brass' | 'gold' | 'emerald' | 'success' | 'danger' | 'amber' | 'risk';
+const badgeColors: Record<BadgeTone, string> = {
+  ...colors.rarity, neutral: colors.muted, brass: colors.brass, gold: colors.gold, emerald: colors.cyan,
+  success: colors.cyan, danger: colors.crimson, amber: colors.amber, risk: colors.amber,
+};
+
+export function Badge({ label, tone = 'brass' }: { label: string; tone?: BadgeTone }) {
+  const color = badgeColors[tone];
+  return <Label style={[styles.badge, { color, borderColor: color }]}>{label}</Label>;
+}
+
+export function NpcBadge() {
+  return <Badge label="NPC" tone="neutral" />;
+}
+
+export function NpcName({ name, style }: { name: string; style?: TextProps['style'] }) {
+  return <View style={styles.npcName}>
+    <Body style={[styles.npcText, style]}>{name.replace(/^\[NPC\]\s*/i, '').replace(/\s*\[NPC\]$/i, '')}</Body>
+    <View style={styles.npcPill}><NpcBadge /></View>
+  </View>;
+}
+
+export function SegmentedTabs<Key extends string>({ items, value, onChange }: {
+  items: readonly { key: Key; label: string; icon: IconName }[];
+  value: NoInfer<Key>; onChange: (key: NoInfer<Key>) => void;
+}) {
+  return <Surface tone="raised" style={styles.segments}>
+    {items.map(({ key, label, icon }) => {
+      const selected = key === value;
+      const color = selected ? colors.gold : colors.muted;
+      return <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={label}
+        onPress={() => onChange(key)}
+        style={({ pressed }) => [styles.segment, selected && styles.selectedSegment, pressed && styles.pressed]}>
+        <Icon name={icon} size={22} color={color} />
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.segmentLabel, { color }]}>{label}</Text>
+      </Pressable>;
+    })}
+  </Surface>;
+}
+
+export function formatCountdown(endsAtMs: number, nowMs: number): string {
+  const seconds = Math.max(0, Math.ceil((endsAtMs - nowMs) / 1_000));
+  const hours = Math.floor(seconds / 3_600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const rest = String(seconds % 60).padStart(2, '0');
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
+}
+
+export function Countdown({ endsAtMs, nowMs, label = 'Time remaining' }: { endsAtMs: number; nowMs: number; label?: string }) {
+  const display = formatCountdown(endsAtMs, nowMs);
+  return <Body accessibilityLabel={`${label}, ${display}`} style={styles.timer}>{display}</Body>;
+}
+
+export const OddsRow = memo(function OddsRow({ label, value, detail }: { label: string; value: string; detail?: string }) {
+  return (
+    <View style={styles.odds} accessibilityLabel={[label, value, detail].filter(Boolean).join(', ')} accessible>
+      <SurfaceBackdrop />
+      <View style={styles.oddsLabel}>
+        <Body><CurrencyText>{label}</CurrencyText></Body>
+        {detail ? <Body muted><CurrencyText>{detail}</CurrencyText></Body> : null}
+      </View>
+      <Body style={styles.oddsValue}><CurrencyText>{value}</CurrencyText></Body>
+    </View>
+  );
+});
+
+export function Sheet({ visible, title, onClose, children, footer }: PropsWithChildren<{
+  visible: boolean; title: string; onClose: () => void; footer?: ReactNode;
+}>) {
+  const swipe = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_, { dx, dy }) => dy > 8 && dy > Math.abs(dx),
+    onPanResponderRelease: (_, { dy, vy }) => {
+      if (dy >= 56 || (dy >= 24 && vy > 0.65)) onClose();
+    },
+  }), [onClose]);
+  return (
+    <Modal visible={visible} transparent onRequestClose={onClose} animationType="none">
+      <View style={styles.scrim}>
+        <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sheet} accessibilityViewIsModal>
+          <SurfaceBackdrop tone="raised" />
+          <View {...swipe.panHandlers} style={styles.sheetHeader}>
+            <View style={styles.handle} />
+            <View style={styles.sheetHeading}>
+              <Title style={styles.sheetTitle}>{title}</Title>
+              <IconButton name="close" label="Close" onPress={onClose} />
+            </View>
+          </View>
+          <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
+            {children}
+          </ScrollView>
+          {footer != null && <View style={styles.sheetFooter}>{footer}</View>}
+        </SafeAreaView>
+      </View>
+    </Modal>
+  );
+}
+
+export function Notice({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'danger' }) {
+  return <View accessibilityLiveRegion="polite" style={styles.notice}>
+    <SurfaceBackdrop tone={tone === 'danger' ? 'risk' : 'raised'} />
+    <Body>{children}</Body>
+  </View>;
+}
+
+export function CurrencyGlyph({ kind }: { kind: CurrencyKind }) {
+  const { glyph, name } = CURRENCIES[kind];
+  return <Text accessibilityLabel={name} style={kind === 'dewdrops' ? styles.dropGlyph : undefined}>
+    {kind === 'dewdrops' ? '\uE000' : glyph + '\uFE0E'}
+  </Text>;
+}
+
+const currencyGlyphs = new Map<string, CurrencyKind>(
+  (Object.keys(CURRENCIES) as CurrencyKind[]).map(kind => [CURRENCIES[kind].glyph, kind]),
+);
+const glyphPattern = new RegExp('(' + [...currencyGlyphs.keys()].join('|') + ')[\\uFE0E\\uFE0F]?', 'gu');
+
+export function CurrencyText({ children }: { children: string }) {
+  return <>{children.split(glyphPattern).map((fragment, index) => {
+    const kind = currencyGlyphs.get(fragment);
+    return kind ? <CurrencyGlyph key={index} kind={kind} /> : fragment;
+  })}</>;
+}
+
+export function Currency({ kind, amount }: { kind: CurrencyKind; amount: number }) {
+  const { name } = CURRENCIES[kind];
+  const formatted = amount.toLocaleString();
+  return <Body accessibilityLabel={`${formatted} ${name}`} style={styles.currency}><CurrencyGlyph kind={kind} /> {formatted}</Body>;
+}
+
+export const OfflineLabel = memo(function OfflineLabel({ compact = false }: { compact?: boolean }) {
+  return <Label style={[styles.offline, compact && styles.compactOffline]}>Offline garden</Label>;
+});
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.obsidian },
+  fixedContent: { flex: 1 },
+  screenHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  screenStatus: { flexShrink: 1 },
+  screenClose: { marginLeft: 'auto' },
+  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.deep, borderRadius: 5, borderColor: colors.trace, borderWidth: StyleSheet.hairlineWidth },
+  title: { color: colors.text, fontFamily: fonts.title, fontSize: 41, fontVariant: ['tabular-nums'] },
+  body: { color: colors.text, fontFamily: fonts.body, fontSize: 18, fontVariant: ['tabular-nums'] },
+  muted: { color: colors.muted },
+  label: { color: colors.brass, fontFamily: fonts.label, fontSize: 15, fontVariant: ['tabular-nums'],
+    letterSpacing: 1.8, textTransform: 'uppercase' },
+  button: { minHeight: 48, minWidth: 44, justifyContent: 'center', alignItems: 'center', flexDirection: 'row',
+    gap: space.sm, paddingVertical: space.sm, paddingHorizontal: space.md, borderRadius: 6, borderWidth: 1 },
+  primary: { backgroundColor: colors.gold, borderColor: colors.brass, borderTopColor: '#FFE7AF' },
+  disabledPrimary: { borderColor: colors.trace, borderTopColor: '#665B49' },
+  secondary: { backgroundColor: colors.panel, borderColor: colors.trace, borderTopColor: colors.brass },
+  danger: { backgroundColor: colors.crimson, borderColor: colors.crimson },
+  risk: { backgroundColor: colors.deep, borderColor: colors.crimson, borderTopColor: colors.amber },
+  emerald: { backgroundColor: colors.emerald, borderColor: colors.emerald, borderTopColor: colors.cyan },
+  quiet: { backgroundColor: 'transparent', borderColor: colors.trace },
+  pressed: { opacity: 0.75 },
+  disabled: { opacity: 0.5 },
+  fill: { flex: 1 },
+  buttonLabel: { flexShrink: 1, fontFamily: fonts.label, fontSize: 19, fontVariant: ['tabular-nums'], textAlign: 'center' },
+  compactButton: { minHeight: 44, paddingVertical: space.xs, paddingHorizontal: space.sm },
+  compactLabel: { fontSize: 16 },
+  stackedButton: { flexDirection: 'column', gap: space.xs },
+  stackedLabel: { flexShrink: 0 },
+  panel: { padding: space.md, gap: space.sm },
+  timer: { color: colors.cyan, fontFamily: fonts.label, fontSize: 27 },
+  odds: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44,
+    paddingHorizontal: space.sm, paddingVertical: space.xs, overflow: 'hidden', borderRadius: 4 },
+  oddsLabel: { flex: 1 },
+  oddsValue: { flexShrink: 1, color: colors.gold, fontFamily: fonts.label, textAlign: 'right' },
+  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.74)' },
+  sheet: { backgroundColor: colors.panel, maxHeight: '85%', borderTopLeftRadius: 12, borderTopRightRadius: 12,
+    overflow: 'hidden' },
+  sheetHeader: { paddingHorizontal: space.md, paddingTop: space.sm, paddingBottom: space.xs },
+  handle: { width: 36, height: 4, borderRadius: 2, alignSelf: 'center', backgroundColor: colors.brass },
+  sheetHeading: { flexDirection: 'row', gap: space.md, alignItems: 'center', marginTop: space.xs },
+  sheetTitle: { flex: 1, fontSize: 32 },
+  sheetScroll: { flexGrow: 0, flexShrink: 1 },
+  sheetContent: { gap: space.md, padding: space.md },
+  sheetFooter: { padding: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.brass,
+    backgroundColor: colors.deep },
+  notice: { padding: space.md, borderRadius: 5, overflow: 'hidden' },
+  currency: { color: colors.brass, fontFamily: fonts.label },
+  dropGlyph: { color: colors.cyan, fontFamily: fonts.glyphs },
+  offline: { color: colors.muted, alignSelf: 'flex-start', borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.trace, paddingBottom: space.xs },
+  compactOffline: { fontSize: 12, letterSpacing: 1.1, paddingBottom: 2 },
+  badge: { alignSelf: 'flex-start', overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderRadius: 4,
+    backgroundColor: colors.deep, paddingHorizontal: 6, paddingVertical: 2, fontSize: 12, letterSpacing: 1 },
+  npcName: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.xs },
+  npcText: { flexShrink: 1, includeFontPadding: false },
+  // The x-height of Barlow body and Fell title text sits below the line center.
+  npcPill: { transform: [{ translateY: 3 }] },
+  segments: { flexDirection: 'row', padding: space.xs, gap: 2 },
+  segment: { flex: 1, minWidth: 0, minHeight: 52, justifyContent: 'center', alignItems: 'center',
+    paddingVertical: space.xs, paddingHorizontal: 2, gap: 2, borderRadius: 4 },
+  selectedSegment: { backgroundColor: colors.raised, borderBottomWidth: 1, borderBottomColor: colors.brass },
+  segmentLabel: { width: '100%', textAlign: 'center', fontFamily: fonts.label, fontSize: 14, includeFontPadding: false },
+});

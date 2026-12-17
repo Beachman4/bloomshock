@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">
+  <title>Thorn</title>
+  <defs>
+    <linearGradient id="coal" gradientUnits="userSpaceOnUse" x1="110" y1="95" x2="840" y2="910">
+      <stop offset="0" stop-color="#57616d"/>
+      <stop offset="0.3333" stop-color="#2a303d"/>
+      <stop offset="0.6667" stop-color="#1b1723"/>
+      <stop offset="1" stop-color="#0d1018"/>
+    </linearGradient>
+    <linearGradient id="amber" gradientUnits="userSpaceOnUse" x1="155" y1="150" x2="800" y2="770">
+      <stop offset="0" stop-color="#ecd29d"/>
+      <stop offset="0.3333" stop-color="#a16e49"/>
+      <stop offset="0.6667" stop-color="#624347"/>
+      <stop offset="1" stop-color="#2c202c"/>
+    </linearGradient>
+    <linearGradient id="thornBody" gradientUnits="userSpaceOnUse" x1="262" y1="774" x2="735" y2="231">
+      <stop offset="0" stop-color="#5f725b"/>
+      <stop offset="0.3333" stop-color="#688165"/>
+      <stop offset="0.6667" stop-color="#967958"/>
+      <stop offset="1" stop-color="#dac8a2"/>
+    </linearGradient>
+    <linearGradient id="thornRidge" gradientUnits="userSpaceOnUse" x1="365" y1="671" x2="676" y2="392">
+      <stop offset="0" stop-color="#b3ba8e"/>
+      <stop offset="0.3333" stop-color="#7d9674"/>
+      <stop offset="0.6667" stop-color="#82715c"/>
+      <stop offset="1" stop-color="#c9b08c"/>
+    </linearGradient>
+  </defs>
+  <g id="layer-0-base">
+    <path d="M225 783Q305 637 435 575C590 502 671 387 760 192Q752 350 646 549Q558 706 366 811Z" fill="url(#thornBody)" stroke="#b6a080" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M242 774Q322 659 460 594Q597 525 689 374Q636 550 523 641Q391 747 242 774Z" fill="url(#thornRidge)"/>
+    <path d="M231 780Q280 737 345 747L419 779Q370 813 320 821Q257 832 231 780Z" fill="url(#coal)" stroke="#8e866e" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M695 330L740 247L717 339L671 418Z" fill="url(#amber)" opacity=".73"/>
+    <path d="M285 775Q415 715 504 650Q630 561 695 395" fill="none" stroke="#d3bc97" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" opacity=".78"/>
+    <path d="M386 762L446 720M463 729L533 677M321 787L350 770" fill="none" stroke="#97826c" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" opacity=".74"/>
+  </g>
+  <g id="layer-1-veins">
+    <path d="M297 776Q427 719 520 643Q627 551 683 435" fill="none" stroke="#b6ff6a" stroke-width="36" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".16" data-blend="screen"/>
+    <path d="M297 776Q427 719 520 643Q627 551 683 435" fill="none" stroke="#b6ff6a" stroke-width="18" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".36" data-blend="screen"/>
+    <path d="M297 776Q427 719 520 643Q627 551 683 435" fill="none" stroke="#c4d7a3" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" data-blend="screen"/>
+  </g>
+  <g id="layer-2-specular">
+    <path d="M562 545Q599 515 621 479M705 334L732 277M291 730l25 -23" fill="none" stroke="#e9fbff" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".72" data-blend="screen"/>
+  </g>
+</svg>

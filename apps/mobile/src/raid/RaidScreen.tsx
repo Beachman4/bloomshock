@@ -1,0 +1,466 @@
+import { Circle, Group, LinearGradient, Path, Rect, vec } from '@shopify/react-native-skia';
+import { randomUUID } from 'expo-crypto';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { RAID, raidAttackerView, type RaidState } from '@bloomshock/engine';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Share, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { api, gardenStore, serverClock, useGarden } from '../game/native-store';
+import { ApiError, record, type ApiPath } from '../net/api';
+import { haptic } from '../platform/haptics';
+import { useReducedMotion } from '../conservatory/preferences';
+import { storage } from '../platform/native-storage';
+import { colors, fonts, space } from '../theme';
+import { Body, Button, Countdown, Badge, Currency, formatCountdown, Label, Notice, NpcBadge, NpcName, Panel, Screen, Surface, Title } from '../ui';
+import { actPracticeRaid, inboundStatus, practiceRaidId, raidDurationMs, startPracticeRaid, type RaidReveal } from './controller';
+import { DefenderReplay } from './DefenderReplay';
+import { cutServerRaid, decodeInbox, decodeRaid, decodeReplay, decodeTargets, refreshRaid, type RaidInbox, type RaidTargets, type RaidView, type Revenge } from './service';
+import { useRewardedAd } from '../ads/useRewardedAd';
+import { recordPicture, specimenPicture } from '../renderer/artwork';
+import { drawVine } from '../renderer/vine-art';
+import { speciesArtId } from '../renderer/SpecimenImage';
+import { displayName } from '../renderer/species';
+import { speciesRarity } from '../social/trophies';
+import { ArtworkSnapshot } from '../shop/StoreArtwork';
+import { RaidVines } from './Vines';
+
+const explain = (failure: unknown) => failure instanceof Error ? failure.message : 'Raid action unavailable.';
+const raidKey = (action: string, id: string) => action + ':' + id;
+
+function useRaidClock(offline: boolean) {
+  const read = offline ? Date.now : () => serverClock.now();
+  const [now, setNow] = useState(read);
+  useEffect(() => {
+    const tick = () => setNow(offline ? Date.now() : serverClock.now());
+    tick();
+    const timer = setInterval(tick, 200);
+    return () => clearInterval(timer);
+  }, [offline]);
+  return now;
+}
+
+const tells = [
+  { kind: 'real', label: 'Steady glow', note: 'Real vine' },
+  { kind: 'decoy', label: 'Flicker', note: 'Decoy' },
+  { kind: 'trap', label: 'Tremor', note: 'Trap' },
+] as const;
+const tellArt = Object.fromEntries(tells.map(({ kind }) => [kind, () => recordPicture(100, 100, canvas => {
+  drawVine(canvas, 100, 0, kind, 'cell');
+  drawVine(canvas, 100, 0, kind, 'plant');
+  drawVine(canvas, 100, 0, kind, 'tell');
+})]));
+const cutLabels = { real: 'Clean cut', decoy: 'Decoy', trap: 'Trap' };
+const npcPrefix = /^\[NPC\]\s*/i;
+
+const gateArch = 'M28 112V62Q28 28 110 10Q192 28 192 62V112Z';
+const gateVine = 'M30 113Q67 93 51 70Q40 48 77 35Q99 27 103 15';
+const gateLeaves = 'M47 99Q43 80 29 79Q27 96 47 99Z M54 82Q73 74 80 61Q61 59 54 82Z M53 63Q48 48 36 45Q33 61 53 63Z M68 40Q90 45 100 33Q83 29 68 40Z';
+const gateDrawing = <>
+  <Rect x={0} y={0} width={220} height={128}>
+    <LinearGradient start={vec(110, 0)} end={vec(110, 128)} colors={[colors.slate, colors.deep, colors.obsidian]} />
+  </Rect>
+  <Circle cx={110} cy={46} r={16} color={colors.gold} opacity={0.22} />
+  <Circle cx={110} cy={46} r={11} color={colors.gold} opacity={0.5} />
+  <Path path={gateArch} color={colors.panel} opacity={0.65} />
+  <Path path={gateArch} color={colors.brass} style="stroke" strokeWidth={1.6} />
+  <Path path="M36 112V63Q36 33 110 17Q184 33 184 63V112 M18 112H202 M12 119H208 M110 18V112 M70 31V112 M150 31V112 M36 62H184 M36 91H184"
+    color={colors.copper} opacity={0.7} style="stroke" strokeWidth={1} />
+  {[false, true].map(mirror => <Group key={String(mirror)}
+    transform={mirror ? [{ translateX: 220 }, { scaleX: -1 }] : []}>
+    <Path path={gateVine} color={colors.emerald} style="stroke" strokeWidth={2.2} />
+    <Path path={gateLeaves} color={colors.raised} />
+    <Path path={gateLeaves} color={colors.emerald} style="stroke" strokeWidth={0.8} />
+  </Group>)}
+</>;
+
+function RaidGate() {
+  const { width: windowWidth, height } = useWindowDimensions();
+  const width = Math.min(340, windowWidth - 64, height * 0.45);
+  return <ArtworkSnapshot name="raid-gate" width={width} height={width * 128 / 220}
+    sourceWidth={220} sourceHeight={128} artwork={gateDrawing} />;
+}
+
+function RaidTargetArtwork({ artId }: { artId: string }) {
+  const record = useCallback(() => specimenPicture({ artId, reactions: [] }, 64), [artId]);
+  return <ArtworkSnapshot name={`raid-target-${artId}`} width={64} height={64}
+    sourceWidth={64} sourceHeight={64} record={record} />;
+}
+
+function PracticeCard({ onPress, start = false, again = false }: { onPress: () => void; start?: boolean; again?: boolean }) {
+  return <Surface tone="raised" style={styles.hero}>
+    <RaidGate />
+    <Label>Unranked practice</Label>
+    <NpcName name="Baroness Mara" style={styles.name} />
+    <View style={styles.tellRow}>{tells.map(tell => <View key={tell.kind} style={styles.tell}>
+      <ArtworkSnapshot name={`raid-tell-${tell.kind}`} width={64} height={64}
+        sourceWidth={100} sourceHeight={100} record={tellArt[tell.kind]!} />
+      <Body style={styles.tellName}>{tell.label}</Body>
+      <Body muted style={styles.tellName}>{tell.note}</Body>
+    </View>)}</View>
+    <Body muted>Tells can mislead. Run to keep your haul before you hit a trap.</Body>
+    <Button label={start ? again ? 'Practice again' : 'Start practice raid' : 'Practice vs. Baroness Mara'} onPress={onPress} />
+  </Surface>;
+}
+
+function PracticeRaid() {
+  const router = useRouter();
+  const now = useRaidClock(true);
+  const [practice, setPractice] = useState<RaidState>();
+  const [reveals, setReveals] = useState<Partial<Record<number, RaidReveal['revealed']>>>({});
+  const raid = practice?.raids[practiceRaidId];
+  const game = raid ? raidAttackerView(raid) : undefined;
+  useEffect(() => {
+    if (practice && game && now >= game.startAt + raidDurationMs) setPractice(actPracticeRaid(practice, now, 'tick').state);
+  }, [game, now, practice]);
+  const act = (action: 'run' | number) => {
+    if (!practice) return;
+    const next = actPracticeRaid(practice, Date.now(), action);
+    setPractice(next.state);
+    if (next.cut) { haptic(next.cut.revealed === 'trap' ? 'warning' : 'strike'); setReveals({ ...reveals, [next.cut.slot]: next.cut.revealed }); }
+  };
+  return <Screen compact gutter={16} onBack={() => router.canGoBack() ? router.back() : router.replace('/raid/targets')}>
+    <Title>Raid practice</Title>
+    {game && <NpcName name="Baroness Mara" />}
+    {game && <RaidVines game={game} now={now} reveals={reveals} reserve={raid?.baseReserve}
+      onCut={act} onRun={() => act('run')} />}
+    {raid?.status === 'RESOLVED' && <>
+      <Notice>{raid.replay?.trapped ? 'Trap sprung. The haul was lost.' : 'Practice raid resolved.'}</Notice>
+      {raid.replay && <DefenderReplay replay={raid.replay} />}
+    </>}
+    {!game && <PracticeCard start again={!!raid} onPress={() => {
+      setReveals({});
+      setPractice(startPracticeRaid(Date.now(), Math.random));
+    }} />}
+    <Button label="Raid targets" variant="quiet" onPress={() => router.replace('/raid/targets')} />
+  </Screen>;
+}
+
+export default function RaidScreen() {
+  const { id, settled } = useLocalSearchParams<{ id: string; settled?: string }>();
+  if (id === 'practice') return <PracticeRaid />;
+  return <ServerRaid id={typeof id === 'string' ? id : 'targets'} settled={settled === '1'} />;
+}
+
+function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
+  const router = useRouter();
+  const state = useGarden(value => value);
+  const offline = state.mode !== 'server';
+  const reduced = useReducedMotion();
+  const shieldAd = useRewardedAd('post_raid_shield');
+  const now = useRaidClock(offline);
+  const [inbox, setInbox] = useState<RaidInbox>();
+  const [targets, setTargets] = useState<RaidTargets>();
+  const [reply, setReply] = useState<RaidView>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [pactHandle, setPactHandle] = useState('');
+  const [breakTarget, setBreakTarget] = useState<string>();
+  const [pactTarget, setPactTarget] = useState<string>();
+  const [ownHandle, setOwnHandle] = useState('');
+  const op = useRef(false);
+  const revision = useRef(0);
+  const timeoutHandled = useRef('');
+  const keys = useRef(new Map<string, string>());
+  const targetList = id === 'targets';
+  const defender = inbox?.inbound.find(item => item.id === id);
+  const current = reply?.id === id ? reply : undefined;
+  const raid = current ?? defender ?? inbox?.outbound.find(item => item.id === id) ?? inbox?.npcRaids.find(item => item.id === id);
+  const defense = !!defender;
+  const game = raid?.game;
+  const commitAt = raid?.commitAtMs ?? defender?.commitAtMs;
+  const countdown = commitAt === undefined ? undefined : inboundStatus(commitAt, now);
+  const locked = raid?.status === 'LOCKED' && (countdown?.remainingMs ?? 0) > 0;
+  const committed = raid?.status === 'COMMITTED' || (raid?.status === 'LOCKED' && !locked);
+  const revenge = inbox?.revenge ?? [];
+  const pactKey = state.server ? 'raid.pact.target.' + state.server.accountId : undefined;
+  const [trapBed, setTrapBed] = useState<string>();
+  const defenseBeds = state.server?.snapshot.garden.beds ?? [];
+
+  useEffect(() => { setPactTarget(pactKey ? storage.getString(pactKey) : undefined); }, [pactKey]);
+  useEffect(() => {
+    if (!defense || !countdown?.siren) return;
+    haptic('warning');
+    let active = true;
+    let stopSound: (() => void) | undefined;
+    if (!reduced) void import('../platform/siren').then(({ playSiren }) => { if (active) stopSound = playSiren(); });
+    return () => { active = false; stopSound?.(); };
+  }, [defense, countdown?.siren, reduced]);
+
+  useEffect(() => {
+    setReply(undefined);
+    setMessage('');
+  }, [id]);
+
+  useEffect(() => {
+    if (offline) return;
+    const abort = new AbortController();
+    const load = () => {
+      if (op.current) return;
+      const polledAt = revision.current;
+      void api.request('/v1/raid/inbound', decodeInbox, { signal: abort.signal }).then(next => {
+        if (polledAt !== revision.current || abort.signal.aborted) return;
+        setInbox(next);
+        if (!op.current) setReply(previous => previous && refreshRaid(previous, next));
+      }).catch(failure => { if (!abort.signal.aborted) setError(explain(failure)); });
+    };
+    load();
+    if (targetList) void api.request('/v1/raid/targets', decodeTargets, { signal: abort.signal })
+      .then(setTargets).catch(failure => { if (!abort.signal.aborted) setError(explain(failure)); });
+    const timer = setInterval(load, targetList ? 8_000 : 1_500);
+    return () => { abort.abort(); clearInterval(timer); };
+  }, [offline, targetList]);
+
+  const perform = async (action: () => Promise<void>) => {
+    if (op.current) return;
+    revision.current++;
+    op.current = true;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try { await action(); }
+    catch (failure) { setError(explain(failure)); }
+    finally { op.current = false; setBusy(false); }
+  };
+
+  const alter = (action: 'commit' | 'resolve' | 'shield' | 'cut', slot?: number) => perform(async () => {
+    if (action === 'cut') {
+      if (!raid || slot === undefined) return;
+      const result = await cutServerRaid(api, raid, slot);
+      setReply(result);
+      if (result?.game?.cuts.includes(slot)) haptic('strike');
+      return;
+    }
+    const result = await api.request(('/v1/raid/' + action) as ApiPath, decodeRaid, {
+      method: 'POST', body: { raidId: id },
+    });
+    setReply(result);
+  });
+
+  useEffect(() => {
+    if (!game || offline || now < game.startAt + raidDurationMs || busy || timeoutHandled.current === id) return;
+    timeoutHandled.current = id;
+    void alter('resolve');
+    // Timeout is submitted once for the current raid. The server also settles it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game, now, busy, offline, id]);
+
+  const queue = (plantId?: string, receiptId?: string, breakPact = false) => perform(async () => {
+    const route = breakPact ? 'pact' : receiptId ? 'revenge' : 'lock';
+    const keyId = raidKey(route, receiptId ?? plantId ?? 'random');
+    const key = keys.current.get(keyId) ?? randomUUID();
+    keys.current.set(keyId, key);
+    try {
+      const next = await api.request(('/v1/raid/' + route) as ApiPath, decodeRaid, {
+        method: 'POST', idempotencyKey: key,
+        body: { ...(plantId ? { plantId } : {}), ...(receiptId ? { receiptId } : {}), ...(breakPact ? { action: 'break' } : {}) },
+      });
+      keys.current.delete(keyId);
+      setBreakTarget(undefined);
+      if (breakPact && pactKey) {
+        storage.delete(pactKey);
+        setPactTarget(undefined);
+      }
+      setReply(next);
+      router.push({ pathname: '/raid/[id]', params: { id: next.id } });
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status < 500) keys.current.delete(keyId);
+      if (plantId && !breakPact && failure instanceof ApiError && /pact/i.test(failure.message)) setBreakTarget(plantId);
+      throw failure;
+    }
+  });
+
+  const shareSos = (raidId?: string) => perform(async () => {
+    const keyId = raidKey('sos', raidId ?? 'guard');
+    const key = keys.current.get(keyId) ?? randomUUID();
+    keys.current.set(keyId, key);
+    const link = await api.request('/v1/raid/sos/token', record, { method: 'POST', idempotencyKey: key,
+      body: raidId ? { raidId } : {} });
+    if (typeof link?.token !== 'string') throw new Error('The server did not issue a reinforcement link.');
+    await Share.share({ message: 'https://bloomshock.app/s/' + link.token });
+  });
+
+  const recovery = (item: Revenge) => <View key={item.receiptId} style={styles.revenge}>
+    <Body>{item.handle ?? 'Rival'}{item.assist ? ' · Revenge Assist' : ''}</Body>
+    <Body muted>{item.beaconPlantId ? 'Rival beacon available.' : 'Waiting for the rival to expose another beacon.'}</Body>
+    <Countdown endsAtMs={item.beaconPlantId ? item.hardExpiresAtMs : item.expiresAtMs} nowMs={now} label="Revenge window" />
+    <Button label="Queue Revenge" variant="secondary" disabled={!item.beaconPlantId || busy}
+      onPress={() => { if (item.beaconPlantId) void queue(item.beaconPlantId, item.receiptId); }} />
+  </View>;
+
+  const shieldReason = !inbox?.shields ? 'No Shield charges available.' : undefined;
+  const sosReason = raid?.extended ? 'This raid already received its SOS extension.' : undefined;
+  const playerHandle = state.server?.profile.handle;
+  const replay = decodeReplay(raid?.replay);
+  const cutOutcomes = replay?.cutOutcomes ?? raid?.cutOutcomes ?? [];
+  const rivalName = raid?.handle ?? raid?.rival ?? 'Raid';
+  const npc = !!raid && (npcPrefix.test(rivalName) || inbox?.npcRaids.some(item => item.id === raid.id));
+  const title = settled ? 'Raid settled' : targetList ? 'Raid targets'
+    : countdown?.siren && defense ? 'RAID INBOUND ' + formatCountdown(commitAt!, now) : rivalName.replace(npcPrefix, '');
+  return <Screen compact gutter={16} onBack={() => router.canGoBack() ? router.back() : router.replace(targetList ? '/' : '/raid/targets')}>
+    {targetList ? <>
+      <Title>{title}</Title>
+      {inbox && <View style={styles.badges}>
+        <Badge label={`${inbox.charges} raid charges`} />
+        <Badge label={`${inbox.shields} shields`} tone="emerald" />
+      </View>}
+    </> : <>
+      <Label>{defense ? 'Defender' : 'Attacker'}</Label>
+      <View style={styles.heroRow}>
+        <Title style={[styles.fill, countdown?.siren && defense ? styles.red : undefined]}>{title}</Title>
+        {npc && <NpcBadge />}
+      </View>
+    </>}
+    {error ? <Notice tone="danger">{error}</Notice> : null}
+    {message ? <Notice>{message}</Notice> : null}
+    {(offline || state.connection !== 'online') && targetList ? <>
+      <Body>Raids against players require a server connection.</Body>
+      <PracticeCard onPress={() => router.push('/raid/practice')} />
+    </> : targetList ? <>
+      <PracticeCard onPress={() => router.push('/raid/practice')} />
+      {!playerHandle && <Panel heading="Choose your raid handle">
+        <TextInput placeholder="Player handle" placeholderTextColor={colors.muted} accessibilityLabel="Player handle"
+          autoCapitalize="none" value={ownHandle} onChangeText={setOwnHandle} style={styles.input} />
+        <Button label="Save handle" disabled={!ownHandle.trim() || busy} onPress={() => void perform(async () => {
+          await api.request('/v1/profile/handle', record, { method: 'POST', body: { handle: ownHandle.trim() } });
+          await gardenStore.getState().sync();
+        })} />
+      </Panel>}
+      {playerHandle && <Panel heading="Free defense trap">
+        <Body muted>Choose a bed and a trap slot for the next raid on that bed.</Body>
+        {defenseBeds.map(bed => <Button key={bed.bedId} compact label={`Bed ${bed.number}`}
+          variant={trapBed === bed.bedId ? 'secondary' : 'quiet'} onPress={() => setTrapBed(bed.bedId)} />)}
+        {trapBed && Array.from({ length: RAID.vines.real + RAID.vines.decoy + RAID.vines.trap }, (_, trapSlot) =>
+          <Button key={trapSlot} label={`Trap slot ${trapSlot + 1}`} compact variant="secondary" disabled={busy}
+            onPress={() => void perform(async () => {
+              await api.request('/v1/raid/defense', record, { method: 'POST', body: { bedId: trapBed, trapSlot } });
+              setMessage(`Defense trap placed in slot ${trapSlot + 1}.`);
+            })} />)}
+      </Panel>}
+      {!!inbox?.inbound.length && <Panel heading="Inbound raids">{inbox.inbound.map(item => <Button key={item.id}
+        label={(item.handle ?? 'Rival') + ' · ' + item.status} variant="secondary"
+        onPress={() => router.push({ pathname: '/raid/[id]', params: { id: item.id } })} />)}</Panel>}
+      {!![...(inbox?.outbound ?? []), ...(inbox?.npcRaids ?? [])].length && <Panel heading="Your raids">
+        {[...(inbox?.outbound ?? []), ...(inbox?.npcRaids ?? [])].map(item => {
+          const name = item.handle ?? item.rival ?? 'Raid';
+          const isNpc = npcPrefix.test(name) || inbox?.npcRaids.some(value => value.id === item.id);
+          const label = name.replace(npcPrefix, '') + ' · ' + item.status;
+          return <View key={item.id} style={styles.heroRow}>
+            <View style={styles.fill}><Button label={label} variant="secondary"
+              accessibilityLabel={isNpc ? `NPC ${label}` : label}
+              onPress={() => router.push({ pathname: '/raid/[id]', params: { id: item.id } })} /></View>
+            {isNpc && <NpcBadge />}
+          </View>;
+        })}
+      </Panel>}
+      <Button label="Find a random rival" disabled={busy || !playerHandle || !inbox?.charges} onPress={() => { void queue(); }} />
+      {targets?.weeklyNemesis?.handle && <Notice>Weekly nemesis · {targets.weeklyNemesis.handle}</Notice>}
+      {targets?.targets.map(target => {
+        const art = speciesArtId(target.speciesId, speciesRarity(target.speciesId));
+        return <Panel key={target.plantId} heading={target.handle}>
+          <View style={styles.heroRow}>
+            <RaidTargetArtwork artId={art} />
+            <Body style={styles.fill}>{displayName(art)} · {target.stacks} stacks</Body>
+          </View>
+          <Button label="Lock raid" variant="secondary" disabled={busy || !playerHandle} onPress={() => { void queue(target.plantId); }} />
+        </Panel>;
+      })}
+      {breakTarget && <Button label="Review breaking your Pact" variant="secondary" disabled={busy} onPress={() => {
+        Alert.alert('Break this Pact?', 'You will be marked OATHBREAKER and listed on a Wanted Poster for ' + RAID.pact.oathbreakerDays + ' days.',
+          [{ text: 'Keep Pact', style: 'cancel' }, { text: 'Break Pact & raid', style: 'destructive', onPress: () => { void queue(breakTarget, undefined, true); } }]);
+      }} />}
+      <Panel heading="No-Raid Pact">
+        <Body muted>{RAID.pact.days} days · {RAID.pact.bonusPercent}% contract bonus.</Body>
+        <TextInput placeholder="Rival handle" placeholderTextColor={colors.muted} accessibilityLabel="Rival handle"
+          autoCapitalize="none" value={pactHandle} onChangeText={setPactHandle} style={styles.input} />
+        <Button label="Create Pact" variant="secondary" disabled={!pactHandle.trim() || busy || !playerHandle}
+          onPress={() => void perform(async () => {
+            await api.request('/v1/raid/pact', record, { method: 'POST', idempotencyKey: randomUUID(),
+              body: { action: 'create', handle: pactHandle.trim() } });
+            const target = targets?.targets.find(item => item.handle.toLowerCase().replace(/^@/, '') ===
+              pactHandle.trim().toLowerCase().replace(/^@/, ''));
+            if (target && pactKey) {
+              storage.set(pactKey, target.plantId);
+              setPactTarget(target.plantId);
+            }
+            setMessage('No-Raid Pact active.');
+            setPactHandle('');
+          })} />
+        {pactTarget && <Button label="Review breaking your Pact" variant="quiet" disabled={busy}
+          onPress={() => setBreakTarget(pactTarget)} />}
+      </Panel>
+      {!!targets?.wanted.length && <Panel heading="Wanted Posters">{targets.wanted.map(wanted => <View key={wanted.id} style={styles.revenge}>
+        <Label style={styles.red}>OATHBREAKER</Label>
+        <Body>{wanted.handle} · Bound Bounty Hunter reward</Body>
+        <Countdown endsAtMs={wanted.expiresAtMs} nowMs={now} />
+      </View>)}</Panel>}
+      <Panel heading="Standing Guard">
+        <Body muted>Let a friend arm a {RAID.sos.minutes}-minute extension on your next raid.</Body>
+        <Button label="Share Standing Guard link" variant="secondary" disabled={busy || !playerHandle} onPress={() => { void shareSos(); }} />
+      </Panel>
+    </> : raid ? <>
+      {locked && <>
+        <Label>LOCKED</Label>
+        <Countdown nowMs={now} endsAtMs={commitAt!} label="Commits in" />
+        {defense ? <Panel heading="Defend your specimen">
+          <Button label="Harvest" disabled={busy || !raid.fruitId} onPress={() => void perform(async () => {
+            if (!raid.fruitId) return;
+            await state.dispatch({ type: 'harvest', plantId: raid.fruitId });
+            setMessage('Specimen harvested. Raid cancelled.');
+            setReply({ ...raid, status: 'CANCELLED', reason: 'harvest' });
+          })} />
+          <Button label="Shield" variant="secondary" disabled={busy || Boolean(shieldReason)} onPress={() => { void alter('shield'); }} />
+          {shieldReason && <Body muted>{shieldReason}</Body>}
+          <Button label="Share Async SOS link" variant="secondary" disabled={busy || Boolean(sosReason)} onPress={() => { void shareSos(id); }} />
+          {sosReason && <Body muted>{sosReason}</Body>}
+          <Button label="Share Standing Guard link" variant="secondary" disabled={busy} onPress={() => { void shareSos(); }} />
+          <Body muted>Standing Guard arms for the next raid.</Body>
+          <Body muted>To hold, leave the specimen in its bed until the raid commits.</Body>
+        </Panel> : <Body>The defender can still Harvest, Shield, or call for reinforcements.</Body>}
+      </>}
+      {committed && <>
+        <Label>COMMITTED</Label>
+        {defense ? <Notice>Specimen locked. Harvest, Shield and SOS closed at commitment.</Notice> : game ?
+          <RaidVines game={game} now={now} reveals={raid.reveals ?? {}} reserve={game.raidReserve ?? raid.raidReserve ?? undefined} busy={busy}
+            onCut={slot => { void alter('cut', slot); }} onRun={() => { void alter('resolve'); }} /> : <>
+            {commitAt !== undefined && <Countdown nowMs={now} endsAtMs={commitAt + RAID.playWindowMinutes * 60_000} label="Start raid by" />}
+            <Button label={`Start ${RAID.miniGameSeconds}-second raid`} disabled={busy} onPress={() => { void alter('commit'); }} />
+          </>}
+      </>}
+      {raid.status === 'CANCELLED' && <Notice>Raid cancelled{raid.reason ? ' · ' + raid.reason : ''}</Notice>}
+      {raid.status === 'RESOLVED' && <>
+        <Label>RESOLVED</Label>
+        {typeof (raid.immediate ?? raid.amount) === 'number' && <Currency kind="suncoins" amount={(raid.immediate ?? raid.amount)!} />}
+        {cutOutcomes.length > 0 && <Panel heading="Cut outcomes">
+          {cutOutcomes.map((outcome, index) => <Body key={index}>
+            {replay?.cuts[index] !== undefined ? `Vine ${replay.cuts[index]! + 1}` : `Cut ${index + 1}`} · {cutLabels[outcome]}
+          </Body>)}
+        </Panel>}
+        {defense && shieldAd.available && <Button label="Watch ad to extend raid protection" icon="shield" variant="secondary"
+          disabled={shieldAd.status === 'loading' || shieldAd.status === 'showing'}
+          onPress={() => { void shieldAd.show().catch(() => undefined); }} />}
+        {defense && shieldAd.available && shieldAd.error && <Notice>{shieldAd.error}</Notice>}
+        {replay && <DefenderReplay replay={replay} autoplay={settled} />}
+      </>}
+      <Button label="Raid targets" variant="quiet" onPress={() => router.replace('/raid/targets')} />
+    </> : <Notice>{inbox ? 'This raid is unavailable.' : 'Checking your raid…'}</Notice>}
+    {!offline && (targetList || defense || settled) && <Panel heading="Revenge Recovery">
+      {revenge.length ? revenge.map(recovery) : <Body muted>No active loss receipts.</Body>}
+    </Panel>}
+  </Screen>;
+}
+
+const styles = StyleSheet.create({
+  hero: { padding: 12, gap: 8 },
+  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  fill: { flex: 1, minWidth: 0 },
+  name: { fontSize: 25 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  tellRow: { flexDirection: 'row', gap: 6 },
+  tell: { flex: 1, minWidth: 0, alignItems: 'center', padding: 4, gap: 2, backgroundColor: colors.deep,
+    borderRadius: 6, borderColor: colors.trace, borderWidth: 1 },
+  tellName: { textAlign: 'center', fontSize: 15 },
+  red: { color: colors.crimson, fontVariant: ['tabular-nums'] },
+  revenge: { gap: space.sm, paddingVertical: 6 },
+  input: { minHeight: 44, borderColor: colors.trace, borderWidth: StyleSheet.hairlineWidth,
+    color: colors.text, fontFamily: fonts.body, fontSize: 17, paddingHorizontal: 8 },
+});

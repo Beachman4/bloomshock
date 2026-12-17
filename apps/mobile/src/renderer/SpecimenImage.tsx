@@ -1,0 +1,117 @@
+﻿import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { Image, PixelRatio, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import type { ReactionId } from '@bloomshock/art-pipeline';
+import { Canvas, FitBox, ImageFormat, Picture, rect } from '@shopify/react-native-skia';
+import { ArtCache, specimenPicture, useCachedPicture, warmPicture } from './artwork';
+import { rasterSnapshot } from './bake-native';
+import { spriteKey, type SpriteSource } from './scene';
+import { artReactions } from './species';
+
+export { speciesArtId } from './species';
+
+export interface SpecimenImageProps {
+  readonly artId: string;
+  readonly reactions?: readonly ReactionId[];
+  readonly size?: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly label?: string;
+  readonly style?: StyleProp<ViewStyle>;
+}
+
+export const SpecimenImage = memo(function SpecimenImage({
+  artId, reactions, size = 72, width = size, height = size, label, style,
+}: SpecimenImageProps) {
+  const source = useMemo(() => {
+    const overlays = artReactions(reactions);
+    return { id: artId, artId, reactions: overlays, key: spriteKey(artId, overlays) };
+  }, [artId, reactions]);
+  const request = useCallback(() => specimenPicture(source, 1), [source]);
+  const picture = useCachedPicture('specimen:' + source.key, request);
+  const pixels = snapshotPixels(Math.min(width, height));
+  const key = source.key + ':' + pixels;
+  const [loaded, setLoaded] = useState<string>();
+  const [failed, setFailed] = useState<string>();
+  const [result, setResult] = useState<{ key: string; uri: string }>();
+  const uri = (result?.key === key ? result.uri : undefined) ?? snapshots.get(key);
+  useEffect(() => {
+    if (!picture || uri) return;
+    return scheduleRaster(() => {
+      try {
+        let snapshot = snapshots.get(key);
+        if (!snapshot) {
+          const start = performance.now();
+          const image = rasterSnapshot(picture, pixels, pixels);
+          try {
+            snapshot = snapshots.set(key, 'data:image/png;base64,' + image.encodeToBase64(ImageFormat.PNG));
+          } finally { image.dispose(); }
+          if (process.env.EXPO_PUBLIC_PROFILE_CANVAS === '1') console.info('Artwork thumbnail raster and encode', pixels, performance.now() - start);
+        }
+        setResult({ key, uri: snapshot });
+      } catch { /* Keep the vector picture when raster allocation fails. */ }
+    });
+  }, [picture, uri, key, pixels]);
+  const showVector = !uri || failed === key || loaded !== key;
+  const side = Math.min(width, height);
+  const x = (width - side) / 2;
+  const y = (height - side) / 2;
+  return <View pointerEvents="none" accessible={!!label} accessibilityLabel={label} style={[{ width, height }, style]}>
+    {uri && <Image key={key} source={{ uri }} resizeMode="contain" style={StyleSheet.absoluteFill}
+      onLoad={() => setLoaded(key)} onError={() => setFailed(key)} />}
+    {picture && showVector && <Canvas style={StyleSheet.absoluteFill}>
+        <FitBox src={rect(0, 0, 1, 1)} dst={rect(x, y, side, side)}><Picture picture={picture} /></FitBox>
+      </Canvas>}
+  </View>;
+});
+
+function snapshotPixels(size: number) {
+  return Math.min(384, Math.max(64, Math.ceil(size * PixelRatio.get() / 64) * 64));
+}
+
+export function warmSpecimenSnapshot(source: SpriteSource, size: number) {
+  const pixels = snapshotPixels(size);
+  const key = source.key + ':' + pixels;
+  let cancel: (() => void) | undefined;
+  let mounted = true;
+  void warmPicture('specimen:' + source.key, () => specimenPicture(source, 1)).then(picture => {
+    if (!mounted || snapshots.get(key)) return;
+    cancel = scheduleRaster(() => {
+      if (snapshots.get(key)) return;
+      try {
+        const image = rasterSnapshot(picture, pixels, pixels);
+        try { snapshots.set(key, 'data:image/png;base64,' + image.encodeToBase64(ImageFormat.PNG)); }
+        finally { image.dispose(); }
+      } catch { /* The cached vector picture remains available. */ }
+    });
+  }).catch(() => undefined);
+  return () => { mounted = false; cancel?.(); };
+}
+
+const snapshots = new ArtCache<string>(24);
+
+const waiting = new Set<() => void>();
+let frame: number | undefined;
+
+function rasterNextFrame() {
+  if (frame !== undefined || !waiting.size) return;
+  frame = requestAnimationFrame(() => {
+    frame = undefined;
+    // Give freshly mounted artwork the first opportunity to warm its snapshot.
+    const request = [...waiting].at(-1)!;
+    waiting.delete(request);
+    request();
+    rasterNextFrame();
+  });
+}
+
+function scheduleRaster(request: () => void) {
+  waiting.add(request);
+  rasterNextFrame();
+  return () => {
+    waiting.delete(request);
+    if (!waiting.size && frame !== undefined) {
+      cancelAnimationFrame(frame);
+      frame = undefined;
+    }
+  };
+}

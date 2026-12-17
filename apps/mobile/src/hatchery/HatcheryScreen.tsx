@@ -1,0 +1,338 @@
+import {
+  craftMythic, GACHA, hatchRoster, resolveHatch, starsForCopies, type HatchBalances, type HatchPull, type HatchState,
+} from '@bloomshock/engine';
+import { artRecipes } from '@bloomshock/art-pipeline';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { randomUUID } from 'expo-crypto';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
+import { api, gardenStore, useGarden } from '../game/native-store';
+import { ApiError, ApiProtocolError, ApiUnavailableError } from '../net/api';
+import { definitiveStatus } from '../net/intents';
+import { decodeMe } from '../game/server-sync';
+import { integer, member, object, text } from '../net/decode-fields';
+import { storage } from '../platform/native-storage';
+import { SpecimenImage } from '../renderer/SpecimenImage';
+import { TrophyCloche } from '../renderer/TrophyCloche';
+import { displayName } from '../renderer/species';
+import { colors } from '../theme';
+import { Body, Button, CurrencyGlyph, CurrencyText, Label, Notice, Screen, Sheet, Surface, Title } from '../ui';
+import {
+  copyCap, decodeBalances, decodeBanner, decodeCraftReceipt, decodeHatchReceipt, fundingLabel, petArt, petName,
+  practiceBanner, previewFunding, pullCounts, rarities, refundLabel, rosterVersions, type Disclosure, type HatchBanner, type PullCount,
+} from './hatchery';
+
+const petArchetypes = artRecipes.filter(recipe => recipe.category === 'pets').map(recipe => recipe.id);
+const demoPracticeKey = 'hatchery.practice.v1';
+const emptyBalances = { tickets: 0, promo: 0, purchased: 0, dust: 0, essence: 0 };
+const initialPractice: HatchState = {
+  accountId: 'offline-hatch-practice', rosterVersion: 'launch', c: 0, copies: {},
+  balances: { ...emptyBalances, tickets: pullCounts[1] },
+};
+const percentage = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 4 });
+
+function readPractice(): HatchState {
+  try {
+    const data = object(JSON.parse(storage.getString(demoPracticeKey) ?? 'null'));
+    const copies = Object.fromEntries(Object.entries(object(data.copies)).map(([id, count]) =>
+      [member(id, hatchRoster('launch')), integer(count, 0, copyCap)]));
+    const balances = decodeBalances(data.balances);
+    return { ...initialPractice, c: integer(data.c, 0, GACHA.pity.guaranteeAt - 1), copies,
+      balances: { ...balances, promo: 0, purchased: 0 } };
+  } catch { return initialPractice; }
+}
+
+type PendingHatch =
+  | { key: string; kind: 'craft'; target: string }
+  | { key: string; kind: 'pull'; target: string; count: PullCount; rosterVersion: Disclosure['rosterVersion']; probTableVersion: string };
+
+function readPending(key: string): PendingHatch | undefined {
+  try {
+    const data = object(JSON.parse(storage.getString(key) ?? 'null'));
+    const kind = member(data.kind, ['pull', 'craft'] as const);
+    const base = { key: text(data.key), target: member(data.target, hatchRoster('year1').filter(id => id.startsWith('pet_m_'))) };
+    if (kind === 'craft') return { ...base, kind };
+    const count = pullCounts.find(value => value === data.count);
+    if (!count) return;
+    return { ...base, kind, count, rosterVersion: member(data.rosterVersion, rosterVersions), probTableVersion: text(data.probTableVersion) };
+  } catch { return undefined; }
+}
+
+function readStars(key: string): Record<string, number> {
+  try {
+    return Object.fromEntries(Object.entries(object(JSON.parse(storage.getString(key) ?? '{}'))).map(([id, stars]) =>
+      [member(id, hatchRoster('year1')), integer(stars, 1, GACHA.fusionCopies.length)]));
+  } catch { return {}; }
+}
+
+export function HatcheryScreen() {
+  const mode = useGarden(value => value.mode);
+  const accountId = useGarden(value => value.server?.accountId);
+  return <Hatchery key={mode === 'demo' ? 'practice' : accountId ?? 'connecting'} offline={mode === 'demo'} accountId={accountId} />;
+}
+
+function Hatchery({ offline, accountId }: { offline: boolean; accountId: string | undefined }) {
+  const connection = useGarden(value => value.connection);
+  const profile = useGarden(value => value.server?.profile);
+  const online = !offline && connection === 'online' && !!accountId;
+  const queryClient = useQueryClient();
+  const [practice, setPractice] = useState(readPractice);
+  const [target, setTarget] = useState<string>();
+  const [selector, setSelector] = useState(false);
+  const [collection, setCollection] = useState(false);
+  const [showItemOdds, setShowItemOdds] = useState(false);
+  const [showRules, setShowRules] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [results, setResults] = useState<readonly HatchPull[]>([]);
+  const [revealed, setRevealed] = useState(0);
+  const [reduceMotion, setReduceMotion] = useState(true);
+  const [disclosureGeneration, setDisclosureGeneration] = useState(0);
+  const [balanceBlocked, setBalanceBlocked] = useState(false);
+  const [verifiedBalance, setVerifiedBalance] = useState<{ prior: typeof profile; balances: HatchBalances }>();
+  const pendingKey = `hatchery.pending.v1:${accountId}`;
+  const starsKey = `hatchery.stars.v1:${accountId}`;
+  const [pending, setPending] = useState(() => offline ? undefined : readPending(pendingKey));
+  const [stars, setStars] = useState(() => offline ? {} : readStars(starsKey));
+  const inFlight = useRef(false);
+  const disclosure = useQuery({
+    queryKey: ['hatch-banner', accountId, disclosureGeneration, target],
+    queryFn: ({ signal }) => api.request(target ? `/v1/gacha/disclosures?target=${encodeURIComponent(target)}` : '/v1/gacha/disclosures',
+      decodeBanner, { signal }),
+    enabled: online,
+  });
+  const banner: HatchBanner | undefined = offline ? practiceBanner(practice, target) : disclosure.data;
+  const balances: HatchBalances = offline ? practice.balances : verifiedBalance && verifiedBalance.prior === profile
+    ? verifiedBalance.balances : profile ? {
+      tickets: profile.balances.hatchTickets, promo: profile.balances.promoDewdrops,
+      purchased: profile.balances.purchasedDewdrops, dust: profile.balances.dust, essence: profile.balances.essence,
+    } : emptyBalances;
+
+  useEffect(() => {
+    let active = true;
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    void AccessibilityInfo.isReduceMotionEnabled().then(value => { if (active) setReduceMotion(value); }).catch(() => undefined);
+    return () => { active = false; subscription.remove(); };
+  }, []);
+  useEffect(() => {
+    if (!results.length || revealed >= results.length) return;
+    if (reduceMotion) { setRevealed(results.length); return; }
+    const timer = setTimeout(() => setRevealed(count => count + 1), 320);
+    return () => clearTimeout(timer);
+  }, [results, revealed, reduceMotion]);
+
+  function updatePractice(next: HatchState) {
+    storage.set(demoPracticeKey, JSON.stringify(next));
+    setPractice(next);
+  }
+
+  function reveal(pulls: readonly HatchPull[]) {
+    setRevealed(reduceMotion ? pulls.length : 1);
+    setResults(pulls);
+  }
+
+  function rememberStars(changes: readonly { petId: string; stars: number }[]) {
+    const next = readStars(starsKey);
+    for (const change of changes) next[change.petId] = Math.max(next[change.petId] ?? 0, change.stars);
+    storage.set(starsKey, JSON.stringify(next));
+    setStars(next);
+  }
+
+  async function refreshPaidData() {
+    void queryClient.invalidateQueries({ queryKey: ['hatch-banner', accountId], refetchType: 'none' });
+    setDisclosureGeneration(generation => generation + 1);
+    const fresh = await api.request('/v1/me', decodeMe);
+    const value = fresh.balances;
+    setVerifiedBalance({ prior: profile, balances: { tickets: value.hatchTickets, promo: value.promoDewdrops,
+      purchased: value.purchasedDewdrops, dust: value.dust, essence: value.essence } });
+    setBalanceBlocked(false);
+    void gardenStore.getState().sync();
+  }
+
+  async function submit(intent: PendingHatch) {
+    if (inFlight.current || (!offline && !online)) return;
+    inFlight.current = true;
+    setBusy(true);
+    setMessage('');
+    try {
+      if (offline) {
+        if (intent.kind === 'craft') {
+          updatePractice(craftMythic(practice, intent.target).state);
+          setMessage(`${petName(intent.target)} crafted in practice.`);
+        } else {
+          const next = resolveHatch(practice, {
+            accountId: practice.accountId, idempotencyKey: intent.key, target: intent.target, count: intent.count,
+            probTableVersion: intent.probTableVersion, rosterVersion: intent.rosterVersion,
+          }, [], Math.random);
+          updatePractice(next.state);
+          reveal(next.receipt.pulls);
+        }
+      } else {
+        setBalanceBlocked(true);
+        storage.set(pendingKey, JSON.stringify(intent));
+        setPending(intent);
+        if (intent.kind === 'craft') {
+          const receipt = await api.request('/v1/gacha/craft', decodeCraftReceipt, {
+            method: 'POST', idempotencyKey: intent.key, body: { target: intent.target },
+          });
+          if (receipt.target !== intent.target) throw new ApiProtocolError();
+          rememberStars([{ petId: receipt.target, stars: receipt.stars }]);
+          setMessage(`${petName(receipt.target)} crafted · ★${receipt.stars}`);
+          if (receipt.stars === GACHA.fusionCopies.length) setTarget(undefined);
+        } else {
+          const { key, kind, ...body } = intent;
+          const receipt = await api.request('/v1/gacha/pull', decodeHatchReceipt, { method: 'POST', idempotencyKey: key, body });
+          if (receipt.pulls.length !== body.count || receipt.rosterVersion !== body.rosterVersion ||
+              receipt.probTableVersion !== body.probTableVersion) throw new ApiProtocolError();
+          rememberStars(receipt.pulls.filter(pull => !pull.refunded));
+          reveal(receipt.pulls);
+          if (receipt.target !== intent.target) setTarget(receipt.target ?? undefined);
+        }
+        storage.delete(pendingKey);
+        setPending(undefined);
+        await refreshPaidData().catch(() => setMessage('Refresh the hatchery to check your balance before spending again.'));
+      }
+    } catch (error) {
+      const uncertain = error instanceof ApiUnavailableError || error instanceof ApiProtocolError ||
+        (error instanceof ApiError && !definitiveStatus(error.status));
+      if (!offline && !uncertain) {
+        storage.delete(pendingKey);
+        setPending(undefined);
+        void refreshPaidData().catch(() => undefined);
+      }
+      setMessage(uncertain ? 'The response was interrupted. Retry the same hatchery request to recover its result.'
+        : error instanceof Error ? error.message : 'Hatchery unavailable.');
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function refreshTarget(next?: string) {
+    if (next === target) await disclosure.refetch();
+    else setTarget(next);
+  }
+
+  const chosen = banner && !banner.locked ? banner.target : undefined;
+  const displayedRoster = banner ? hatchRoster(banner.rosterVersion) : [];
+  const canAct = (offline || online) && !busy && !pending && (offline || !!profile && !!disclosure.data &&
+    !balanceBlocked && !disclosure.isFetching && !disclosure.isError);
+  return <Screen compact gutter={16}>
+    <Title>Hatchery</Title>
+    {offline && <Notice>Practice only. Practice tickets, pets and pity stay in this offline collection.</Notice>}
+    {message ? <Notice>{message}</Notice> : null}
+    {!offline && disclosure.isError && <Notice tone="danger">{disclosure.error.message}
+      {target && <Body onPress={() => void refreshTarget()} accessibilityRole="button"> Refresh target</Body>}
+    </Notice>}
+    {!banner && !disclosure.isError && <Body muted>Loading the current banner…</Body>}
+    {pending && <Button label={pending.kind === 'pull' ? `Retry ${pending.count} for ${petName(pending.target)}` : 'Retry Mythic craft'}
+      disabled={!online || busy} onPress={() => void submit(pending)} />}
+    {balanceBlocked && !pending && <Button label="Refresh hatchery" disabled={!online || busy}
+      onPress={() => void refreshPaidData().catch(error => setMessage(error instanceof Error ? error.message : 'Refresh unavailable.'))} />}
+    <View style={styles.stats}>
+      <Body>{balances.tickets.toLocaleString()} {offline ? 'practice tickets' : 'hatch tickets'}</Body>
+      {!offline && <Body>{balances.promo.toLocaleString()} promo <CurrencyGlyph kind="dewdrops" /> · {balances.purchased.toLocaleString()} purchased <CurrencyGlyph kind="dewdrops" /></Body>}
+      <Body><CurrencyGlyph kind="dust" /> {balances.dust.toLocaleString()} Dust · <CurrencyGlyph kind="essence" /> {balances.essence.toLocaleString()} Essence</Body>
+    </View>
+    {banner?.locked && <Notice>Banner complete. Every Mythic in this active roster has reached ★{GACHA.fusionCopies.length}.</Notice>}
+    {banner && !banner.locked && <>
+      <Surface tone="raised" style={styles.target}>
+        <TrophyCloche artId={petArt(banner.target, petArchetypes)} size={120} />
+        <View style={styles.grow}>
+          <Label>Mythic target</Label>
+          <Title style={styles.targetName} accessibilityRole="text">{petName(banner.target)}</Title>
+          <Body muted>{percentage.format(banner.targetDelivery)} of Mythic pulls</Body>
+        </View>
+      </Surface>
+      <Button label="Choose Mythic target" variant="secondary" disabled={!canAct} onPress={() => setSelector(true)} />
+      <View style={styles.oddsLedger}>
+        <Label>Next pull odds</Label>
+        <View style={styles.oddsRow}>{rarities.map(rarity => <View key={rarity} style={styles.rarity}>
+          <Body>{displayName(rarity)}</Body>
+          <Body style={styles.oddsValue}>{percentage.format(banner.rarityOdds[rarity])}</Body>
+        </View>)}</View>
+        <Body muted>Non-Mythic streak {banner.c} · Next pull {banner.n} · Guarantee in {banner.pullsToGuarantee}</Body>
+        {!offline && <Body><CurrencyText>{banner.localizedPrice}</CurrencyText> per pull</Body>}
+      </View>
+      <View style={styles.oddsRow}>
+      {pullCounts.map(count => {
+        const funding = previewFunding(balances, count, offline);
+        return <View key={count} style={styles.cost}>
+          <Body><CurrencyText>{fundingLabel(funding, offline)}</CurrencyText>{funding.affordable ? '' : ' · insufficient balance'}</Body>
+          <Button label={offline ? `Practice ${count === 1 ? '1 pull' : '10 pulls'}` : `Hatch ${count === 1 ? '1 companion' : '10 companions'}`}
+            compact disabled={!canAct || !funding.affordable}
+            onPress={() => void submit({ key: randomUUID(), kind: 'pull', target: banner.target, count,
+              probTableVersion: banner.probTableVersion, rosterVersion: banner.rosterVersion })} />
+        </View>;
+      })}
+      </View>
+      <Button compact label={showItemOdds ? 'Hide individual odds' : 'Individual companion odds'} variant="secondary"
+        onPress={() => setShowItemOdds(value => !value)} />
+      {showItemOdds && <View style={styles.oddsLedger}>{banner.itemOdds.map(item => <View key={item.petId} style={styles.itemOdds}>
+        <Body style={styles.itemName}>{petName(item.petId)}{item.petId === chosen ? ' · Target' : ''}</Body>
+        <Body style={styles.oddsValue}>{percentage.format(item.probability)}</Body>
+      </View>)}<Body muted>Odds table {banner.probTableVersion} · {banner.rosterVersion} roster · {displayedRoster.length} companions</Body></View>}
+      <Button compact label={showRules ? 'Hide funding, pity and overflow' : 'Funding, pity and overflow'} variant="quiet"
+        onPress={() => setShowRules(value => !value)} />
+      {showRules && <View style={styles.oddsLedger}>
+      <Label>Funding and overflow</Label>
+      <Body><CurrencyText>{offline ? 'Each practice pull uses a practice ticket.' : `${banner.localizedPrice} per pull. Funding uses hatch tickets, then promo Dewdrops, then purchased Dewdrops.`}</CurrencyText></Body>
+      <Body muted>Ten-pull odds rise with c after pull {GACHA.pity.baseThrough} as pity advances. A Mythic resets c. Pity carries over to future seasons and rosters.</Body>
+      <Body muted>Copies needed for ★1–★{GACHA.fusionCopies.length} · {banner.fusionCopies.join(' / ')}. Maxed Common, Rare and Epic copies grant {banner.dust.common} / {banner.dust.rare} / {banner.dust.epic} <CurrencyGlyph kind="dust" /> for cosmetic furniture only.</Body>
+      <Body muted>Maxed Mythic copies grant {banner.essence.overflow} <CurrencyGlyph kind="essence" />. Spend {banner.essence.targetCraft} <CurrencyGlyph kind="essence" /> to craft one selected Mythic.</Body>
+      <Body muted>If your target completes during a batch, the next incomplete Mythic is selected in ascending pet_id order. When the roster completes, the banner locks and unused pulls return to their original funding.</Body>
+      <Button label={<>Craft {petName(banner.target)} · {banner.essence.targetCraft} <CurrencyGlyph kind="essence" /></>} variant="secondary"
+        disabled={!canAct || balances.essence < banner.essence.targetCraft}
+        onPress={() => void submit({ key: randomUUID(), kind: 'craft', target: banner.target })} />
+      </View>}
+    </>}
+    {banner && <Button label={collection ? 'Hide collection' : 'Open collection'} variant="quiet" onPress={() => setCollection(value => !value)} />}
+    {collection && banner && <>
+      <Label>Companion collection</Label>
+      {!offline && <Body muted>Shows stars confirmed on this device and completed Mythics from the active banner.</Body>}
+      <View style={styles.collection}>
+        {displayedRoster.map(id => {
+          const count = practice.copies[id] ?? 0;
+          const confirmed = offline ? starsForCopies(count) : id.startsWith('pet_m_') && !banner.targets.includes(id)
+            ? GACHA.fusionCopies.length : stars[id];
+          return <View style={styles.companion} key={id}>
+            <SpecimenImage artId={petArt(id, petArchetypes)} size={58} />
+            <Body>{petName(id)}</Body>
+            <Body muted>{offline ? `★${confirmed} · ${count}/${copyCap}` : confirmed ? `★${confirmed}` : 'Unconfirmed'}</Body>
+          </View>;
+        })}
+      </View>
+    </>}
+    <Sheet visible={selector} title="Mythic target" onClose={() => setSelector(false)}>
+      {banner?.targets.map(id => <Button key={id} label={`${petName(id)}${id === chosen ? ' · selected' : ''}`}
+        variant={id === chosen ? 'secondary' : 'quiet'} onPress={() => { setSelector(false); void refreshTarget(id); }} />)}
+    </Sheet>
+    <Sheet visible={results.length > 0} title={offline ? 'Practice results' : 'Hatch results'} onClose={() => setResults([])}>
+      {results.slice(0, revealed).map((pull, index) => <View style={styles.result} key={index}>
+        {pull.refunded ? <Body><CurrencyText>{refundLabel(pull, offline) ?? 'Pull refunded'}</CurrencyText></Body> : <>
+          <SpecimenImage artId={petArt(pull.petId, petArchetypes)} size={56} />
+          <Body>{petName(pull.petId)} · ★{pull.stars}</Body>
+        </>}
+      </View>)}
+      {revealed < results.length && <Button label="Reveal all" onPress={() => setRevealed(results.length)} />}
+    </Sheet>
+  </Screen>;
+}
+
+const styles = StyleSheet.create({
+  stats: { borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.trace, paddingVertical: 12, gap: 4 },
+  target: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: colors.panel, padding: 8 },
+  targetName: { fontSize: 25 },
+  grow: { flex: 1 },
+  oddsLedger: { gap: 6, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.trace, backgroundColor: colors.panel,
+    paddingHorizontal: 12 },
+  oddsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  rarity: { flexGrow: 1, minWidth: '21%', alignItems: 'center' },
+  oddsValue: { color: colors.cyan },
+  itemName: { flex: 1 },
+  itemOdds: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 },
+  cost: { flex: 1, gap: 6, justifyContent: 'space-between' },
+  collection: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  companion: { width: '30%', alignItems: 'center', borderBottomColor: colors.trace, borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: 8 },
+  result: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+});

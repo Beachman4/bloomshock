@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">
+  <title>Overload</title>
+  <g id="anchor-crown" data-anchor="crown">
+    <path d="M205 542 Q318 603 444 567 L482 509 L530 524 Q674 503 788 391 M157 467 Q224 526 312 521 M614 554 Q705 544 797 484 M298 420 Q339 337 423 301 L459 303 L474 269 M582 386 Q664 344 715 281" fill="none" stroke="#d93376" stroke-width="82" stroke-linecap="round" stroke-linejoin="round" opacity="0.12" data-blend="screen"/>
+    <path d="M205 542 Q318 603 444 567 L482 509 L530 524 Q674 503 788 391 M157 467 Q224 526 312 521 M614 554 Q705 544 797 484 M298 420 Q339 337 423 301 L459 303 L474 269 M582 386 Q664 344 715 281" fill="none" stroke="#fa5284" stroke-width="35" stroke-linecap="round" stroke-linejoin="round" opacity="0.43" data-blend="screen"/>
+    <path d="M205 542 Q318 603 444 567 L482 509 L530 524 Q674 503 788 391 M157 467 Q224 526 312 521 M614 554 Q705 544 797 484 M298 420 Q339 337 423 301 L459 303 L474 269 M582 386 Q664 344 715 281" fill="none" stroke="#ffd5cc" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity="0.94" data-blend="screen"/>
+    <path d="M200 367l-19-31 M379 260l13-31 M588 253l22-35 M739 381l38-23 M826 464l28-15 M466 613l-5 37" fill="none" stroke="#ff96a4" stroke-width="7" stroke-linecap="round" data-blend="screen"/>
+  </g>
+</svg>

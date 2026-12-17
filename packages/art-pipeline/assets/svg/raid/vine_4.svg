@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">
+  <title>Vine 4</title>
+  <defs>
+    <linearGradient id="raidWood" gradientUnits="userSpaceOnUse" x1="368" y1="137" x2="684" y2="934">
+      <stop offset="0" stop-color="#8f9a76"/>
+      <stop offset="0.25" stop-color="#5c7562"/>
+      <stop offset="0.5" stop-color="#344b45"/>
+      <stop offset="0.75" stop-color="#4a634c"/>
+      <stop offset="1" stop-color="#24332e"/>
+    </linearGradient>
+    <linearGradient id="raidLeaf" gradientUnits="userSpaceOnUse" x1="-100" y1="-144" x2="20" y2="-4">
+      <stop offset="0" stop-color="#b1ae81"/>
+      <stop offset="0.3333" stop-color="#688971"/>
+      <stop offset="0.6667" stop-color="#3a5b4b"/>
+      <stop offset="1" stop-color="#425b47"/>
+    </linearGradient>
+    <linearGradient id="raidFacet" gradientUnits="userSpaceOnUse" x1="-74" y1="-122" x2="5" y2="-4">
+      <stop offset="0" stop-color="#c3c89a" stop-opacity=".7"/>
+      <stop offset="0.5" stop-color="#8daa7b" stop-opacity=".39"/>
+      <stop offset="1" stop-color="#688575" stop-opacity=".16"/>
+    </linearGradient>
+    <linearGradient id="raidThorn" gradientUnits="userSpaceOnUse" x1="-59" y1="-65" x2="11" y2="12">
+      <stop offset="0" stop-color="#dcc399"/>
+      <stop offset="0.3333" stop-color="#c0a17c"/>
+      <stop offset="0.6667" stop-color="#7e6959"/>
+      <stop offset="1" stop-color="#515146"/>
+    </linearGradient>
+  </defs>
+  <g id="layer-0-base">
+    <path d="M0 0C-22 -36 -52 -39 -61 -74Q-67 -106 -46 -151C-31 -124 -6 -118 13 -89C26 -61 13 -28 0 0Z" fill="url(#raidLeaf)" stroke="#799577" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" transform="translate(527 905) rotate(52) scale(-1.02 1.02)"/>
+    <path d="M0 -4Q-8 -53 -44 -132Q-40 -82 -19 -41Z" fill="url(#raidFacet)" transform="translate(527 905) rotate(52) scale(-1.02 1.02)"/>
+    <path d="M-1 -12Q-12 -68 -44 -133M-13 -59L3 -90M-18 -72L-47 -90M-32 -103L-30 -116" fill="none" stroke="#abc0a0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" opacity=".77" transform="translate(527 905) rotate(52) scale(-1.02 1.02)"/>
+    <path d="M-15 -13L-6 -5L9 10" fill="none" stroke="#778f71" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" opacity=".82" transform="translate(527 905) rotate(52) scale(-1.02 1.02)"/>
+    <path d="M0 0C-26 -16 -62 -19 -86 -51C-104 -77 -99 -99 -115 -130Q-60 -118 -30 -91C-9 -73 6 -41 0 0Z" fill="url(#raidLeaf)" stroke="#799577" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" transform="translate(600 636) rotate(-42) scale(0.99 0.99)"/>
+    <path d="M-2 -8Q-44 -54 -102 -119Q-82 -70 -47 -46Z" fill="url(#raidFacet)" transform="translate(600 636) rotate(-42) scale(0.99 0.99)"/>
+    <path d="M-4 -11Q-49 -58 -101 -117M-35 -46L-65 -52M-48 -59L-53 -84M-62 -75L-81 -82" fill="none" stroke="#abc0a0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" opacity=".77" transform="translate(600 636) rotate(-42) scale(0.99 0.99)"/>
+    <path d="M-15 -13L-6 -5L9 10" fill="none" stroke="#778f71" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" opacity=".82" transform="translate(600 636) rotate(-42) scale(0.99 0.99)"/>
+    <path d="M0 0C-23 -20 -57 -29 -77 -70Q-95 -108 -76 -146C-46 -130 -13 -127 6 -92C22 -64 11 -28 0 0Z" fill="url(#raidLeaf)" stroke="#799577" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" transform="translate(704 363) rotate(42) scale(-0.89 0.89)"/>
+    <path d="M0 -4Q-31 -48 -72 -132Q-62 -72 -31 -40Q-12 -20 0 -4Z" fill="url(#raidFacet)" transform="translate(704 363) rotate(42) scale(-0.89 0.89)"/>
+    <path d="M-4 -10Q-29 -41 -70 -128M-30 -46L-27 -89M-42 -67L-70 -83M-53 -87L-51 -109" fill="none" stroke="#abc0a0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" opacity=".77" transform="translate(704 363) rotate(42) scale(-0.89 0.89)"/>
+    <path d="M-15 -13L-6 -5L9 10" fill="none" stroke="#778f71" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" opacity=".82" transform="translate(704 363) rotate(42) scale(-0.89 0.89)"/>
+    <path d="M0 0C-23 -20 -57 -29 -77 -70Q-95 -108 -76 -146C-46 -130 -13 -127 6 -92C22 -64 11 -28 0 0Z" fill="url(#raidLeaf)" stroke="#799577" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" transform="translate(439 172) rotate(-19) scale(0.82 0.82)"/>
+    <path d="M0 -4Q-31 -48 -72 -132Q-62 -72 -31 -40Q-12 -20 0 -4Z" fill="url(#raidFacet)" transform="translate(439 172) rotate(-19) scale(0.82 0.82)"/>
+    <path d="M-4 -10Q-29 -41 -70 -128M-30 -46L-27 -89M-42 -67L-70 -83M-53 -87L-51 -109" fill="none" stroke="#abc0a0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" opacity=".77" transform="translate(439 172) rotate(-19) scale(0.82 0.82)"/>
+    <path d="M-15 -13L-6 -5L9 10" fill="none" stroke="#778f71" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" opacity=".82" transform="translate(439 172) rotate(-19) scale(0.82 0.82)"/>
+    <path d="M-18 11Q-63 -22 -66 -69Q-49 -54 -31 -49Q-9 -42 5 -8L13 12Z" fill="url(#raidThorn)" stroke="#c5a789" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" transform="translate(531 866) rotate(-5) scale(0.94 0.94)"/>
+    <path d="M-62 -61Q-49 -43 -30 -36Q-10 -25 -1 -8Q-44 -26 -62 -61Z" fill="#cbaa82" opacity=".86" transform="translate(531 866) rotate(-5) scale(0.94 0.94)"/>
+    <path d="M-18 11Q-63 -22 -66 -69Q-49 -54 -31 -49Q-9 -42 5 -8L13 12Z" fill="url(#raidThorn)" stroke="#c5a789" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" transform="translate(557 745) rotate(12) scale(-0.78 0.78)"/>
+    <path d="M-62 -61Q-49 -43 -30 -36Q-10 -25 -1 -8Q-44 -26 -62 -61Z" fill="#cbaa82" opacity=".86" transform="translate(557 745) rotate(12) scale(-0.78 0.78)"/>
+    <path d="M-18 11Q-63 -22 -66 -69Q-49 -54 -31 -49Q-9 -42 5 -8L13 12Z" fill="url(#raidThorn)" stroke="#c5a789" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" transform="translate(639 583) rotate(7) scale(0.86 0.86)"/>
+    <path d="M-62 -61Q-49 -43 -30 -36Q-10 -25 -1 -8Q-44 -26 -62 -61Z" fill="#cbaa82" opacity=".86" transform="translate(639 583) rotate(7) scale(0.86 0.86)"/>
+    <path d="M-18 11Q-63 -22 -66 -69Q-49 -54 -31 -49Q-9 -42 5 -8L13 12Z" fill="url(#raidThorn)" stroke="#c5a789" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" transform="translate(713 446) rotate(-7) scale(-0.86 0.86)"/>
+    <path d="M-62 -61Q-49 -43 -30 -36Q-10 -25 -1 -8Q-44 -26 -62 -61Z" fill="#cbaa82" opacity=".86" transform="translate(713 446) rotate(-7) scale(-0.86 0.86)"/>
+    <path d="M-18 11Q-63 -22 -66 -69Q-49 -54 -31 -49Q-9 -42 5 -8L13 12Z" fill="url(#raidThorn)" stroke="#c5a789" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" transform="translate(660 295) rotate(19) scale(0.77 0.77)"/>
+    <path d="M-62 -61Q-49 -43 -30 -36Q-10 -25 -1 -8Q-44 -26 -62 -61Z" fill="#cbaa82" opacity=".86" transform="translate(660 295) rotate(19) scale(0.77 0.77)"/>
+    <path d="M-18 11Q-63 -22 -66 -69Q-49 -54 -31 -49Q-9 -42 5 -8L13 12Z" fill="url(#raidThorn)" stroke="#c5a789" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" transform="translate(539 254) rotate(-8) scale(-0.73 0.73)"/>
+    <path d="M-62 -61Q-49 -43 -30 -36Q-10 -25 -1 -8Q-44 -26 -62 -61Z" fill="#cbaa82" opacity=".86" transform="translate(539 254) rotate(-8) scale(-0.73 0.73)"/>
+    <path d="M-18 11Q-63 -22 -66 -69Q-49 -54 -31 -49Q-9 -42 5 -8L13 12Z" fill="url(#raidThorn)" stroke="#c5a789" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" transform="translate(416 129) rotate(-34) scale(-0.62 0.62)"/>
+    <path d="M-62 -61Q-49 -43 -30 -36Q-10 -25 -1 -8Q-44 -26 -62 -61Z" fill="#cbaa82" opacity=".86" transform="translate(416 129) rotate(-34) scale(-0.62 0.62)"/>
+    <path d="M518 970C438 863 479 745 553 636C622 542 697 463 684 379C674 314 582 296 494 265C394 229 368 157 404 91Q427 50 472 28C435 77 430 123 453 160C481 208 562 215 653 253C783 307 765 435 726 513C691 584 638 648 590 720C536 802 526 903 580 972Z" fill="url(#raidWood)" stroke="#85967d" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M548 966C480 863 523 755 580 665C651 557 728 475 715 383C704 295 610 278 518 243C428 209 395 157 432 79" fill="none" stroke="#b9bf98" stroke-width="8" stroke-linejoin="round" stroke-linecap="round" opacity=".74"/>
+    <path d="M518 897Q507 837 545 747M582 680Q641 590 675 543M719 440Q732 391 705 348M614 276Q545 261 502 234" fill="none" stroke="#2b3a33" stroke-width="13" stroke-linejoin="round" stroke-linecap="round" opacity=".82"/>
+    <path d="M518 897Q507 837 545 747M582 680Q641 590 675 543M719 440Q732 391 705 348M614 276Q545 261 502 234" fill="none" stroke="#9aae86" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" opacity=".83"/>
+    <path d="M0 0C-23 -20 -57 -29 -77 -70Q-95 -108 -76 -146C-46 -130 -13 -127 6 -92C22 -64 11 -28 0 0Z" fill="url(#raidLeaf)" stroke="#799577" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" transform="translate(530 783) rotate(-61) scale(1.06 1.06)"/>
+    <path d="M0 -4Q-31 -48 -72 -132Q-62 -72 -31 -40Q-12 -20 0 -4Z" fill="url(#raidFacet)" transform="translate(530 783) rotate(-61) scale(1.06 1.06)"/>
+    <path d="M-4 -10Q-29 -41 -70 -128M-30 -46L-27 -89M-42 -67L-70 -83M-53 -87L-51 -109" fill="none" stroke="#abc0a0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" opacity=".77" transform="translate(530 783) rotate(-61) scale(1.06 1.06)"/>
+    <path d="M-15 -13L-6 -5L9 10" fill="none" stroke="#778f71" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" opacity=".82" transform="translate(530 783) rotate(-61) scale(1.06 1.06)"/>
+    <path d="M0 0C-22 -36 -52 -39 -61 -74Q-67 -106 -46 -151C-31 -124 -6 -118 13 -89C26 -61 13 -28 0 0Z" fill="url(#raidLeaf)" stroke="#799577" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" transform="translate(695 503) rotate(57) scale(-0.93 0.93)"/>
+    <path d="M0 -4Q-8 -53 -44 -132Q-40 -82 -19 -41Z" fill="url(#raidFacet)" transform="translate(695 503) rotate(57) scale(-0.93 0.93)"/>
+    <path d="M-1 -12Q-12 -68 -44 -133M-13 -59L3 -90M-18 -72L-47 -90M-32 -103L-30 -116" fill="none" stroke="#abc0a0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" opacity=".77" transform="translate(695 503) rotate(57) scale(-0.93 0.93)"/>
+    <path d="M-15 -13L-6 -5L9 10" fill="none" stroke="#778f71" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" opacity=".82" transform="translate(695 503) rotate(57) scale(-0.93 0.93)"/>
+    <path d="M0 0C-26 -16 -62 -19 -86 -51C-104 -77 -99 -99 -115 -130Q-60 -118 -30 -91C-9 -73 6 -41 0 0Z" fill="url(#raidLeaf)" stroke="#799577" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" transform="translate(598 264) rotate(-50) scale(0.87 0.87)"/>
+    <path d="M-2 -8Q-44 -54 -102 -119Q-82 -70 -47 -46Z" fill="url(#raidFacet)" transform="translate(598 264) rotate(-50) scale(0.87 0.87)"/>
+    <path d="M-4 -11Q-49 -58 -101 -117M-35 -46L-65 -52M-48 -59L-53 -84M-62 -75L-81 -82" fill="none" stroke="#abc0a0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" opacity=".77" transform="translate(598 264) rotate(-50) scale(0.87 0.87)"/>
+    <path d="M-15 -13L-6 -5L9 10" fill="none" stroke="#778f71" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" opacity=".82" transform="translate(598 264) rotate(-50) scale(0.87 0.87)"/>
+    <path d="M-26 -9Q-9 3 14 0M-30 2Q-8 13 16 9" fill="none" stroke="#c8aa86" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" opacity=".79" transform="translate(557 745) rotate(12) scale(-0.78 0.78)"/>
+    <path d="M-26 -9Q-9 3 14 0M-30 2Q-8 13 16 9" fill="none" stroke="#c8aa86" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" opacity=".79" transform="translate(713 446) rotate(-7) scale(-0.86 0.86)"/>
+    <path d="M-26 -9Q-9 3 14 0M-30 2Q-8 13 16 9" fill="none" stroke="#c8aa86" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" opacity=".79" transform="translate(539 254) rotate(-8) scale(-0.73 0.73)"/>
+  </g>
+  <g id="layer-1-veins">
+    <path d="M518 897Q507 837 545 747M582 680Q641 590 675 543M719 440Q732 391 705 348M614 276Q545 261 502 234" fill="none" stroke="#b6ff6a" stroke-width="20" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".16" data-blend="screen"/>
+    <path d="M518 897Q507 837 545 747M582 680Q641 590 675 543M719 440Q732 391 705 348M614 276Q545 261 502 234" fill="none" stroke="#b6ff6a" stroke-width="10" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".36" data-blend="screen"/>
+    <path d="M518 897Q507 837 545 747M582 680Q641 590 675 543M719 440Q732 391 705 348M614 276Q545 261 502 234" fill="none" stroke="#b0d5a0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" data-blend="screen"/>
+  </g>
+  <g id="layer-2-specular">
+    <path d="M518 897Q507 837 545 747M582 680Q641 590 675 543M719 440Q732 391 705 348M614 276Q545 261 502 234" fill="none" stroke="#e9fbff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".49" data-blend="screen"/>
+    <path d="M-42 -107Q-30 -89 -26 -76" fill="none" stroke="#e9fbff" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".52" data-blend="screen" transform="translate(527 905) rotate(52) scale(-1.02 1.02)"/>
+    <path d="M-42 -107Q-30 -89 -26 -76" fill="none" stroke="#e9fbff" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".52" data-blend="screen" transform="translate(600 636) rotate(-42) scale(0.99 0.99)"/>
+    <path d="M-42 -107Q-30 -89 -26 -76" fill="none" stroke="#e9fbff" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".52" data-blend="screen" transform="translate(704 363) rotate(42) scale(-0.89 0.89)"/>
+    <path d="M-42 -107Q-30 -89 -26 -76" fill="none" stroke="#e9fbff" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".52" data-blend="screen" transform="translate(439 172) rotate(-19) scale(0.82 0.82)"/>
+  </g>
+</svg>

@@ -1,0 +1,17 @@
+{
+  "name": "bloomshock",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.11.1",
+  "scripts": {
+    "typecheck": "tsc -p packages/engine && tsc -p packages/engine/tsconfig.tools.json && tsc -p packages/telemetry && tsc -p packages/art-pipeline && tsc -p apps/server && tsc -p apps/web && tsc -p apps/mobile",
+    "test": "vitest run",
+    "sim": "tsx packages/engine/sim/economy.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

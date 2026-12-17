@@ -1,0 +1,16 @@
+allprojects {
+  plugins.withId("com.android.library") {
+    def ext = extensions.findByName("android")
+    if (ext != null) {
+      ext.externalNativeBuild.cmake.buildStagingDirectory = new File("K:/bscxx/" + project.name)
+      ext.defaultConfig.externalNativeBuild.cmake.arguments("-DCMAKE_OBJECT_PATH_MAX=240")
+    }
+  }
+  plugins.withId("com.android.application") {
+    def ext = extensions.findByName("android")
+    if (ext != null) {
+      ext.externalNativeBuild.cmake.buildStagingDirectory = new File("K:/bscxx/a")
+      ext.defaultConfig.externalNativeBuild.cmake.arguments("-DCMAKE_OBJECT_PATH_MAX=240")
+    }
+  }
+}

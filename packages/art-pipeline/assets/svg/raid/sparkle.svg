@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">
+  <title>Sparkle</title>
+  <defs>
+    <radialGradient id="glint" gradientUnits="userSpaceOnUse" cx="500" cy="500" r="388">
+      <stop offset="0" stop-color="#e9fbff"/>
+      <stop offset="0.3333" stop-color="#f4f0ff" stop-opacity=".7"/>
+      <stop offset="0.6667" stop-color="#b48cff" stop-opacity=".3"/>
+      <stop offset="1" stop-color="#94c7f6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glintCore" gradientUnits="userSpaceOnUse" cx="500" cy="503" r="255">
+      <stop offset="0" stop-color="#e9fbff"/>
+      <stop offset="0.3333" stop-color="#e9fbff" stop-opacity=".76"/>
+      <stop offset="0.6667" stop-color="#a3d8ee" stop-opacity=".53"/>
+      <stop offset="1" stop-color="#b48cff" stop-opacity=".12"/>
+    </radialGradient>
+  </defs>
+  <g id="layer-0-base">
+    <path d="M501 116C518 341 531 426 564 459C606 485 659 489 878 499C695 512 608 528 571 564C534 604 522 688 501 881C479 695 473 600 435 566C385 530 309 517 114 501C333 478 385 473 429 441C473 405 485 322 501 116Z" fill="url(#glint)"/>
+    <path d="M500 219C522 420 547 457 588 478L748 498Q611 515 575 538Q527 566 501 759Q480 601 451 558Q410 523 248 501Q409 482 445 450Q479 416 500 219Z" fill="url(#glintCore)"/>
+  </g>
+  <g id="layer-1-veins">
+    <path d="M503 318L503 686M333 502L679 502" fill="none" stroke="#9acbff" stroke-width="48" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".16" data-blend="screen"/>
+    <path d="M503 318L503 686M333 502L679 502" fill="none" stroke="#9acbff" stroke-width="24" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".36" data-blend="screen"/>
+    <path d="M503 318L503 686M333 502L679 502" fill="none" stroke="#f4f0ff" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" data-blend="screen"/>
+  </g>
+  <g id="layer-2-specular">
+    <path d="M502 397Q518 469 526 479Q549 496 610 502Q553 510 528 529Q513 557 502 626Q486 553 478 532Q452 512 393 502Q455 492 476 476Q492 453 502 397Z" fill="#e9fbff" data-blend="plus"/>
+  </g>
+</svg>

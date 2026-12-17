@@ -1,0 +1,53 @@
+FROM node:22-alpine AS base
+RUN npm install -g pnpm@10.11.1
+WORKDIR /app
+
+FROM base AS builder
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
+COPY packages/engine/package.json ./packages/engine/
+COPY packages/telemetry/package.json ./packages/telemetry/
+COPY apps/server/package.json ./apps/server/
+RUN pnpm install --frozen-lockfile --filter . --filter @bloomshock/server...
+
+COPY packages/engine ./packages/engine
+COPY packages/telemetry ./packages/telemetry
+COPY apps/server ./apps/server
+RUN set -eu; \
+  for project in packages/engine packages/telemetry apps/server; do \
+    cd "/app/$project"; \
+    node -e 'require("fs").writeFileSync("tsconfig.build.json", JSON.stringify({extends:"./tsconfig.json",files:[],include:["src/**/*.ts"],exclude:[]}))'; \
+    pnpm exec tsc -p tsconfig.build.json --noEmit false --outDir dist --rootDir src --declaration; \
+    node -e 'const fs=require("fs");const m=JSON.parse(fs.readFileSync("package.json","utf8"));m.exports="./dist/index.js";fs.writeFileSync("package.json",JSON.stringify(m,null,2)+"\n")'; \
+  done
+
+FROM base AS prod-deps
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY packages/engine/package.json ./packages/engine/
+COPY packages/telemetry/package.json ./packages/telemetry/
+COPY apps/server/package.json ./apps/server/
+RUN pnpm install --prod --frozen-lockfile --filter @bloomshock/server...
+
+FROM node:22-alpine AS runtime
+WORKDIR /app
+ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
+    PORT=4000
+
+COPY --chown=node:node --from=prod-deps /app/node_modules ./node_modules
+COPY --chown=node:node --from=prod-deps /app/apps/server/node_modules ./apps/server/node_modules
+COPY --chown=node:node --from=builder /app/package.json ./package.json
+COPY --chown=node:node --from=builder /app/packages/engine/package.json ./packages/engine/package.json
+COPY --chown=node:node --from=builder /app/packages/engine/dist ./packages/engine/dist
+COPY --chown=node:node --from=builder /app/packages/telemetry/package.json ./packages/telemetry/package.json
+COPY --chown=node:node --from=builder /app/packages/telemetry/dist ./packages/telemetry/dist
+COPY --chown=node:node --from=builder /app/apps/server/package.json ./apps/server/package.json
+COPY --chown=node:node --from=builder /app/apps/server/dist ./apps/server/dist
+COPY --chown=node:node --from=builder /app/apps/server/migrations ./apps/server/migrations
+
+USER node
+EXPOSE 4000
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=25s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+
+CMD ["node","apps/server/dist/index.js"]

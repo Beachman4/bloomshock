@@ -1,0 +1,94 @@
+import { Skia, type SkCanvas } from '@shopify/react-native-skia';
+import { colors } from '../theme';
+import { loadArtPaths } from '../platform/art';
+import { drawRecipe } from './artwork';
+import { drawIvy, drawShelf, scenery } from './scenery';
+import type { BoardScene } from './scene';
+import { artRecipe } from './species';
+
+export function drawArchitecture(canvas: SkCanvas, width: number, height: number, layout: BoardScene,
+  descriptors: Awaited<ReturnType<typeof loadArtPaths>>) {
+  const drawAt = (id: string, tx: number, ty: number, sx: number, sy = sx) => {
+    canvas.save();
+    canvas.translate(tx, ty);
+    canvas.scale(sx, sy);
+    drawRecipe(canvas, artRecipe(id)!, descriptors);
+    canvas.restore();
+  };
+  canvas.drawColor(Skia.Color('#0a1012'));
+  const backdropWidth = artRecipe('conservatory_backdrop')!.width;
+  drawAt('conservatory_backdrop', 0, 0, width / backdropWidth, height);
+  scenery(canvas, ({ path, oval }) => {
+    const horizon = height * 0.49;
+    path(`M0 ${height}L${width * 0.39} ${horizon}H${width * 0.61}L${width} ${height}Z`,
+      '#ffffff', 0, [horizon, height, ['#101b1c', '#242a28', '#101819']]);
+    for (let tile = 1; tile < 9; tile++) {
+      const y = horizon + (height - horizon) * (tile / 8) ** 1.65;
+      const edge = width * 0.39 * (height - y) / (height - horizon);
+      path(`M${edge} ${y}H${width - edge}`, '#a4a78b27', 0.9);
+    }
+    for (let tile = 1; tile < 8; tile++) {
+      path(`M${width * (0.39 + 0.22 * tile / 8)} ${horizon}L${width * tile / 8} ${height}`, '#a4a78b24', 0.8);
+    }
+    oval(width / 2, height * 0.73, width * 0.54, height * 0.43,
+      [layout.close ? '#e5a45654' : '#bea36d28', '#b58c4c1b', '#b58c4c00']);
+    if (layout.close) {
+      const mx = width / 2;
+      const lamp = height * 0.145;
+      oval(mx, lamp + 25, width * 0.46, height * 0.28, ['#eebc6869', '#b4803a22', '#b4803a00']);
+      oval(mx, lamp, 45, 52, ['#ffc874b0', '#e9a04527', '#e9a04500']);
+      path(`M${mx} ${height * 0.07}V${lamp - 13}m-12 6 12-7 12 7-3 17h-18Z`, '#594437', 1.6);
+      path(`M${mx - 8} ${lamp - 6}h16l-2 14h-12Z`, '#ffe4a4', 0, [lamp - 6, lamp + 8, ['#ffedb4', '#c46a2b']]);
+      path(`M${mx} ${lamp - 7}v16m-11 2h22`, colors.brass, 1.5);
+      drawIvy(canvas, width * 0.19, height * 0.115, Math.min(width, height) * 0.17, -1);
+      drawIvy(canvas, width * 0.79, height * 0.105, Math.min(width, height) * 0.22, 1);
+    }
+    oval(width / 2, height * 0.53, width * 0.60, height * 0.68, ['#030b0a00', '#030b0a00', '#030b0aad']);
+    for (const bench of layout.benches) {
+      const { x, right, lip, floor, depth, size: s } = bench;
+      const w = right - x;
+      const slab = s * (layout.columns === 4 ? 0.15 : 0.10);
+      const rear = lip - s * 0.51;
+      const taper = s * 0.20;
+      const brass = ['#3d2b21', '#b68950', '#705033', '#251c19'];
+      oval((x + right) / 2, floor - s * 0.04, w * 0.59, s * 0.24, ['#000000b8', '#00000060', '#00000000']);
+      for (const leg of [x + w * 0.15, right - w * 0.15]) {
+        const foot = s * 0.10;
+        path(`M${leg - foot} ${lip}H${leg + foot}L${leg + foot * 0.58} ${floor - 3}H${leg - foot * 0.58}Z`,
+          '#ffffff', 0, [lip, floor, brass]);
+        path(`M${leg - foot * 0.38} ${lip + slab}L${leg - foot * 0.25} ${floor - 3}`, '#d2a66874', 0.9);
+        path(`M${leg - foot} ${floor - 4}H${leg + foot}V${floor}H${leg - foot}Z`, '#574835');
+      }
+      if (layout.close) drawShelf(canvas, x + w * 0.12, right - w * 0.12, lip, floor);
+      path(`M${x} ${lip}L${x + taper} ${rear}H${right - taper}L${right} ${lip}Z`,
+        '#ffffff', 0, [rear, lip, depth ? ['#394741', '#606b60'] : ['#484f43', '#7b7661']]);
+      path(`M${x} ${lip}H${right}V${lip + slab}H${x}Z`, '#ffffff', 0, [lip, lip + slab, ['#3a4039', '#1c2322']]);
+      path(`M${x} ${lip}H${right}`, depth ? '#98794c' : colors.brass, Math.max(1, s * 0.022));
+      path(`M${x + 1} ${lip + slab * 0.64}H${right - 1}`, '#8b704a88', 0.75);
+      path(`M${x + w * 0.28} ${lip + slab * 0.32}h${w * 0.09}m${w * 0.21} 0h${w * 0.11}`, '#dfc08a58', 0.55);
+      for (const cell of bench.cells) {
+        const tray = layout.trays[cell]!;
+        oval(tray.x + s / 2, tray.y + s * 0.84, s * 0.54, s * 0.14, ['#000000', '#000000ad', '#00000000']);
+        const stretch = layout.columns === 4 ? 1.13 : 1;
+        const trayTop = tray.y - s * (stretch - 1) * 0.69;
+        if (layout.active[cell]) {
+          drawAt('bed_frame', tray.x, trayTop, s, s * stretch);
+          drawAt('soil_bed', tray.x, trayTop, s, s * stretch);
+        } else {
+          const left = tray.x + s * 0.05;
+          const top = tray.y + s * 0.28;
+          const mid = tray.x + s / 2;
+          const lock = tray.y + s * 0.49;
+          const cover = `M${left + s * 0.09} ${top}h${s * 0.72}l${s * 0.09} ${s * 0.46}h-${s * 0.90}Z`;
+          path(cover, '#22302b');
+          path(cover, '#c3955b69', 1);
+          path(`M${mid - 3} ${lock}v-2a3 3 0 0 1 6 0v2m-8 0h10v7h-10Z`, '#c3955b9c', 1);
+        }
+        if (depth) oval(tray.x + s / 2, tray.y + s * 0.54, s * 0.52, s * 0.36,
+          [depth > 1 ? '#102c4160' : '#102c413e', '#102c4130', '#102c4100']);
+      }
+    }
+  });
+  drawAt('conservatory_arch', width * (1 - layout.archScale) / 2, 0, width * layout.archScale / backdropWidth, height);
+}
+

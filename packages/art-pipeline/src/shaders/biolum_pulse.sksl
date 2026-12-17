@@ -1,0 +1,78 @@
+uniform float2 u_resolution;
+uniform float u_time;
+uniform float u_glow_scale;
+uniform shader image;
+
+float peak(float3 rgb) {
+    return max(rgb.r, max(rgb.g, rgb.b));
+}
+
+float3 neighborDelta(float2 p, float3 color, float alpha) {
+    float4 sample = image.eval(p);
+    float3 neighbor = sample.rgb / max(sample.a, 0.001);
+    // A transparent neighbor supplies no evidence of a bright ridge.
+    return (color - neighbor) * smoothstep(0.45 * alpha, 0.55 * alpha, sample.a);
+}
+
+float emissive(float2 p, float3 color, float alpha) {
+    float value = peak(color);
+    float low = min(color.r, min(color.g, color.b));
+    float teal = min(color.g, color.b) - color.r - 0.45 * abs(color.g - color.b);
+    float amber = color.g - color.b - 0.45 * abs(color.r - color.g);
+    float violet = color.b - color.g - 0.45 * abs(2.0 * color.r - color.g - color.b);
+    float lime = color.g - max(color.r, color.b);
+    float blue = color.b - color.r - 0.45 * abs(2.0 * color.g - color.r - color.b);
+    float chroma = max(0.0, max(max(1.29 * teal, 1.68 * amber),
+                               max(2.14 * violet, max(1.71 * lime, 0.47 * blue))));
+
+    // Compare both axes to pick up a vein's ridge even after it blends into the bed.
+    float2 dx = float2(5.0, 0.0);
+    float2 dy = float2(0.0, 5.0);
+    float3 left = neighborDelta(p - dx, color, alpha);
+    float3 right = neighborDelta(p + dx, color, alpha);
+    float3 up = neighborDelta(p - dy, color, alpha);
+    float3 down = neighborDelta(p + dy, color, alpha);
+    float3 acrossX = 0.5 * (left + right);
+    float3 acrossY = 0.5 * (up + down);
+    float ridge = max(0.0, peak(max(acrossX, acrossY)));
+    float greenRed = max(0.0, max(acrossX.g - acrossX.r, acrossY.g - acrossY.r));
+    float greenBlue = max(acrossX.g - acrossX.b, acrossY.g - acrossY.b);
+    float localChroma = max(0.0, max(1.10 * greenRed, 0.38 * greenBlue));
+
+    // Broad amber gradients can be as bright as a vein. Reduce the response on
+    // smooth warm areas and retain it where the same colors form a ridge.
+    float warm = smoothstep(0.016, 0.076, color.r - color.g)
+               * smoothstep(0.192, 0.347, color.g - color.b);
+    float smoothWarm = warm * (1.0 - smoothstep(0.151, 0.323, ridge));
+    float score = 0.89 * value + 0.21 * (value - low) + chroma
+                + 0.35 * ridge / (0.5 + 0.5 * value) + localChroma - 2.60 * smoothWarm;
+    float emission = smoothstep(0.962, 1.292, score);
+
+    // A green or cyan vein over a dark substrate can carry more chroma than value.
+    float limeRidge = max(min(left.g - left.b, right.g - right.b), min(up.g - up.b, down.g - down.b));
+    float limeSignal = lime + 0.45 * max(0.0, limeRidge) + 0.58 * greenRed;
+    float blueRed = max(0.0, max(acrossX.b - acrossX.r, acrossY.b - acrossY.r));
+    float cyanSignal = color.g - color.r - 0.8 * abs(color.g - color.b) + 0.30 * blueRed + 0.066 * greenRed;
+    float coolEmission = max(smoothstep(0.15, 0.27, limeSignal), smoothstep(0.186, 0.326, cyanSignal));
+    float mintSignal = color.g - color.r - 0.4 * abs(color.g - color.b) + 0.55 * greenRed;
+    float mint = smoothstep(0.265, 0.385, mintSignal) * smoothstep(0.0, 0.09, color.g - color.b)
+               * (1.0 - smoothstep(0.56, 0.80, value));
+    // Screen and plus strokes can also accumulate to almost neutral white.
+    return max(max(emission, smoothstep(0.87, 1.02, low)), max(0.60 * coolEmission, 0.48 * mint));
+}
+
+half4 main(float2 p) {
+    half4 base = image.eval(p);
+    float scale = clamp(u_glow_scale, 0.0, 1.0);
+    if (base.a <= 0.0 || scale <= 0.0) return base;
+
+    float alpha = float(base.a);
+    float3 color = float3(base.rgb) / alpha;
+    float2 uv = p / max(u_resolution, float2(1.0));
+    float phase = mod(u_time, 6.0) * 1.04719755 + dot(uv, float2(5.1, 3.7));
+    float pulse = sin(phase);
+    float target = step(0.0, pulse);
+    float amount = 0.10 * scale * emissive(p, color, alpha) * abs(pulse);
+    float3 lit = mix(color, float3(target), amount);
+    return half4(half3(lit * alpha), base.a);
+}

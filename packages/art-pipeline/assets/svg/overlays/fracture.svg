@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">
+  <title>Fracture</title>
+  <defs>
+    <radialGradient id="fissure-heat" gradientUnits="userSpaceOnUse" cx="399" cy="284" r="631">
+      <stop offset="0" stop-color="#fff4df"/>
+      <stop offset=".30" stop-color="#ffc78f"/>
+      <stop offset=".62" stop-color="#ff8b53" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#e06152" stop-opacity=".37"/>
+    </radialGradient>
+    <radialGradient id="fissure-gap" gradientUnits="userSpaceOnUse" cx="399" cy="284" r="586">
+      <stop offset=".54" stop-color="#0d0a10"/>
+      <stop offset=".81" stop-color="#0d0a10" stop-opacity=".92"/>
+      <stop offset="1" stop-color="#0d0a10" stop-opacity=".24"/>
+    </radialGradient>
+    <linearGradient id="fissure-chip" gradientUnits="userSpaceOnUse" x1="-190" y1="44" x2="1052" y2="565">
+      <stop offset="0" stop-color="#8e7973"/>
+      <stop offset=".32" stop-color="#4e3741"/>
+      <stop offset=".66" stop-color="#2e222c"/>
+      <stop offset="1" stop-color="#5a373c"/>
+    </linearGradient>
+    <radialGradient id="fissure-scorch" gradientUnits="userSpaceOnUse" cx="398" cy="285" r="142">
+      <stop offset="0" stop-color="#3b1715" stop-opacity=".67"/>
+      <stop offset=".54" stop-color="#481a16" stop-opacity=".38"/>
+      <stop offset="1" stop-color="#481a16" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g id="anchor-core" data-anchor="core">
+    <path d="M211 211L309 198L359 235L397 224L462 186L457 239L513 250L548 290L476 336L427 348L383 403L331 377L359 327L307 287Z" fill="url(#fissure-scorch)"/>
+    <path d="M112 148L219 194L235 231L314 229L352 272L407 294L442 232L427 193L470 129L457 86L502 1 M407 294L481 280L525 317L589 279L656 284
+      L720 237L786 248L866 197 M392 307L340 383L355 427L279 486L264 538L180 579L157 627 M420 320L450 386L437 440L498 496L473 578
+      L547 678" fill="none" stroke="#ff653e" stroke-width="47" stroke-linejoin="bevel" stroke-linecap="round" stroke-opacity=".13" data-blend="screen"/>
+    <path d="M-27 69L136 153L219 179L246 213L323 209L363 251L397 265L425 229L418 191L459 125L450 84L503 0L468 89L482 132L442 198L458 238
+      L433 274L481 264L529 301L582 268L651 272L717 226L788 237L869 195L793 254L723 248L661 297L595 291L525 336L475 302L426 314
+      L464 384L449 437L507 494L483 577L551 683L462 582L488 498L426 445L434 390L400 327L353 385L366 430L289 492L274 544L187 581
+      L156 630L173 571L253 531L268 479L341 422L324 380L376 305L345 294L306 245L223 248L204 207L127 174Z" fill="url(#fissure-gap)"/>
+    <path d="M141 162L103 207L53 208L6 262L45 196L94 193L123 155Z M235 220L264 162L243 120L280 60L255 121L277 163L250 230Z M467 122L522 117
+      L545 84L604 66L555 94L530 129L472 139Z M600 283L641 341L703 332L749 370L698 345L638 354L586 290Z M280 486L209 475L179 512
+      L98 513L172 499L203 460L286 469Z M496 495L558 474L599 504L674 494L601 522L556 490L502 508Z" fill="#140c12"/>
+    <path d="M-22 72L136 153L217 179L246 213L323 209L363 251L398 267L424 227 M450 84L460 125L419 192L426 222 M433 274L481 264L529 301
+      L582 268L651 272L717 226L788 237L867 196 M376 305L324 380L340 420L268 479L253 531L173 571L166 598 M426 314L464 384L449 437
+      L507 494L483 577L543 674" fill="none" stroke="url(#fissure-heat)" stroke-width="11" stroke-linejoin="bevel" stroke-linecap="round"/>
+    <path d="M222 248L306 245L346 294L376 305L400 327L435 391L426 445 M398 267L406 295L433 274 M353 385L366 430L289 492L274 544 M479 302
+      L525 336L595 291L638 353L696 344L749 370 M93 193L45 196L7 259 M250 223L278 164L256 120L278 63 M472 137L530 129L554 94 M203 461
+      L172 500L101 512 M501 502L556 490L600 522L674 494" fill="none" stroke="url(#fissure-heat)" stroke-width="8" stroke-linejoin="bevel" stroke-linecap="round" stroke-opacity=".80"/>
+    <path d="M342 268L381 273L398 267L410 250L406 286L433 274L461 271L428 294L422 319L400 327L387 309L361 302L377 292Z" fill="#ffe4bc"/>
+    <path d="M392 276L402 280L412 277L422 294L409 299L400 308L385 297Z" fill="#1a0c10"/>
+    <path d="M-140 38L-82 29L4 65L-25 83L-14 127L-107 109L-137 86Z M-247-41L-159-15L-187 18L-208 58Z M-196 138L-124 146L-161 201Z M865 196
+      L929 138L984 124L959 181L926 178L912 211Z M1004 108L1133 26L1115 82L1121 113L1051 145Z M1151 160L1225 148L1190 196Z M990 250
+      L1057 215L1061 258L1022 312Z M481-20L454-96L527-159L554-139L534-86L513-69Z M535-197L593-241L582-191L550-169Z" fill="url(#fissure-chip)" stroke="#c89f95" stroke-width="10" stroke-linejoin="bevel"/>
+    <path d="M-137 86L-80 62L-25 83L-14 127L-60 98Z M-247-41L-185-14L-187 18Z M929 138L947 162L926 178L912 211L931 177L904 174Z M1004 108
+      L1068 105L1133 26L1115 82L1121 113L1051 145Z M481-20L480-83L527-159L554-139L504-112L513-69Z" fill="#cca097" opacity=".55"/>
+    <path d="M-139 39L-82 29L-31 51 M-194 138L-140 144 M1007 106L1073 64 M1155 159L1204 152 M455-95L509-143" fill="none" stroke="#ffe8d1" stroke-width="12" stroke-linejoin="bevel" stroke-linecap="round"/>
+    <path d="M-141 84L-103 109L-14 127 M481-20L513-69L534-86 M1005 109L1051 145L1119 113" fill="none" stroke="#ff9c69" stroke-width="14" stroke-linejoin="bevel" stroke-opacity=".74"/>
+    <path d="M-247-41L-223-15L-208 58 M1006 110L1059 105L1085 84 M465-82L478-62" fill="none" stroke="#f5bf95" stroke-width="9" stroke-linejoin="bevel" stroke-opacity=".69"/>
+    <path d="M238 213L323 209L363 251L392 266L355 258L316 221L267 221Z M441 275L481 264L529 301L571 276L530 313L477 273Z M402 327L359 380L355 405L341 382L370 343Z" fill="url(#fissure-heat)"/>
+    <path d="M378 258L387 269M420 263L426 247M414 325L422 339M355 297L369 301M401 308L409 299L418 300" fill="none" stroke="#fff5e7" stroke-width="12" stroke-linecap="round"/>
+  </g>
+</svg>

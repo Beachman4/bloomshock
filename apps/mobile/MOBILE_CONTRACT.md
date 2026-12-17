@@ -1,0 +1,53 @@
+# Milestone 4 mobile contract
+
+Authority order: `GAME_DESIGN_DOCUMENT.md` v4.3, `docs/ENGINE_CONTRACT.md`, `packages/art-pipeline/ART_CONTRACT.md`, `apps/server/SERVER_CONTRACT.md`, then this file. This file fixes interfaces and records choices where the GDD is silent. If two conflict, stop and report.
+
+## 1. Package rules
+- Expo SDK 54 (native versions from `expo install`, not npm latest), Expo Router, strict TypeScript, no `any`, portrait only. `tsc -p apps/mobile` typechecks app, src and tests.
+- **No rule, price, odds, timer, cap or formula is written here if `@bloomshock/engine` exports it.** Screens display engine results. Art, atlas, layout, shaders and raid tells come from `@bloomshock/art-pipeline`. Telemetry goes through `@bloomshock/telemetry` validation; invalid events are dropped. No SVG/XML parsing at runtime.
+- Only `apps/mobile/**`, `scripts/build-android.cjs` and `scripts/distribute-android.cjs` may be edited. `pnpm-lock.yaml` changes only through `pnpm install`. Root `package.json`, tsconfig, `packages/*` and other apps are read-only. `google-services.json` is never changed.
+- Pure logic (controllers, parsers, reducers) lives in `src/**` without React Native imports, so Vitest runs it in Node. Native modules sit behind small adapters. Time, randomness and ids are injected into logic.
+
+## 2. Layout and ownership
+| Path | Contents |
+|---|---|
+| `app/**` | Expo Router routes, thin |
+| `src/theme/`, `src/ui/` | tokens, fonts, shared components |
+| `src/platform/` | MMKV storage (memory fallback), haptics, push, app state |
+| `src/net/` | API client, `clock_offset_ms`, idempotency keys, SSE, query client |
+| `src/game/` | Zustand store, local offline engine, server sync |
+| `src/renderer/` | Skia Canvas, atlas baking, shaders, tiering |
+| `src/ftue/`, `src/raid/`, `src/daily/`, `src/shop/`, `src/hatchery/`, `src/social/` | controllers and screens |
+| `src/replay/` | strike log, exporter |
+| `src/links/` | deep links, cold start |
+
+## 3. Interpretations
+- **B-01 Offline play.** When the API is unreachable the app plays a local garden driven by the engine. Local state is marked `demo`, its ☀, 💧 and specimens are never uploaded as truth, and a persistent "Offline garden" label shows. Server state replaces it on sync. Only the FTUE entitlement reconciles, through the idempotent `/v1/ftue/claim`. A 4xx is a real answer, never a reason to enter demo mode.
+- **B-02 Money offline.** Purchases, paid pulls, auctions and raids on real players are disabled offline with a plain reason. Hatchery practice offline uses demo tickets and says so. Never fake a purchase success.
+- **B-03 Store billing.** Purchases go through a `BillingAdapter`. Without store products or a RevenueCat key the adapter reports `unavailable`, prices are shown as the USD reference price, and Buy is disabled with the reason.
+- **B-04 Ranked Daily Storm** needs the server (seed reveal is server-stamped). Offline offers practice on past seeds, labelled unranked.
+- **B-05 Share host.** Share strings come from `dailyStormShare` unchanged (`bloomshock.app/…`, the GDD format). Both `bloomshock.app` and `bloomshock.the9grounds.com` paths are parsed. App Links are configured for `bloomshock.the9grounds.com`.
+- **B-06 Push payload.** Signature is Ed25519 (server S-11) with the public key from `EXPO_PUBLIC_PUSH_PUBLIC_KEY`. An unsigned, malformed or badly signed payload never opens a purchase or raid sheet; it goes to the home screen. Price in a payload is a hint; the server quote wins.
+- **B-07 MP4 export.** The app uses `NativeReplayExporter` when available and falls back to the server worker. The worker returns a job ID and status. The app polls queued jobs and opens the HTTPS video only when ready.
+- **B-08 Raid tells.** The client receives vine tells before a cut and the actual outcome for that cut in its receipt. Resolved raids can disclose their cut outcomes in the defender replay. The client generates the FTUE raid locally.
+- **B-09 FTUE clock.** Beats advance on the player's action, with the GDD times as targets and gentle prompts; the 0:10 siren and 20 s raid are real countdowns. Siren timeout = Hold (first storm is protected).
+
+## 4. Look
+Use the theme tokens for obsidian surfaces, brass hairlines and restrained bioluminescent accents. IM Fell Double Pica for titles, Barlow Semi Condensed for UI, tabular figures for every number. Touch targets at least 44 pt, text scales, motion respects the system setting, and state uses labels alongside colour. Never `$` for `✦` or `☀`.
+
+## 5. Live service handoff
+
+- Guest sign-in sends the device's current `utcOffsetMinutes` independently of notification permission.
+- The sync snapshot exposes `bottledStorm`, `ownedTrophies` and `pendingAdCompensations`. Use `selectBottledStorm` and `selectOwnedTrophies` across server and demo play. Move actions take numbered beds in both modes. Server moves resolve the destination bed ID and journal the mutation.
+- `telemetry.enqueue(event, mode)` validates events for server play. The layout flushes on foreground, background, 20 queued events or 15 seconds. `POST /v1/telemetry` accepts `{ events }` with up to 100 entries and returns `{ accepted, rejected }`. Both counts resolve the batch. Transport failures back off, and the server deduplicates retries by canonical event content.
+- Season Pass offers require the current season window, the free-track tier and the server's `offerEligibility.seasonPass` flag.
+
+### Rewarded ads
+
+`useRewardedAd(placement, plantId?)` exposes availability, status, errors, test unit status and `show()`. Supply the plant ID for an Incubator boost. The adapter starts the SDK lazily and requests non-personalized ads. It forwards the server's SSV data verbatim and persists earned completions before submitting them. The server grants rewards after verification. Compensation acknowledgements are queued after the toast appears.
+
+Set `ADMOB_ANDROID_APP_ID` or `EXPO_PUBLIC_ADMOB_ANDROID_APP_ID`, and `EXPO_PUBLIC_ADMOB_IOS_APP_ID` for the config plugin. Configure rewarded units with `EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_AD_UNIT_ID` and `EXPO_PUBLIC_ADMOB_IOS_REWARDED_AD_UNIT_ID`, or use `EXPO_PUBLIC_ADMOB_REWARDED_AD_UNIT_ID` as the shared fallback. Empty configuration uses Google's public sample app and rewarded unit IDs. Test units exercise ad display. Reward delivery requires a server-configured SSV callback and a matching AdMob unit.
+
+### Replay worker
+
+The authenticated adapter checks `GET /v1/replays/export/capabilities` for availability and quota, then sends `ReplayRenderRequest` to `POST /v1/replays/export` to start or resume a job. Poll `GET /v1/replays/export/:jobId` until the job is ready or failed. The status route accepts `?code=…` for shared access. Retrying posts the same strike log so the server can resume an existing job or requeue a failure.

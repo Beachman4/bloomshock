@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">
+  <title>Cut mark</title>
+  <defs>
+    <linearGradient id="blade" gradientUnits="userSpaceOnUse" x1="170" y1="756" x2="842" y2="235">
+      <stop offset="0" stop-color="#80b9b4" stop-opacity="0"/>
+      <stop offset="0.3333" stop-color="#7fa5b6" stop-opacity=".52"/>
+      <stop offset="0.6667" stop-color="#b4dddd" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#e0fbff" stop-opacity=".13"/>
+    </linearGradient>
+    <linearGradient id="bladeEdge" gradientUnits="userSpaceOnUse" x1="159" y1="761" x2="858" y2="225">
+      <stop offset="0" stop-color="#7fc4c8" stop-opacity=".1"/>
+      <stop offset="0.3333" stop-color="#ccffff" stop-opacity=".92"/>
+      <stop offset="0.6667" stop-color="#acdcd9" stop-opacity=".92"/>
+      <stop offset="1" stop-color="#e9fbff" stop-opacity=".1"/>
+    </linearGradient>
+  </defs>
+  <g id="layer-0-base">
+    <path d="M103 793Q411 417 899 201Q703 322 548 493L510 512L504 539Q343 683 103 793Z" fill="url(#blade)"/>
+    <path d="M184 746Q469 422 873 214Q672 359 536 484L503 509L482 534Q355 649 184 746Z" fill="url(#bladeEdge)"/>
+    <path d="M469 609L538 534Q619 464 716 393Q666 450 619 492L578 516L566 544Z" fill="url(#bladeEdge)" opacity=".79"/>
+  </g>
+  <g id="layer-1-veins">
+    <path d="M149 767Q299 598 487 447M541 404Q686 302 849 232" fill="none" stroke="#5ff2e0" stroke-width="36" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".16" data-blend="screen"/>
+    <path d="M149 767Q299 598 487 447M541 404Q686 302 849 232" fill="none" stroke="#5ff2e0" stroke-width="18" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".36" data-blend="screen"/>
+    <path d="M149 767Q299 598 487 447M541 404Q686 302 849 232" fill="none" stroke="#ccefed" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" data-blend="screen"/>
+  </g>
+  <g id="layer-2-specular">
+    <path d="M256 672Q386 540 507 450M558 413Q651 344 751 290" fill="none" stroke="#e9fbff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".72" data-blend="screen"/>
+    <path d="M759 285L825 242" fill="none" stroke="#e9fbff" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".58" data-blend="screen"/>
+  </g>
+</svg>
