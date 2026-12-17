@@ -1,7 +1,7 @@
 ﻿import { RAID, WEATHER, editQuietHours, type QuietHours } from '@bloomshock/engine';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Linking, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { alertRarities, updateDevicePreferences, useDevicePreferences } from '../conservatory/preferences';
 import { api, gardenStore, useGarden } from '../game/native-store';
 import { DAY_MS } from '../game/weather';
@@ -11,6 +11,36 @@ import { displayName } from '../renderer/species';
 import { AlertPreferences } from '../social/AlertPreferences';
 import { Body, Button, Label, Notice, Panel, Screen, Title } from '../ui';
 import { colors, fonts } from '../theme';
+
+type VolumeKey = 'masterVolume' | 'sfxVolume' | 'ambienceVolume';
+
+function VolumeControl({ label, setting }: { label: string; setting: VolumeKey }) {
+  const value = useDevicePreferences(state => Math.round(state[setting] * 100));
+  const adjust = (step: number) => {
+    const current = Math.round(useDevicePreferences.getState()[setting] * 10);
+    updateDevicePreferences({ [setting]: (current + step) / 10 });
+  };
+  return <View style={styles.toggle}>
+    <View accessible accessibilityRole="adjustable" accessibilityLabel={label}
+      accessibilityValue={{ min: 0, max: 100, now: value, text: value + '%' }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={({ nativeEvent }) => {
+        if (nativeEvent.actionName === 'increment') adjust(1);
+        if (nativeEvent.actionName === 'decrement') adjust(-1);
+      }} style={[styles.fill, styles.volumeLabel]}>
+      <Body>{label}</Body>
+      <Label>{value}%</Label>
+    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel={'Decrease ' + label.toLowerCase()}
+      accessibilityState={{ disabled: value === 0 }} disabled={value === 0} style={styles.volumeButton} onPress={() => adjust(-1)}>
+      <Body muted={value === 0}>{'\u2212'}</Body>
+    </Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={'Increase ' + label.toLowerCase()}
+      accessibilityState={{ disabled: value === 100 }} disabled={value === 100} style={styles.volumeButton} onPress={() => adjust(1)}>
+      <Body muted={value === 100}>+</Body>
+    </Pressable>
+  </View>;
+}
 
 function timeLabel(minute: number) {
   return String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0');
@@ -129,6 +159,15 @@ export default function SettingsRoute() {
       {(online ? alertRarities.slice(0, 3) : alertRarities).map(rarity => localAlert(displayName(rarity), 'rarity:' + rarity))}
       {online && <Body muted>The server currently sends rarity-filtered alerts for Mythic and Prismatic Bell Jar seeds.</Body>}
     </Panel>
+    <Panel heading="Sound">
+      {toggleRow('All sound', preferences.soundEnabled, soundEnabled => updateDevicePreferences({ soundEnabled }))}
+      <VolumeControl label="Master volume" setting="masterVolume" />
+      {toggleRow('Effects', preferences.sfxEnabled, sfxEnabled => updateDevicePreferences({ sfxEnabled }))}
+      <VolumeControl label="Effects volume" setting="sfxVolume" />
+      {toggleRow('Ambience', preferences.ambienceEnabled, ambienceEnabled => updateDevicePreferences({ ambienceEnabled }))}
+      <VolumeControl label="Ambience volume" setting="ambienceVolume" />
+      <Body muted>Sound follows your phone's silent and Do Not Disturb modes.</Body>
+    </Panel>
     <Panel heading="Display and privacy">
       {toggleRow('Reduced motion', preferences.reducedMotion, enabled => updateDevicePreferences({ reducedMotion: enabled }))}
       {online ? toggleRow('Private profile', privacy ?? profile?.privacyEnabled ?? false, togglePrivacy, busy || !profile) :
@@ -145,6 +184,9 @@ export default function SettingsRoute() {
 
 const styles = StyleSheet.create({
   toggle: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: 10 },
+  volumeLabel: { minHeight: 48, justifyContent: 'center' },
+  volumeButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 1,
+    borderColor: colors.trace, borderRadius: 6, backgroundColor: colors.deep },
   timeRow: { flexDirection: 'row', gap: 10 },
   fill: { flex: 1 },
   input: { minHeight: 48, fontFamily: fonts.body, fontSize: 20, fontVariant: ['tabular-nums'], color: colors.text,

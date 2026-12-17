@@ -1,6 +1,7 @@
 import { BELL_JAR, bellJarPrice } from '@bloomshock/engine';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
+import { useScreenAudio } from '../audio/useAudio';
 import { StyleSheet, View } from 'react-native';
 import type { ShopEpoch, ShopSlot } from '../game/model';
 import { gardenStore, useGarden } from '../game/native-store';
@@ -29,6 +30,7 @@ export function SeedExchange() {
 }
 
 function ScopedExchange() {
+  const sound = useScreenAudio();
   const params = useLocalSearchParams<{ expired?: string; dropExpired?: string; bellJar?: string }>();
   const router = useRouter();
   const expired = params.expired === '1' || params.expired === 'true' || params.dropExpired === '1';
@@ -85,6 +87,7 @@ function ScopedExchange() {
     setBusy(true);
     setMessage('');
     const key = exchangeKey(accountId, offer.epoch, offer.slot.slot);
+    const alreadyOwned = !offline && storage.getString(key) === 'owned';
     try {
       const receipt = await current.dispatch(offer.reservationId
         ? { type: 'buyBellJar', reservationId: offer.reservationId, useVoucher: offer.voucher === true }
@@ -104,6 +107,7 @@ function ScopedExchange() {
           void gardenStore.getState().sync();
         }
       }
+      if (!alreadyOwned) sound(['shop_buy']);
       setClaimed(items => ({ ...items, [key]: 'Owned' }));
       setRetry(previous => previous?.accountId === accountId && previous.offline === offline ? undefined : previous);
       setMessage(`${displayName(seedArt(offer.slot))} added to ${offline ? 'your offline' : 'your'} seed inventory.`);
@@ -146,12 +150,12 @@ function ScopedExchange() {
         <Button label={status ?? <>Buy · <CurrencyGlyph kind="suncoins" /> {slot.price.toLocaleString()}</>} variant="secondary" compact
           accessibilityLabel={status ?? `Buy ${displayName(art)} for ${slot.price.toLocaleString()} Suncoins`}
           {...(unaffordable ? { accessibilityHint: 'Insufficient Suncoins' } : {})}
-          disabled={!!status || unaffordable || !ready || busy || state.pending || canRetry} onPress={() => void purchase(offer)} />
+          cue={false} disabled={!!status || unaffordable || !ready || busy || state.pending || canRetry} onPress={() => void purchase(offer)} />
       </View>
       {lockedPrice !== undefined && !offline && !status &&
         <Button label={<>Use Guild Voucher · <CurrencyGlyph kind="suncoins" /> {bellJarPrice(lockedPrice, true).toLocaleString()}</>} variant="quiet"
           disabled={bellJarPrice(lockedPrice, true) > balance || !ready || busy || state.pending || canRetry}
-          onPress={() => void purchase({ ...offer, voucher: true })} />}
+          cue={false} onPress={() => void purchase({ ...offer, voucher: true })} />}
     </View>;
   }
 

@@ -265,7 +265,7 @@ export function RaidVines({ game, now, reveals, reserve, busy, compact, paused =
       </Body>}
       <Body style={compact && styles.detail}>Cut deeper to grow your haul, or escape before tripping a trap.</Body>
       {compact ? <RaidTellLegend ready={ready} art={previewArt} /> : <Body muted>Tells can mislead. Decoys cost a cut. Traps lose the haul.</Body>}
-      {onRun && <Button label="Run now" variant="secondary" disabled={Boolean(busy) || expired} onPress={onRun} />}
+      {onRun && <Button cue={false} label="Run now" variant="secondary" disabled={Boolean(busy) || expired} onPress={onRun} />}
     </View>
   </View>;
 }

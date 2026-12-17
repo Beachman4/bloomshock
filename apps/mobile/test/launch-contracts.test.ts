@@ -147,6 +147,32 @@ describe('rewarded ads', () => {
     expect(ads.snapshot().status).toBe('dismissed');
   });
 
+  it.each(['earned', 'dismissed', 'failed'] as const)('signals reward audio only after an earned ad closes (%s)', async outcome => {
+    let opened!: () => void;
+    let finish!: () => void;
+    const showing = new Promise<void>(resolve => { opened = resolve; });
+    const present: RewardedAdAdapter['present'] = async (_placement, _options, callbacks) => {
+      callbacks.shown();
+      if (outcome !== 'dismissed') { callbacks.earned(); callbacks.earned(); }
+      opened();
+      await new Promise<void>(resolve => { finish = resolve; });
+      if (outcome === 'failed') throw new Error('SDK error');
+    };
+    const onClosed = vi.fn();
+    const api = makeApi(async url => Response.json(pathOf(url) === '/v1/ads/start' ? attempt :
+      { attempt_id: attempt.attempt_id, status: 'client_completed' }));
+    const ads = createRewardedAds(api, memoryStorage(), () => 'key',
+      { testUnits: () => true, unavailableReason: () => undefined, present }, () => 'account', vi.fn(),
+      () => onClosed(ads.snapshot().presenting));
+    const completion = ads.show('harvest_bonus');
+    await showing;
+    expect(onClosed).not.toHaveBeenCalled();
+    finish();
+    await completion;
+    if (outcome === 'earned') expect(onClosed).toHaveBeenCalledExactlyOnceWith(false);
+    else expect(onClosed).not.toHaveBeenCalled();
+  });
+
   it('persists an earned reward across a restart and retries the exact attempt when signed in', async () => {
     const storage = memoryStorage();
     const present: RewardedAdAdapter['present'] = async (_placement, _options, callbacks) => { callbacks.earned(); callbacks.earned(); };

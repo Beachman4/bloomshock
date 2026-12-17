@@ -1,6 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 import { useCallback, useSyncExternalStore } from 'react';
 import type { AdPlacement } from '@bloomshock/telemetry';
+import { getAudio } from '../audio/manager';
 import { api, gardenStore, useGarden } from '../game/native-store';
 import { storage } from '../platform/native-storage';
 import { nativeRewardedAd } from './native-adapter';
@@ -10,7 +11,7 @@ export const rewardedAds = createRewardedAds(api, storage, randomUUID, nativeRew
   const state = gardenStore.getState();
   const account = api.authenticatedAccountId;
   return state.mode === 'server' && state.connection === 'online' && state.server?.accountId === account ? account : undefined;
-}, () => gardenStore.getState().refreshAfterNotification());
+}, () => gardenStore.getState().refreshAfterNotification(), () => getAudio()?.playAdReward());
 
 export function retryAdDelivery() {
   void rewardedAds.flushCompletions().catch(() => undefined);

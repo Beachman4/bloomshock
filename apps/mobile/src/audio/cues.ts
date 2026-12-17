@@ -1,0 +1,62 @@
+type Category = 'ui' | 'gameplay' | 'fanfare' | 'ambience';
+
+interface Cue {
+  readonly file: string;
+  readonly asset: () => number;
+  readonly category: Category;
+  readonly gain: number;
+  readonly interval: number;
+  readonly voices: number;
+  readonly priority: number;
+  readonly fallbackDuration: number;
+  readonly maxDuration?: number;
+  readonly freshPolicy?: boolean;
+}
+
+function cue(file: string, asset: () => number, category: Category, gain: number, interval: number,
+  voices: number, priority: number, fallbackDuration: number, limit?: { maxDuration?: number; freshPolicy: boolean }): Cue {
+  return { file: file + '.wav', asset, category, gain, interval, voices, priority, fallbackDuration, ...limit };
+}
+
+const cloche = () => require('../../assets/audio/cloche_place.wav');
+const shatter = () => require('../../assets/audio/plant_shatter.wav');
+
+export const cues = {
+  ambience_rain_glass: cue('ambience_rain_glass', () => require('../../assets/audio/ambience_rain_glass.wav'), 'ambience', .21, 0, 1, 0, 7846),
+  weather_thunder: cue('weather_thunder', () => require('../../assets/audio/weather_thunder.wav'), 'gameplay', .58, 900, 1, 3, 6288, { freshPolicy: true }),
+  weather_wet: cue('weather_wet', () => require('../../assets/audio/weather_wet.wav'), 'gameplay', .55, 900, 1, 3, 587),
+  weather_frost: cue('weather_frost', () => require('../../assets/audio/weather_frost.wav'), 'gameplay', .58, 900, 1, 3, 1168),
+  weather_blood_moon: cue('weather_blood_moon', () => require('../../assets/audio/weather_blood_moon.wav'), 'gameplay', .66, 900, 1, 4, 4400,
+    { freshPolicy: true }),
+  weather_aurora: cue('weather_aurora', () => require('../../assets/audio/weather_aurora.wav'), 'gameplay', .62, 900, 1, 4, 1980),
+  storm_lightning: cue('storm_lightning', () => require('../../assets/audio/storm_lightning.wav'), 'gameplay', .69, 95, 2, 5, 1600),
+  reaction_conducted: cue('reaction_conducted', () => require('../../assets/audio/reaction_conducted.wav'), 'gameplay', .65, 130, 1, 5, 1060),
+  reaction_generic: cue('reaction_generic', () => require('../../assets/audio/reaction_generic.wav'), 'gameplay', .58, 130, 1, 4, 1771),
+  reaction_eclipse: cue('reaction_eclipse', () => require('../../assets/audio/reaction_eclipse.wav'), 'gameplay', .71, 180, 1, 6, 1850),
+  jar_uncork: cue('jar_uncork', () => require('../../assets/audio/jar_uncork.wav'), 'gameplay', .60, 160, 1, 4, 880),
+  multiplier_pop: cue('multiplier_pop', () => require('../../assets/audio/multiplier_pop.wav'), 'gameplay', .63, 150, 1, 5, 1250),
+  garden_plant: cue('garden_plant', () => require('../../assets/audio/garden_plant.wav'), 'gameplay', .62, 80, 1, 3, 822),
+  garden_move: cue('cloche_place', cloche, 'gameplay', .55, 80, 1, 3, 860),
+  cloche_place: cue('cloche_place', cloche, 'gameplay', .65, 100, 1, 4, 860),
+  raid_vine_snip: cue('raid_vine_snip', () => require('../../assets/audio/raid_vine_snip.wav'), 'gameplay', .60, 55, 3, 3, 980),
+  raid_siren: cue('raid_siren', () => require('../../assets/audio/raid_siren.wav'), 'fanfare', .78, 1500, 1, 10, 3419,
+    { maxDuration: 3000, freshPolicy: true }),
+  plant_shatter: cue('plant_shatter', shatter, 'gameplay', .76, 95, 2, 8, 1845),
+  raid_shatter: cue('plant_shatter', shatter, 'gameplay', .76, 110, 1, 8, 1845),
+  raid_trap_alarm: cue('raid_trap_alarm', () => require('../../assets/audio/raid_trap_alarm.wav'), 'fanfare', .76, 200, 1, 8, 973),
+  raid_flee: cue('raid_flee', () => require('../../assets/audio/raid_flee.wav'), 'gameplay', .65, 250, 1, 6, 1350),
+  shield_up: cue('shield_up', () => require('../../assets/audio/shield_up.wav'), 'gameplay', .65, 200, 1, 5, 1841),
+  ui_tap: cue('ui_tap', () => require('../../assets/audio/ui_tap.wav'), 'ui', .33, 60, 3, 1, 587),
+  ui_tab: cue('ui_tab', () => require('../../assets/audio/ui_tab.wav'), 'ui', .36, 80, 2, 2, 856),
+  ui_open: cue('ui_open', () => require('../../assets/audio/ui_open.wav'), 'ui', .35, 120, 1, 2, 637),
+  ui_close: cue('ui_close', () => require('../../assets/audio/ui_close.wav'), 'ui', .32, 120, 1, 2, 680),
+  shop_buy: cue('shop_buy', () => require('../../assets/audio/shop_buy.wav'), 'gameplay', .62, 180, 1, 5, 860),
+  harvest_coins: cue('harvest_coins', () => require('../../assets/audio/harvest_coins.wav'), 'gameplay', .65, 90, 2, 5, 885),
+  hatch_crack: cue('hatch_crack', () => require('../../assets/audio/hatch_crack.wav'), 'gameplay', .63, 180, 1, 5, 728),
+  hatch_fanfare: cue('hatch_fanfare', () => require('../../assets/audio/hatch_fanfare.wav'), 'fanfare', .76, 400, 1, 8, 2271),
+  hatch_mythic: cue('hatch_mythic', () => require('../../assets/audio/hatch_mythic.wav'), 'fanfare', .84, 500, 1, 9, 3955, { freshPolicy: true }),
+  ftue_reveal: cue('ftue_reveal', () => require('../../assets/audio/ftue_reveal.wav'), 'gameplay', .56, 160, 1, 4, 1700),
+  reward_comp: cue('reward_comp', () => require('../../assets/audio/reward_comp.wav'), 'fanfare', .75, 350, 1, 7, 1500, { freshPolicy: true }),
+} as const satisfies Record<string, Cue>;
+
+export type CueId = keyof typeof cues;

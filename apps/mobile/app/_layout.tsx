@@ -4,6 +4,7 @@ import { StatusBar } from 'react-native';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
+import { useAudioLifecycle } from '../src/audio/useAudio';
 import { CompensationToast } from '../src/ads/CompensationToast';
 import { retryAdDelivery } from '../src/ads/useRewardedAd';
 import { gardenStore, telemetryDelivery } from '../src/game/native-store';
@@ -19,6 +20,7 @@ void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 export const unstable_settings = { initialRouteName: '(tabs)' };
 
 export default function Layout() {
+  useAudioLifecycle();
   const routed = useColdStart();
   useGameFonts();
   const [renderArt, setRenderArt] = useState(false);

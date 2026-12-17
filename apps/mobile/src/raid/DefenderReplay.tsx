@@ -1,6 +1,8 @@
 import { RAID } from '@bloomshock/engine';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { raidCutCues } from '../audio/events';
+import { useAudioFocus, useScreenAudio } from '../audio/useAudio';
 import { colors } from '../theme';
 import { Body, Button, Label } from '../ui';
 import type { RaidReplay } from './controller';
@@ -8,6 +10,9 @@ import type { RaidReplay } from './controller';
 export function DefenderReplay({ replay, autoplay = false }: { replay: RaidReplay; autoplay?: boolean }) {
   const [start, setStart] = useState<number | null>(() => autoplay ? Date.now() : null);
   const [now, setNow] = useState(Date.now);
+  const sound = useScreenAudio();
+  const audible = useAudioFocus();
+  const [listening, setListening] = useState(false);
   const duration = RAID.replaySeconds * 1_000;
   const elapsed = start === null ? 0 : Math.min(duration, Math.max(0, now - start));
   const visible = start !== null;
@@ -21,6 +26,16 @@ export function DefenderReplay({ replay, autoplay = false }: { replay: RaidRepla
     return () => clearInterval(timer);
   }, [start, duration]);
   const cutCount = Math.floor(elapsed * (replay.cuts.length + 1) / duration);
+  const heard = useRef({ count: 0, audible });
+  useEffect(() => {
+    if (!listening) return;
+    const current = Math.min(replay.cuts.length, cutCount);
+    const previous = heard.current;
+    heard.current = { count: current, audible };
+    if (!audible || !previous.audible || current <= previous.count) return;
+    const trap = replay.cutOutcomes?.[current - 1] === 'trap' || (replay.trapped && current === replay.cuts.length);
+    sound(raidCutCues(trap ? 'trap' : undefined));
+  }, [cutCount, replay, listening, audible, sound]);
   return <View style={styles.frame}>
     <Label>Defender replay · {RAID.replaySeconds}s</Label>
     {visible && <>
@@ -33,7 +48,13 @@ export function DefenderReplay({ replay, autoplay = false }: { replay: RaidRepla
         : cutCount ? 'Cut ' + Math.min(cutCount, replay.cuts.length) : 'The attacker approaches'}</Body>
     </>}
     {(!visible || elapsed >= duration) && <Button label={visible ? 'Replay again' : 'Watch ' + RAID.replaySeconds + 's replay'}
-      variant="secondary" onPress={() => { const time = Date.now(); setNow(time); setStart(time); }} />}
+      variant="secondary" onPress={() => {
+        const time = Date.now();
+        heard.current = { count: 0, audible };
+        setListening(true);
+        setNow(time);
+        setStart(time);
+      }} />}
   </View>;
 }
 

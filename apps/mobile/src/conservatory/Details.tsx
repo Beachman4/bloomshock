@@ -74,7 +74,7 @@ export function BottleDetails({ bottle, jar, forecast, now, pending, perform, cl
       <Label>{displayName(jar.weather)} in storage</Label>
       <Countdown label="Bottle expires in" endsAtMs={jar.expiresAtMs} nowMs={now} />
     </> : <Button label="Capture current storm" disabled={pending || !forecast?.current || forecast.current.weather === 'clear' || usedToday}
-      onPress={() => perform({ type: 'captureBottle' })} />}
+      cue={false} onPress={() => perform({ type: 'captureBottle' })} />}
     {usedToday && !jar && <Body muted>Today's capture has been used.</Body>}
     {!jar && forecast?.current.weather === 'clear' && <Body muted>Wait for active storm weather to capture it.</Body>}
     <Label>Unleash from</Label>
@@ -84,7 +84,7 @@ export function BottleDetails({ bottle, jar, forecast, now, pending, perform, cl
     </View>
     {bottle === undefined && <Body muted>Jar status loads from your bottle activity.</Body>}
     <Button label="Unleash bottled storm" variant="secondary" disabled={pending || (!jar && bottle !== undefined)}
-      onPress={() => perform({ type: 'unleashBottle', wind }, close)} />
+      cue={false} onPress={() => perform({ type: 'unleashBottle', wind }, close)} />
   </>;
 }
 
@@ -240,7 +240,7 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
         disabled={state.pending || committed || (live && state.connection !== 'online')} />
       {move && (destinations.length ? <View style={styles.twoButtons}>{destinations.map(target =>
         <Button key={target.bedId} label={'Bed ' + target.number} variant="secondary" disabled={state.pending}
-          onPress={() => perform({ type: 'move', fromBed: bed.number, toBed: target.number }, close)} />)}
+          cue={false} onPress={() => perform({ type: 'move', fromBed: bed.number, toBed: target.number }, close)} />)}
       </View> : <Body muted>No open destination fits this specimen.</Body>)}
     </View>}
   </Sheet>;

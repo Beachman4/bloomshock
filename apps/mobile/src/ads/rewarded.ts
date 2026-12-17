@@ -13,7 +13,7 @@ export interface RewardedAdAdapter {
 }
 
 export type RewardedAdStatus = 'idle' | 'loading' | 'showing' | 'dismissed' | 'pending' | 'submitted' | 'error';
-export type RewardedAdState = { status: RewardedAdStatus; error: string | null; request: string | null };
+export type RewardedAdState = { status: RewardedAdStatus; error: string | null; request: string | null; presenting: boolean };
 
 export const rewardedAdRequest = (placement: AdPlacement, plantId?: string) =>
   JSON.stringify([placement, placement === 'incubator_boost' ? plantId : undefined]);
@@ -21,8 +21,9 @@ export const rewardedAdRequest = (placement: AdPlacement, plantId?: string) =>
 export const compensationMessage = "We caught a delivery hiccup on your ad reward \u2014 it's been credited!";
 
 export function createRewardedAds(api: ApiClient, storage: StringStorage, nextId: () => string,
-  adapter: RewardedAdAdapter, activeAccount: () => string | undefined, refresh: () => void) {
-  let state: RewardedAdState = { status: 'idle', error: null, request: null };
+  adapter: RewardedAdAdapter, activeAccount: () => string | undefined, refresh: () => void,
+  onRewardedAdClosed?: () => void) {
+  let state: RewardedAdState = { status: 'idle', error: null, request: null, presenting: false };
   const listeners = new Set<() => void>();
   const publish = (status: RewardedAdStatus, error: string | null = null) => {
     state = { ...state, status, error };
@@ -136,7 +137,10 @@ export function createRewardedAds(api: ApiClient, storage: StringStorage, nextId
         if (attempt.expiresAt <= api.clock.now()) throw new Error('This ad attempt expired. Try again.');
         let completion: Promise<void> | undefined;
         await adapter.present(placement, { userId: account, customData: attempt.customData }, {
-          shown: () => publish('showing'),
+          shown: () => {
+            state = { ...state, presenting: true };
+            publish('showing');
+          },
           earned: () => {
             if (earnedId) return;
             add('earned', account, [attempt.id]);
@@ -145,9 +149,14 @@ export function createRewardedAds(api: ApiClient, storage: StringStorage, nextId
             publish('pending');
             completion = flushCompletions().catch(() => undefined);
           },
+        }).finally(() => {
+          if (!state.presenting) return;
+          state = { ...state, presenting: false };
+          listeners.forEach(listener => listener());
         });
         if (!earnedId) publish('dismissed');
         else {
+          try { onRewardedAdClosed?.(); } catch { /* Audio is optional. */ }
           await completion;
           if (read('earned', account).includes(earnedId)) await flushCompletions().catch(() => undefined);
           publish(read('earned', account).includes(earnedId) ? 'pending' : 'submitted');

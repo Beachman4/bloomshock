@@ -8,6 +8,9 @@ import {
 } from '@bloomshock/engine';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, AppState, Platform, Pressable, Share, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { stormCues, weatherCue } from '../audio/events';
+import { playCue } from '../audio/manager';
+import { useAudioFocus, useScreenAudio } from '../audio/useAudio';
 import { api, gardenStore, serverClock, useGarden } from '../game/native-store';
 import { ApiError, record, type ApiPath } from '../net/api';
 import { track } from '../net/track';
@@ -26,7 +29,7 @@ import { Body, Button, CurrencyGlyph, formatCountdown, Icon, Label, Notice, Scre
 import { surfaceFills } from '../ui/surface';
 import { prepareStormImages, StormBoard, StormTray, useStormArtWarmup, weatherNames, windNames } from './Board';
 import {
-  beginPracticePlacement, chooseArchive, confirmedDailyShare, decodeArchived, decodeRankedStorm, effectiveThreats, forecastThreatSteps, placePractice, placementsFromBoard,
+  beginPracticePlacement, chooseArchive, confirmedDailyShare, decodeArchived, decodeRankedStorm, decisionMs, effectiveThreats, forecastThreatSteps, placePractice, placementsFromBoard,
   nextTrayPiece, putPiece, restorePractice, revealPractice, rankedPhase, runOutcome, scorePractice, skipEmptyPractice, stormOutcome, stormTiming, tray,
   type ArchivedStorm, type RankedStormView, type StormResult,
 } from './controller';
@@ -77,6 +80,8 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
   competition?: CompetitionPractice;
 }) {
   const router = useRouter();
+  const audible = useAudioFocus();
+  const sound = useScreenAudio();
   const params = useLocalSearchParams<{ entryTicket?: string; fromArchive?: string }>();
   const mode = useGarden(state => state.mode);
   const step = useGarden(state => state.demo.ftue.step);
@@ -169,6 +174,31 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
     [ranked?.board, phase, practicePlacements]);
   const storm = timing && active?.forecast[timing.index];
   const currentResult = phase === 'resolution' && timing ? active?.storms[timing.index] : undefined;
+  const audioRun = ranked?.attemptId ?? (practice ? [practice.seed, practice.revealedAtMs].join(':') : undefined);
+  const audioFrame = useRef<{ run: typeof audioRun; audible: boolean; index: number | undefined; phase: typeof phase;
+    resolved: boolean; live: boolean; result: boolean }>(undefined);
+  useEffect(() => {
+    const previous = audioFrame.current;
+    const same = Boolean(audible && previous?.audible && audioRun && previous.run === audioRun);
+    const live = audible && phase !== undefined && phase !== 'complete';
+    audioFrame.current = { run: audioRun, audible, index: timing?.index, phase, resolved: !!currentResult,
+      live: live || Boolean(same && previous?.live), result: !!result };
+    if (!same || !previous || !timing) return;
+    if (phase === 'decision' && (previous.index !== timing.index || previous.phase !== 'decision') &&
+        liveNow >= timing.decisionEnds - decisionMs && liveNow - (timing.decisionEnds - decisionMs) < 1500) {
+      const cue = weatherCue(storm?.weather);
+      if (cue) playCue(cue);
+    }
+    if (currentResult && (!previous.resolved || timing.index !== previous.index) &&
+        liveNow - timing.decisionEnds < 1800) {
+      const cues = stormCues(currentResult.events);
+      if (currentResult.harvested.length) cues.push('harvest_coins');
+      sound(cues, 0, 230);
+    }
+    if (phase === 'complete' && result && !previous.result && previous.live) {
+      sound([result.medal === 'No Medal' ? 'ui_open' : 'reward_comp'], 120);
+    }
+  }, [audioRun, audible, phase, timing?.index, currentResult, result, storm?.weather, sound]);
   const placementBoard = phase === 'placement' ? practice?.placement ?? ranked?.board : undefined;
   const forecast = active?.forecast;
   const [preview, setPreview] = useState<{ board: typeof placementBoard; forecast: typeof forecast;
@@ -451,11 +481,17 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
       return;
     }
     if (op.current || placementUncertain) return;
+    const prior = placements.find(item => item.pieceId === piece);
+    const cue = prior ? 'garden_move' : 'garden_plant';
+    const changed = !prior || prior.cell !== cell || (prior.redirect !== undefined && prior.redirect !== redirect);
     const next = putPiece(placements, piece, cell, redirect);
     try {
       dailyStormBoard(next);
       if (ranked) void rankedRequest('placement', { placements: next }).then(view => {
-        if (view?.phase === 'placement') setSelected(nextTrayPiece(placementsFromBoard(view.board)));
+        if (view?.phase === 'placement') {
+          setSelected(nextTrayPiece(placementsFromBoard(view.board)));
+          if (changed) sound([cue]);
+        }
       });
       else if (practice) {
         const time = Date.now();
@@ -464,6 +500,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
         savePractice(placePractice(started, next, time));
         setPlacements(next);
         setSelected(nextTrayPiece(next));
+        if (changed) sound([cue]);
       }
       setError('');
     } catch (failure) { setError(explain(failure)); }

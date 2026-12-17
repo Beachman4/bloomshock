@@ -6,6 +6,9 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { WEATHER, type Wind } from '@bloomshock/engine';
+import { stormCues, strikeCues, weatherCue } from '../audio/events';
+import { playCue } from '../audio/manager';
+import { useAmbience, useAudioFocus, useScreenAudio } from '../audio/useAudio';
 import { api, gardenStore, useGarden } from '../game/native-store';
 import type { Seed } from '../game/model';
 import type { GardenAction } from '../game/local-garden';
@@ -76,6 +79,10 @@ export function ConservatoryScreen() {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const router = useRouter();
   const reducedMotion = useReducedMotion();
+  const ftueComplete = selectFtueComplete(state);
+  useAmbience(ftueComplete);
+  const audible = useAudioFocus();
+  const sound = useScreenAudio();
   const [page, setPage] = useState<Page>();
   const [error, setError] = useState('');
   const [shattered, setShattered] = useState(false);
@@ -111,6 +118,18 @@ export function ConservatoryScreen() {
   const unlockedKey = garden?.beds.map(bed => bed.cell).join(',');
   const unlocked = useMemo(() => unlockedKey === undefined ? undefined : unlockedKey ? unlockedKey.split(',').map(Number) : [], [unlockedKey]);
   const forecast = selectForecast(state);
+  const current = forecast?.current;
+  const weatherSource = offline ? demo.userId : state.server?.accountId;
+  const weatherAudio = useRef<{ audible: boolean; source: typeof weatherSource; weather: typeof current }>(undefined);
+  useEffect(() => {
+    const previous = weatherAudio.current;
+    weatherAudio.current = { audible, source: weatherSource, weather: current };
+    if (!audible || !previous?.audible || previous.source !== weatherSource || !previous.weather ||
+        !current || previous.weather.weather === current.weather || previous.weather.startsAtMs >= current.startsAtMs ||
+        Math.abs(gardenStore.getState().nowMs - current.startsAtMs) > 5000) return;
+    const cue = weatherCue(current.weather);
+    if (cue) playCue(cue);
+  }, [audible, weatherSource, current?.weather, current?.startsAtMs]);
   const seeds = selectSeeds(state);
   const prompt = selectPrompt(state);
   const jar = selectBellJar(state);
@@ -161,6 +180,30 @@ export function ConservatoryScreen() {
 
   const demoEvents = demo.events;
   const demoStrike = demoEvents.at(-1);
+  const serverCursor = state.server?.snapshot.cursor;
+  const liveSource = offline ? 'demo:' + demo.userId
+    : online && !state.server?.snapshot.catchingUp ? state.server?.accountId : undefined;
+  const strikeAudio = useRef<{ source: typeof liveSource; cursor: typeof serverCursor; log: typeof demoStrike; audible: boolean }>(undefined);
+  useEffect(() => {
+    const prior = strikeAudio.current;
+    strikeAudio.current = { source: liveSource, cursor: serverCursor, log: demoStrike, audible };
+    if (!audible || !liveSource || !prior?.audible || prior.source !== liveSource) return;
+    if (offline) {
+      if (demoStrike && demoStrike !== prior.log && Date.now() - demoStrike.atMs <= 2200) sound(stormCues(demoStrike.events));
+      return;
+    }
+    const previousCursor = prior.cursor;
+    if (previousCursor === undefined || serverCursor === undefined || previousCursor >= serverCursor) return;
+    const now = gardenStore.getState().nowMs;
+    const strikes = serverEvents.flatMap(event => {
+      if (event.topic !== 'garden.strike' || typeof event.id !== 'number' || event.id <= previousCursor ||
+          typeof event.createdAtMs !== 'number' || Math.abs(now - event.createdAtMs) > 3500) return [];
+      const data = record(event.payload);
+      return data ? [{ weather: data.weather, reaction: data.reaction, outcome: data.outcome,
+        depth: Array.isArray(data.strikes) ? data.strikes.length : 0 }] : [];
+    });
+    sound(strikeCues(strikes));
+  }, [audible, liveSource, offline, demoStrike, serverCursor, serverEvents, sound]);
   const feedback = useMemo(() => demoStrike ? strikeFeedback(demoStrike.events, String(demoStrike.atMs)) : undefined, [demoStrike]);
   useEffect(() => {
     if (!offline || !demoStrike || Date.now() - demoStrike.atMs > 2200) return;
@@ -184,7 +227,11 @@ export function ConservatoryScreen() {
     const target = targetId ? selectGarden(before)?.plants.find(item => item.plantId === targetId) : undefined;
     void before.dispatch(action).then(receipt => {
       success?.();
-      if (action.type === 'plant') setSeedId(undefined);
+      if (action.type === 'plant') { setSeedId(undefined); sound(['garden_plant']); }
+      if (action.type === 'move') sound(['garden_move']);
+      if (action.type === 'unleashBottle') playCue('jar_uncork');
+      if (action.type === 'captureBottle') sound(['cloche_place']);
+      if (action.type === 'buyBellJar') sound(['shop_buy']);
       if (action.type === 'harvest' || action.type === 'preserve' || (action.type === 'resolvePrompt' && action.choice === 'harvest')) {
         const after = gardenStore.getState();
         const local = after.demo.trophies.length > before.demo.trophies.length ? after.demo.trophies.at(-1) : undefined;
@@ -193,11 +240,15 @@ export function ConservatoryScreen() {
         const feedback = local ? { name, appraisal: local.appraisal, suncoins: after.demo.suncoins - before.demo.suncoins } :
           trophyFromReceipt(receipt, name);
         haptic('success');
+        const appraisalPop = target?.rarity === 'mythic' || target?.rarity === 'prismatic';
+        sound(appraisalPop
+          ? [action.type === 'preserve' ? 'cloche_place' : 'harvest_coins', 'multiplier_pop']
+          : [action.type === 'preserve' ? 'cloche_place' : 'harvest_coins']);
         if (feedback) { setTrophy(feedback); setPage('trophy'); }
       } else if (action.type === 'plant' || action.type === 'move') haptic('select');
     }).catch(value => setError(value instanceof Error ? value.message : 'Action unavailable.'))
       .finally(() => { inFlight.current = false; });
-  }, []);
+  }, [sound]);
 
   const plantAt = useCallback((seed: Seed, cell: number) => {
     const liveGarden = selectGarden(gardenStore.getState());
@@ -238,8 +289,7 @@ export function ConservatoryScreen() {
     if (reed) perform({ type: 'plant', bed: reed.bed, seedId: reed.seed.id, redirect: wind }, close);
   };
 
-  if (!selectFtueComplete(state)) return <Redirect href="/ftue" />;
-  const current = forecast?.current;
+  if (!ftueComplete) return <Redirect href="/ftue" />;
   const threat = current && current.weather !== 'clear' ? current : forecast?.exact.find(epoch => epoch.weather !== 'clear');
   const now = state.nowMs;
   const livePrompt = !page && prompt && declinedPrompt !== prompt.promptId ? prompt : null;

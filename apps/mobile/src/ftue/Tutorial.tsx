@@ -7,13 +7,16 @@ import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, TextInput,
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, interpolate, runOnJS, useAnimatedProps, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { raidCutCues, stormCues, weatherCue } from '../audio/events';
+import { playCue } from '../audio/manager';
+import { useAmbience, useAudioFocus, useLiveSiren, useScreenAudio } from '../audio/useAudio';
 import { HarvestHold } from '../conservatory/HarvestHold';
 import { useReducedMotion } from '../conservatory/preferences';
 import { FTUE_CONSIGNMENT_MS, FTUE_SIREN_MS, FTUE_WHAT_IF_MS,
   tutorialEclipseMultiplier, tutorialRaidReveals, tutorialRaidView, type FtueAction } from '../game/ftue';
 import type { GardenAction } from '../game/local-garden';
 import type { FtueStep } from '../game/model';
-import { useGarden } from '../game/native-store';
+import { gardenStore, useGarden } from '../game/native-store';
 import { selectForecast, selectFtueComplete } from '../game/store';
 import { MINUTE_MS } from '../game/weather';
 import { clearTutorialDestination, readTutorialDestination } from '../links/route-screen';
@@ -76,6 +79,10 @@ export default function Tutorial() {
   const [dailyEntry] = useState(() => storage.getString(dailyEntryAfterTutorialKey));
   const [landing, setLanding] = useState<CanvasDropPoint>();
   const reduced = useReducedMotion();
+  const complete = selectFtueComplete(state);
+  useAmbience(!complete);
+  const audible = useAudioFocus();
+  const sound = useScreenAudio();
   const [bloomReady, setBloomReady] = useState(false);
   const [firstStormFrame, setFirstStormFrame] = useState<'frost' | 'rain'>();
   const pullback = useSharedValue(0);
@@ -139,8 +146,38 @@ export default function Tutorial() {
   const dispatch = state.dispatch;
   const perform = useCallback((action: GardenAction) => {
     setError('');
-    void dispatch(action).catch(value => setError(value instanceof Error ? value.message : 'Action unavailable.'));
-  }, [dispatch]);
+    const before = gardenStore.getState().demo;
+    void dispatch(action).then(() => {
+      const after = gardenStore.getState().demo;
+      if (action.type === 'plant') { sound(['garden_plant']); return; }
+      if (action.type !== 'ftue') return;
+      const event = action.action;
+      const storm = after.events.at(-1);
+      const strikes = storm && storm !== before.events.at(-1) ? stormCues(storm.events) : [];
+      switch (event.kind) {
+        case 'plant': sound(['garden_plant']); break;
+        case 'first_storm': playCue('jar_uncork'); break;
+        case 'lightning': sound(['storm_lightning', ...strikes.filter(id => id !== 'storm_lightning')]); break;
+        case 'blood_moon': sound(['jar_uncork', 'weather_blood_moon', ...strikes]); break;
+        case 'siren_choice':
+          if (event.choice === 'harvest') sound(['harvest_coins', 'weather_aurora', ...strikes]);
+          break;
+        case 'harvest': sound(['harvest_coins', 'multiplier_pop']); break;
+        case 'leave_raid':
+          sound(after.suncoins > before.suncoins ? ['raid_flee', 'harvest_coins'] : ['raid_flee']);
+          break;
+        case 'cut': {
+          const raid = Object.values(after.ftue.raid?.raids ?? {})[0];
+          const cut = raid?.status === 'COMMITTED' ? raid.game?.vines[event.slot]?.kind
+            : raid?.status === 'RESOLVED' && raid.replay?.trapped ? 'trap' : undefined;
+          const cues = raidCutCues(cut);
+          if (after.suncoins > before.suncoins) cues.push('harvest_coins');
+          sound(cues);
+          break;
+        }
+      }
+    }).catch(value => setError(value instanceof Error ? value.message : 'Action unavailable.'));
+  }, [dispatch, sound]);
   const tutorial = useCallback((action: FtueAction) => perform({ type: 'ftue', action }), [perform]);
   const completeTutorial = useCallback(() => {
     setError('');
@@ -193,7 +230,6 @@ export default function Tutorial() {
   const countdownLength = step === 'siren' ? FTUE_SIREN_MS : step === 'what_if' ? FTUE_WHAT_IF_MS : FTUE_CONSIGNMENT_MS;
   const deadline = deadlineMs ?? 0;
   const countdown = formatCountdown(deadline, Math.max(state.nowMs, deadline - countdownLength));
-  const complete = selectFtueComplete(state);
   const destination = complete ? readTutorialDestination() : undefined;
   const pullBack = garden.unlockedBeds > 2 || garden.events.some(event => event.weather === 'blood_moon');
   useEffect(() => {
@@ -204,6 +240,20 @@ export default function Tutorial() {
     clearTutorialDestination();
     if (dailyEntry) storage.delete(dailyEntryAfterTutorialKey);
   }, [complete, dailyEntry]);
+  const previousStep = useRef({ step, audible, elapsedConsignment });
+  useEffect(() => {
+    const previous = previousStep.current;
+    previousStep.current = { step, audible, elapsedConsignment };
+    if (!audible || !previous.audible) return;
+    if ((previous.step !== step && (step === 'first_storm' || step === 'raid_ready' || step === 'consignment' ||
+         step === 'welcome_plant' || step === 'push')) ||
+        (step === 'consignment' && previous.step === step && !previous.elapsedConsignment && elapsedConsignment)) {
+      playCue('ftue_reveal');
+    }
+  }, [step, audible, elapsedConsignment]);
+
+  useLiveSiren(`tutorial:${garden.userId}:${deadline}`,
+    audible && step === 'siren' && deadline > state.nowMs && !reduced);
   useEffect(() => {
     if (step === 'siren') haptic('warning');
     if (step === 'aurora' || step === 'what_if') haptic('strike');
@@ -211,7 +261,11 @@ export default function Tutorial() {
       { duration: reduced ? 0 : 500 });
     if (step === 'aurora') {
       const timer = setTimeout(() => {
-        void state.dispatch({ type: 'ftue', action: { kind: 'aurora' } }).catch(() => undefined);
+        const before = gardenStore.getState().demo.events.at(-1);
+        void state.dispatch({ type: 'ftue', action: { kind: 'aurora' } }).then(() => {
+          const storm = gardenStore.getState().demo.events.at(-1);
+          if (storm && storm !== before) sound(['weather_aurora', ...stormCues(storm.events)]);
+        }).catch(() => undefined);
       }, 500);
       return () => clearTimeout(timer);
     }
@@ -220,14 +274,11 @@ export default function Tutorial() {
       const timer = setTimeout(() => setBloomReady(true), 500);
       return () => clearTimeout(timer);
     }
-  }, [step, pullBack, pullback, reduced, state.dispatch]);
+  }, [step, pullBack, pullback, reduced, state.dispatch, sound]);
   useEffect(() => {
     if (step !== 'siren') return;
     siren.value = reduced ? 0.24 : withRepeat(withTiming(0.50, { duration: 500 }), -1, true);
-    let stopSound: (() => void) | undefined;
-    let active = true;
-    if (!reduced) void import('../platform/siren').then(({ playSiren }) => { if (active) stopSound = playSiren(); });
-    return () => { active = false; stopSound?.(); cancelAnimation(siren); siren.value = 0; };
+    return () => { cancelAnimation(siren); siren.value = 0; };
   }, [step, reduced, siren]);
   useEffect(() => {
     if (!firstStormFrame || step !== 'lightning') return;
@@ -235,6 +286,14 @@ export default function Tutorial() {
       firstStormFrame === 'frost' ? 1200 : 550);
     return () => clearTimeout(timer);
   }, [firstStormFrame, step]);
+  const playedFrame = useRef<typeof firstStormFrame>(undefined);
+  useEffect(() => {
+    const previous = playedFrame.current;
+    const frame = step === 'lightning' ? firstStormFrame : undefined;
+    playedFrame.current = frame;
+    const cue = weatherCue(frame);
+    if (audible && frame !== previous && cue) playCue(cue);
+  }, [firstStormFrame, step, audible]);
   useEffect(() => {
     appraisalValue.value = reduced ? appraisal : withTiming(appraisal, { duration: 650 });
     return () => cancelAnimation(appraisalValue);
@@ -330,7 +389,7 @@ export default function Tutorial() {
         </>}
         {step === 'first_storm' && <>
           <Body style={styles.copy}><CurrencyGlyph kind="appraisal" /> shows your specimen’s trophy value. Open the Storm Jar to raise its Starlight Appraisal.</Body>
-          <Button label="Open Storm Jar" onPress={() => {
+          <Button cue={false} label="Open Storm Jar" onPress={() => {
             setFirstStormFrame('frost');
             haptic('strike');
             tutorial({ kind: 'first_storm' });
@@ -340,7 +399,7 @@ export default function Tutorial() {
           <Label style={styles.centerGold}>FROST ×{STRIKE_MATH.g[1]} → WET ×{STRIKE_MATH.g[2]}</Label>
           <Body style={styles.copy}>Each storm multiplies growth and raises appraisal. Frost and Wet stack, then Wet sets up Lightning.</Body>
           <Draggable reduced={reduced} onDrop={point => { if (!firstStormFrame) setLanding(point); }}>
-            <Button label="Lightning Jar · Strike Bed 1" disabled={Boolean(firstStormFrame)} onPress={() => {
+            <Button cue={false} label="Lightning Jar · Strike Bed 1" disabled={Boolean(firstStormFrame)} onPress={() => {
               haptic('strike');
               tutorial({ kind: 'lightning' });
             }} />
@@ -348,7 +407,7 @@ export default function Tutorial() {
         </>}
         {conducted && <>
           <ConductedBadge reduced={reduced} />
-          <Button label="Open Blood Jar" onPress={() => tutorial({ kind: 'blood_moon' })} />
+          <Button cue={false} label="Open Blood Jar" onPress={() => tutorial({ kind: 'blood_moon' })} />
         </>}
         {step === 'siren' && <>
           <Label style={styles.centerGold}>OVERLOAD ×{REACTION_CLASSES.good.appraisalMultiplier}</Label>
@@ -359,16 +418,16 @@ export default function Tutorial() {
             onHold={() => tutorial({ kind: 'siren_choice', choice: 'hold' })} />
         </>}
         {step === 'what_if' && <Body style={[styles.copy, styles.sirenTimer]}>Eclipse preview · {countdown}</Body>}
-        {step === 'harvest' && <Button label="Harvest Heirloom" disabled={!bloomReady} onPress={() => tutorial({ kind: 'harvest' })} />}
+        {step === 'harvest' && <Button cue={false} label="Harvest Heirloom" disabled={!bloomReady} onPress={() => tutorial({ kind: 'harvest' })} />}
         {step === 'north_wing' && <>
           <Body style={styles.center}>Bigger house. Bigger storms.</Body>
           <Button label="Use North Wing Key" onPress={() => tutorial({ kind: 'north_wing' })} />
         </>}
         {step === 'raid_ready' && <Button label="Start raid" onPress={() => tutorial({ kind: 'start_raid' })} />}
-        {step === 'raid' && <Button label="Run now" variant="secondary" onPress={() => tutorial({ kind: 'leave_raid' })} />}
+        {step === 'raid' && <Button cue={false} label="Run now" variant="secondary" onPress={() => tutorial({ kind: 'leave_raid' })} />}
         {step === 'consignment' && <Button label={elapsedConsignment ? 'Claim seeds' : 'Consignment opening'}
           disabled={!elapsedConsignment} onPress={() => tutorial({ kind: 'claim_consignment' })} />}
-        {step === 'welcome_plant' && garden.seeds.map(seed => <Button key={seed.id}
+        {step === 'welcome_plant' && garden.seeds.map(seed => <Button key={seed.id} cue={false}
           label={seed.growthOverrideMs ? 'Plant Accelerated Sprout · Bed 4' : 'Plant Welcome Mythic · Bed 3'}
           onPress={() => perform({ type: 'plant', seedId: seed.id, bed: seed.growthOverrideMs ? 4 : 3 })} />)}
         {step === 'push' && <>

@@ -6,6 +6,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, StyleSheet, View } from 'react-native';
+import type { CueId } from '../audio/cues';
+import { hatchCue } from '../audio/events';
+import { playCue } from '../audio/manager';
+import { useAudioFocus, useScreenAudio } from '../audio/useAudio';
 import { api, gardenStore, useGarden } from '../game/native-store';
 import { ApiError, ApiProtocolError, ApiUnavailableError } from '../net/api';
 import { definitiveStatus } from '../net/intents';
@@ -95,6 +99,11 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
   const [pending, setPending] = useState(() => offline ? undefined : readPending(pendingKey));
   const [stars, setStars] = useState(() => offline ? {} : readStars(starsKey));
   const inFlight = useRef(false);
+  const sound = useScreenAudio();
+  const audible = useAudioFocus();
+  const sounded = useRef(new Set<string>());
+  const revealSound = useRef<(() => void) | undefined>(undefined);
+  const pendingFanfare = useRef<{ cue: CueId; visibleAt: number }>(undefined);
   const disclosure = useQuery({
     queryKey: ['hatch-banner', accountId, disclosureGeneration, target],
     queryFn: ({ signal }) => api.request(target ? `/v1/gacha/disclosures?target=${encodeURIComponent(target)}` : '/v1/gacha/disclosures',
@@ -121,12 +130,33 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
     return () => clearTimeout(timer);
   }, [results, revealed, reduceMotion]);
 
+  useEffect(() => {
+    const next = pendingFanfare.current;
+    if (!next) return;
+    if (!audible) { pendingFanfare.current = undefined; return; }
+    if (revealed >= next.visibleAt) {
+      pendingFanfare.current = undefined;
+      revealSound.current = sound([next.cue], 240);
+    }
+  }, [audible, revealed, results, sound]);
+
   function updatePractice(next: HatchState) {
     storage.set(demoPracticeKey, JSON.stringify(next));
     setPractice(next);
   }
 
-  function reveal(pulls: readonly HatchPull[]) {
+  function reveal(pulls: readonly HatchPull[], id: string, replayed = false) {
+    pendingFanfare.current = undefined;
+    if (!replayed && !sounded.current.has(id)) {
+      sounded.current.add(id);
+      const fanfare = hatchCue(pulls.flatMap(pull => pull.refunded ? [] : [pull.rarity]));
+      if (fanfare && audible) {
+        const visibleAt = pulls.findIndex(pull => !pull.refunded &&
+          (fanfare === 'hatch_fanfare' || hatchCue([pull.rarity]) === fanfare)) + 1;
+        pendingFanfare.current = { cue: fanfare, visibleAt };
+        sound(['hatch_crack']);
+      }
+    }
     setRevealed(reduceMotion ? pulls.length : 1);
     setResults(pulls);
   }
@@ -158,6 +188,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
       if (offline) {
         if (intent.kind === 'craft') {
           updatePractice(craftMythic(practice, intent.target).state);
+          sound(['hatch_crack', 'hatch_mythic'], 0, 320);
           setMessage(`${petName(intent.target)} crafted in practice.`);
         } else {
           const next = resolveHatch(practice, {
@@ -165,7 +196,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
             probTableVersion: intent.probTableVersion, rosterVersion: intent.rosterVersion,
           }, [], Math.random);
           updatePractice(next.state);
-          reveal(next.receipt.pulls);
+          reveal(next.receipt.pulls, intent.key, next.replayed);
         }
       } else {
         setBalanceBlocked(true);
@@ -177,6 +208,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
           });
           if (receipt.target !== intent.target) throw new ApiProtocolError();
           rememberStars([{ petId: receipt.target, stars: receipt.stars }]);
+          sound(['hatch_crack', 'hatch_mythic'], 0, 320);
           setMessage(`${petName(receipt.target)} crafted · ★${receipt.stars}`);
           if (receipt.stars === GACHA.fusionCopies.length) setTarget(undefined);
         } else {
@@ -185,7 +217,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
           if (receipt.pulls.length !== body.count || receipt.rosterVersion !== body.rosterVersion ||
               receipt.probTableVersion !== body.probTableVersion) throw new ApiProtocolError();
           rememberStars(receipt.pulls.filter(pull => !pull.refunded));
-          reveal(receipt.pulls);
+          reveal(receipt.pulls, receipt.receiptId);
           if (receipt.target !== intent.target) setTarget(receipt.target ?? undefined);
         }
         storage.delete(pendingKey);
@@ -260,7 +292,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
         return <View key={count} style={styles.cost}>
           <Body><CurrencyText>{fundingLabel(funding, offline)}</CurrencyText>{funding.affordable ? '' : ' · insufficient balance'}</Body>
           <Button label={offline ? `Practice ${count === 1 ? '1 pull' : '10 pulls'}` : `Hatch ${count === 1 ? '1 companion' : '10 companions'}`}
-            compact disabled={!canAct || !funding.affordable}
+            compact cue={false} disabled={!canAct || !funding.affordable}
             onPress={() => void submit({ key: randomUUID(), kind: 'pull', target: banner.target, count,
               probTableVersion: banner.probTableVersion, rosterVersion: banner.rosterVersion })} />
         </View>;
@@ -310,7 +342,13 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
       {banner?.targets.map(id => <Button key={id} label={`${petName(id)}${id === chosen ? ' · selected' : ''}`}
         variant={id === chosen ? 'secondary' : 'quiet'} onPress={() => { setSelector(false); void refreshTarget(id); }} />)}
     </Sheet>
-    <Sheet visible={results.length > 0} title={offline ? 'Practice results' : 'Hatch results'} onClose={() => setResults([])}>
+    <Sheet visible={results.length > 0} title={offline ? 'Practice results' : 'Hatch results'} sound={false}
+      onClose={() => {
+        pendingFanfare.current = undefined;
+        revealSound.current?.();
+        playCue('ui_close');
+        setResults([]);
+      }}>
       {results.slice(0, revealed).map((pull, index) => <View style={styles.result} key={index}>
         {pull.refunded ? <Body><CurrencyText>{refundLabel(pull, offline) ?? 'Pull refunded'}</CurrencyText></Body> : <>
           <SpecimenImage artId={petArt(pull.petId, petArchetypes)} size={56} />

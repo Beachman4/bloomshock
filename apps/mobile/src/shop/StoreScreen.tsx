@@ -18,6 +18,7 @@ import { decodeCommerceProfile, decodeTotemActivation, decodeTotemReservation, s
 import { starterOffer } from './starter-offer';
 import { storage } from '../platform/native-storage';
 
+import { useScreenAudio } from '../audio/useAudio';
 import { useRewardedAd } from '../ads/useRewardedAd';
 import { bestValue, bundleBonus, dewdropPacks, featuredPackId, prestigeFootnote, totemFootnote } from './merchandising';
 import { StoreArtwork, type StoreArtworkTier } from './StoreArtwork';
@@ -87,6 +88,13 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
   const [submitted, setSubmitted] = useState<Record<string, boolean>>({});
   const [awaitingTotem, setAwaitingTotem] = useState<{ reservation: Reservation; transactionId: string }>();
   const inFlight = useRef(false);
+  const sound = useScreenAudio();
+  const sounded = useRef(new Set<string>());
+  const confirmPurchase = (id: string) => {
+    if (sounded.current.has(id)) return;
+    sounded.current.add(id);
+    sound(['shop_buy']);
+  };
   const reserveKeys = useRef(new Map<SkuId, string>());
   const profile = useQuery({ queryKey: ['store-profile', accountId], enabled: online && !!accountId,
     queryFn: ({ signal }) => api.request('/v1/me', decodeCommerceProfile, { signal }) });
@@ -180,6 +188,7 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
       const result = await api.request('/v1/guild/storm/activate', decodeTotemActivation, {
         method: 'POST', body: { sku: payment.reservation.sku, reservationId: payment.reservation.reservationId, transactionId: payment.transactionId },
       });
+      confirmPurchase(payment.transactionId);
       setAwaitingTotem(undefined);
       setReservation(undefined);
       closeOffer();
@@ -211,6 +220,7 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
         setAwaitingTotem(payment);
         await checkTotem(payment);
       } else {
+        confirmPurchase(receipt.transactionId);
         if (entry.id === starter.id) contextualStarter?.purchase();
         if (entry.sku.cap !== 'repeatable') setSubmitted(value => ({ ...value, [productId]: true }));
         closeOffer();
@@ -377,7 +387,7 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
             {selected.sku.cap === 'once_per_item' && <Body>{product?.title ?? `${catalogName(selected)} · ${String(index + 1).padStart(2, '0')}`}</Body>}
             {!product && online && !reason && <Body muted>This product is unavailable in your store.</Body>}
             <Button label={submitted[productId] ? 'Awaiting server confirmation' : requiresReservation ? `Reserve slot · ${price}` : `Buy · ${price}`}
-              disabled={busy || !!disableReason} onPress={() => {
+              cue={false} disabled={busy || !!disableReason} onPress={() => {
                 if (requiresReservation && isTotem(selected.id)) reserve(selected.id);
                 else purchase(selected, productId);
               }} />

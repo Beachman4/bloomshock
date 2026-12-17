@@ -8,7 +8,7 @@ export function HarvestHold({ onHarvest, onHold, harvestDisabled, holdDisabled, 
   harvestNote?: string; holdNote?: string;
 }) {
   const hasNotes = Boolean(harvestNote || holdNote);
-  const harvest = <Button fill={!hasNotes} compact icon="leaf" variant="primary" label="Harvest" disabled={harvestDisabled ?? false}
+  const harvest = <Button fill={!hasNotes} compact cue={false} icon="leaf" variant="primary" label="Harvest" disabled={harvestDisabled ?? false}
     accessibilityLabel={bed === undefined ? 'Harvest' : 'Harvest Bed ' + bed} onPress={onHarvest} />;
   const hold = <Button fill={!hasNotes} compact icon="bolt" variant="risk" label="Hold" disabled={holdDisabled ?? false}
     accessibilityLabel={bed === undefined ? 'Hold' : 'Hold Bed ' + bed} onPress={onHold} />;

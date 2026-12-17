@@ -2,6 +2,7 @@
 import { memo, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { playCue } from '../../src/audio/manager';
 import { useGarden } from '../../src/game/native-store';
 import { selectFtueComplete } from '../../src/game/store';
 import { colors, fonts, useGlyphFont } from '../../src/theme';
@@ -45,7 +46,14 @@ const GardenTabs = memo(function GardenTabs() {
   if (!glyphsReady) return null;
   return (
     <TabSceneContext.Provider value>
-      <Tabs screenOptions={{
+      <Tabs screenListeners={({ navigation }) => ({
+        tabPress: event => {
+          if (navigation.isFocused()) return;
+          requestAnimationFrame(() => {
+            if (!event.defaultPrevented && navigation.isFocused()) playCue('ui_tab');
+          });
+        },
+      })} screenOptions={{
         headerShown: false, tabBarActiveTintColor: colors.gold, tabBarInactiveTintColor: colors.muted,
         sceneStyle: { backgroundColor: colors.obsidian },
         tabBarStyle: [styles.bar, { height: barHeight, paddingBottom: bottomInset }],

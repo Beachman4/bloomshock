@@ -4,6 +4,9 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { RAID, raidAttackerView, type RaidState } from '@bloomshock/engine';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Share, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { raidCutCues } from '../audio/events';
+import { playCue } from '../audio/manager';
+import { useAudioFocus, useLiveSiren, useScreenAudio } from '../audio/useAudio';
 import { api, gardenStore, serverClock, useGarden } from '../game/native-store';
 import { ApiError, record, type ApiPath } from '../net/api';
 import { haptic } from '../platform/haptics';
@@ -104,18 +107,33 @@ function PracticeCard({ onPress, start = false, again = false }: { onPress: () =
 function PracticeRaid() {
   const router = useRouter();
   const now = useRaidClock(true);
+  const sound = useScreenAudio();
   const [practice, setPractice] = useState<RaidState>();
   const [reveals, setReveals] = useState<Partial<Record<number, RaidReveal['revealed']>>>({});
   const raid = practice?.raids[practiceRaidId];
   const game = raid ? raidAttackerView(raid) : undefined;
   useEffect(() => {
-    if (practice && game && now >= game.startAt + raidDurationMs) setPractice(actPracticeRaid(practice, now, 'tick').state);
-  }, [game, now, practice]);
+    if (!practice || !game || now < game.startAt + raidDurationMs) return;
+    const next = actPracticeRaid(practice, now, 'tick').state;
+    setPractice(next);
+    const result = next.raids[practiceRaidId];
+    if (result?.status === 'RESOLVED' && result.immediate > 0 && now - game.startAt - raidDurationMs < 1500) {
+      sound(['harvest_coins']);
+    }
+  }, [game, now, practice, sound]);
   const act = (action: 'run' | number) => {
     if (!practice) return;
     const next = actPracticeRaid(practice, Date.now(), action);
     setPractice(next.state);
-    if (next.cut) { haptic(next.cut.revealed === 'trap' ? 'warning' : 'strike'); setReveals({ ...reveals, [next.cut.slot]: next.cut.revealed }); }
+    const result = next.state.raids[practiceRaidId];
+    const sounds = next.cut ? raidCutCues(next.cut.revealed) : [];
+    if (next.cut) {
+      haptic(next.cut.revealed === 'trap' ? 'warning' : 'strike');
+      setReveals({ ...reveals, [next.cut.slot]: next.cut.revealed });
+    }
+    if (action === 'run' && result?.status === 'RESOLVED' && practice.raids[practiceRaidId]?.status === 'COMMITTED') sounds.push('raid_flee');
+    if (result?.status === 'RESOLVED' && result.immediate > 0) sounds.push('harvest_coins');
+    sound(sounds);
   };
   return <Screen compact gutter={16} onBack={() => router.canGoBack() ? router.back() : router.replace('/raid/targets')}>
     <Title>Raid practice</Title>
@@ -145,6 +163,8 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
   const state = useGarden(value => value);
   const offline = state.mode !== 'server';
   const reduced = useReducedMotion();
+  const audible = useAudioFocus();
+  const sound = useScreenAudio();
   const shieldAd = useRewardedAd('post_raid_shield');
   const now = useRaidClock(offline);
   const [inbox, setInbox] = useState<RaidInbox>();
@@ -177,14 +197,16 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
   const defenseBeds = state.server?.snapshot.garden.beds ?? [];
 
   useEffect(() => { setPactTarget(pactKey ? storage.getString(pactKey) : undefined); }, [pactKey]);
+  useLiveSiren(id, audible && defense && locked && Boolean(countdown?.siren) && !reduced);
+  useEffect(() => { if (defense && countdown?.siren) haptic('warning'); }, [defense, countdown?.siren, reduced]);
+  const observed = useRef<{ id: string; audible: boolean; status: RaidView['status'] | undefined }>(undefined);
+  const reason = raid?.reason;
   useEffect(() => {
-    if (!defense || !countdown?.siren) return;
-    haptic('warning');
-    let active = true;
-    let stopSound: (() => void) | undefined;
-    if (!reduced) void import('../platform/siren').then(({ playSiren }) => { if (active) stopSound = playSiren(); });
-    return () => { active = false; stopSound?.(); };
-  }, [defense, countdown?.siren, reduced]);
+    const previous = observed.current;
+    observed.current = { id, audible, status: raid?.status };
+    if (!audible || previous?.id !== id || !previous.audible || !previous.status) return;
+    if (raid?.status === 'CANCELLED' && previous.status !== 'CANCELLED' && reason === 'shatter') playCue('raid_shatter');
+  }, [id, audible, raid?.status, reason]);
 
   useEffect(() => {
     setReply(undefined);
@@ -222,18 +244,31 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
     finally { op.current = false; setBusy(false); }
   };
 
-  const alter = (action: 'commit' | 'resolve' | 'shield' | 'cut', slot?: number) => perform(async () => {
+  const alter = (action: 'commit' | 'resolve' | 'shield' | 'cut', slot?: number, run = false) => perform(async () => {
     if (action === 'cut') {
       if (!raid || slot === undefined) return;
       const result = await cutServerRaid(api, raid, slot);
       setReply(result);
-      if (result?.game?.cuts.includes(slot)) haptic('strike');
+      if (!result || raid.game?.cuts.includes(slot)) return;
+      if (result.lastCut || result.game?.cuts.includes(slot) || result.replay?.cuts.includes(slot)) {
+        const cut = result.lastCut?.revealed ?? result.reveals?.[slot];
+        if (result.game?.cuts.includes(slot)) haptic('strike');
+        const cues = raidCutCues(cut);
+        if (result.status === 'RESOLVED' && (result.immediate ?? result.amount ?? 0) > 0) cues.push('harvest_coins');
+        sound(cues);
+      }
       return;
     }
     const result = await api.request(('/v1/raid/' + action) as ApiPath, decodeRaid, {
       method: 'POST', body: { raidId: id },
     });
     setReply(result);
+    if (action === 'shield' && result.status === 'CANCELLED' && result.reason === 'shield') sound(['shield_up']);
+    if (action === 'resolve' && raid?.status === 'COMMITTED' && result.status === 'RESOLVED') {
+      const loot = (result.immediate ?? result.amount ?? 0) > 0;
+      if (run) sound(loot ? ['raid_flee', 'harvest_coins'] : ['raid_flee']);
+      else if (loot) sound(['harvest_coins']);
+    }
   });
 
   useEffect(() => {
@@ -405,13 +440,14 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
         <Label>LOCKED</Label>
         <Countdown nowMs={now} endsAtMs={commitAt!} label="Commits in" />
         {defense ? <Panel heading="Defend your specimen">
-          <Button label="Harvest" disabled={busy || !raid.fruitId} onPress={() => void perform(async () => {
+          <Button cue={false} label="Harvest" disabled={busy || !raid.fruitId} onPress={() => void perform(async () => {
             if (!raid.fruitId) return;
             await state.dispatch({ type: 'harvest', plantId: raid.fruitId });
+            sound(['harvest_coins']);
             setMessage('Specimen harvested. Raid cancelled.');
             setReply({ ...raid, status: 'CANCELLED', reason: 'harvest' });
           })} />
-          <Button label="Shield" variant="secondary" disabled={busy || Boolean(shieldReason)} onPress={() => { void alter('shield'); }} />
+          <Button cue={false} label="Shield" variant="secondary" disabled={busy || Boolean(shieldReason)} onPress={() => { void alter('shield'); }} />
           {shieldReason && <Body muted>{shieldReason}</Body>}
           <Button label="Share Async SOS link" variant="secondary" disabled={busy || Boolean(sosReason)} onPress={() => { void shareSos(id); }} />
           {sosReason && <Body muted>{sosReason}</Body>}
@@ -424,7 +460,7 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
         <Label>COMMITTED</Label>
         {defense ? <Notice>Specimen locked. Harvest, Shield and SOS closed at commitment.</Notice> : game ?
           <RaidVines game={game} now={now} reveals={raid.reveals ?? {}} reserve={game.raidReserve ?? raid.raidReserve ?? undefined} busy={busy}
-            onCut={slot => { void alter('cut', slot); }} onRun={() => { void alter('resolve'); }} /> : <>
+            onCut={slot => { void alter('cut', slot); }} onRun={() => { void alter('resolve', undefined, true); }} /> : <>
             {commitAt !== undefined && <Countdown nowMs={now} endsAtMs={commitAt + RAID.playWindowMinutes * 60_000} label="Start raid by" />}
             <Button label={`Start ${RAID.miniGameSeconds}-second raid`} disabled={busy} onPress={() => { void alter('commit'); }} />
           </>}

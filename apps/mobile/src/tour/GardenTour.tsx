@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import { playCue } from '../audio/manager';
 import { storage } from '../platform/native-storage';
 import { colors, space } from '../theme';
 import { Body, Button, Label, Title } from '../ui';
@@ -17,7 +18,13 @@ export function GardenTour({ tabNames, barHeight, bottomInset }: {
   const cardWidth = Math.min(width - 2 * space.md, 320);
   const tabCenter = tabStart + tabWidth / 2;
   const cardStart = Math.max(space.md, Math.min(tabCenter - cardWidth / 2, width - cardWidth - space.md));
-  const advance = (action: 'next' | 'skip') => setState(advanceGardenTour(storage, action));
+  const advance = (action: 'next' | 'skip') => {
+    const next = advanceGardenTour(storage, action);
+    if (next === state) return;
+    if (showGardenTour(next, true)) playCue('ftue_reveal');
+    else playCue('ui_tap');
+    setState(next);
+  };
   return <View style={styles.overlay} pointerEvents="box-none">
     <View pointerEvents="none" importantForAccessibility="no-hide-descendants"
       style={[styles.highlight, { start: tabStart + 3, width: tabWidth - 6, bottom: bottomInset + 3, height: barHeight - bottomInset - 6 }]} />
@@ -30,8 +37,8 @@ export function GardenTour({ tabNames, barHeight, bottomInset }: {
       </View>
       <Body>{stop.description}</Body>
       <View style={styles.actions}>
-        <Button fill compact label="Skip" variant="secondary" onPress={() => advance('skip')} />
-        <Button fill compact label={state + 1 === gardenTourStops.length ? 'Done' : 'Next'} onPress={() => advance('next')} />
+        <Button fill compact cue={false} label="Skip" variant="secondary" onPress={() => advance('skip')} />
+        <Button fill compact cue={false} label={state + 1 === gardenTourStops.length ? 'Done' : 'Next'} onPress={() => advance('next')} />
       </View>
     </View>
     <View pointerEvents="none" importantForAccessibility="no"

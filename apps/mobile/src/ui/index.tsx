@@ -1,7 +1,9 @@
 import { CURRENCIES, type Currency as CurrencyKind } from '@bloomshock/engine';
-import { createContext, memo, useContext, useMemo, type PropsWithChildren, type ReactElement, type ReactNode } from 'react';
+import { createContext, memo, useContext, useEffect, useMemo, useRef, type PropsWithChildren, type ReactElement, type ReactNode } from 'react';
 import { Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewProps, type TextProps } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { playCue } from '../audio/manager';
+import type { CueId } from '../audio/cues';
 import { useGarden } from '../game/native-store';
 import { selectOffline } from '../game/store';
 import { showFirstFrame } from '../platform/first-frame';
@@ -82,8 +84,11 @@ const ScreenHeader = memo(function ScreenHeader({ compact, onBack, onClose }: {
   </View>;
 });
 
-const IconButton = memo(function IconButton({ name, label, onPress }: { name: IconName; label: string; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+const IconButton = memo(function IconButton({ name, label, onPress, sound = true }: {
+  name: IconName; label: string; onPress: () => void; sound?: boolean;
+}) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label}
+    onPress={() => { if (sound) playCue('ui_tap'); onPress(); }}
     style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>
     <Icon name={name} />
   </Pressable>;
@@ -106,10 +111,10 @@ export function Label({ style, ...props }: TextProps) {
 }
 
 export const Button = memo(function Button({ label, onPress, disabled = false, variant = 'primary', accessibilityHint, accessibilityLabel,
-  compact, icon, fill, stacked }: {
+  compact, icon, fill, stacked, cue = 'ui_tap' }: {
   label: ReactNode; onPress: () => void; disabled?: boolean; compact?: boolean; accessibilityLabel?: string;
   variant?: 'primary' | 'secondary' | 'danger' | 'quiet' | 'risk' | 'emerald'; accessibilityHint?: string | undefined;
-  icon?: IconName | ReactElement; fill?: boolean; stacked?: boolean;
+  icon?: IconName | ReactElement; fill?: boolean; stacked?: boolean; cue?: CueId | false;
 }) {
   const disabledPrimary = disabled && variant === 'primary';
   const tone = disabledPrimary ? 'disabledPrimary' : variant === 'secondary' ? 'raised' : variant;
@@ -118,7 +123,7 @@ export const Button = memo(function Button({ label, onPress, disabled = false, v
     : variant === 'primary' || variant === 'danger' || variant === 'emerald' ? colors.obsidian : colors.text;
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ disabled }} accessibilityHint={accessibilityHint}
-      accessibilityLabel={accessibilityLabel} onPress={onPress} disabled={disabled}
+      accessibilityLabel={accessibilityLabel} onPress={() => { if (cue) playCue(cue); onPress(); }} disabled={disabled}
       style={({ pressed }) => [styles.button, styles[variant], tone !== 'quiet' && surfaceFills[tone],
         compact && styles.compactButton, fill && styles.fill, stacked && styles.stackedButton,
         disabledPrimary ? styles.disabledPrimary : disabled && styles.disabled, pressed && styles.pressed]}>
@@ -166,7 +171,7 @@ export function SegmentedTabs<Key extends string>({ items, value, onChange }: {
       const selected = key === value;
       const color = selected ? colors.gold : colors.muted;
       return <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={label}
-        onPress={() => onChange(key)}
+        onPress={() => { if (!selected) playCue('ui_tap'); onChange(key); }}
         style={({ pressed }) => [styles.segment, selected && styles.selectedSegment, pressed && styles.pressed]}>
         <Icon name={icon} size={22} color={color} />
         <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.segmentLabel, { color }]}>{label}</Text>
@@ -201,19 +206,38 @@ export const OddsRow = memo(function OddsRow({ label, value, detail }: { label: 
   );
 });
 
-export function Sheet({ visible, title, onClose, onShow, children, footer, scrollCue = false }: PropsWithChildren<{
-  visible: boolean; title: string; onClose: () => void; onShow?: () => void; footer?: ReactNode; scrollCue?: boolean;
+export function Sheet({ visible, title, onClose, onShow, children, footer, scrollCue = false, sound = true }: PropsWithChildren<{
+  visible: boolean; title: string; onClose: () => void; onShow?: () => void; footer?: ReactNode; scrollCue?: boolean; sound?: boolean;
 }>) {
   const { edges, scrollProps } = useScrollEdges(scrollCue);
   const { bottom, left, right } = useSafeAreaInsets();
+  const shown = useRef(false);
+  const close = useMemo(() => () => {
+    if (shown.current) {
+      shown.current = false;
+      if (sound) playCue('ui_close');
+    }
+    onClose();
+  }, [onClose, sound]);
+  useEffect(() => {
+    if (visible || !shown.current) return;
+    shown.current = false;
+    if (sound) playCue('ui_close');
+  }, [visible, sound]);
   const swipe = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, { dx, dy }) => dy > 8 && dy > Math.abs(dx),
     onPanResponderRelease: (_, { dy, vy }) => {
-      if (dy >= 56 || (dy >= 24 && vy > 0.65)) onClose();
+      if (dy >= 56 || (dy >= 24 && vy > 0.65)) close();
     },
-  }), [onClose]);
+  }), [close]);
   return (
-    <Modal visible={visible} transparent onRequestClose={onClose} onShow={onShow} animationType="none">
+    <Modal visible={visible} transparent onRequestClose={close} onShow={() => {
+      if (!shown.current) {
+        shown.current = true;
+        if (sound) playCue('ui_open');
+      }
+      onShow?.();
+    }} animationType="none">
       <View style={styles.scrim}>
         <View style={[styles.sheet, { paddingBottom: navigationBottomInset(bottom), paddingLeft: left, paddingRight: right }]}
           accessibilityViewIsModal>
@@ -222,7 +246,7 @@ export function Sheet({ visible, title, onClose, onShow, children, footer, scrol
             <View style={styles.handle} />
             <View style={styles.sheetHeading}>
               <Title style={styles.sheetTitle}>{title}</Title>
-              <IconButton name="close" label="Close" onPress={onClose} />
+              <IconButton name="close" label="Close" onPress={close} sound={false} />
             </View>
           </View>
           <View style={styles.sheetScroll}>
