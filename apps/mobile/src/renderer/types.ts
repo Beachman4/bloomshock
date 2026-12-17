@@ -10,6 +10,7 @@ export interface AtlasFrame {
 import type { CascadeBeat, StormEvent, Weather, Wind } from '@bloomshock/engine';
 import type { Breakage, WeightBucket } from './breakage';
 import type { CompanionMood } from './companion';
+import type { WingId } from './wing-ironwork';
 
 export type SupportKind = 'copper_reed' | 'mist_fern' | 'canopy';
 export interface ConservatoryOccupant {
@@ -66,6 +67,8 @@ export interface ConservatoryCanvasProps {
   /** While set, a tap anywhere on the board ends the cascade. */
   readonly onCascadeSkip?: (() => void) | undefined;
   readonly breakage?: readonly Breakage[] | undefined;
+  /** An earned look for the glasshouse. It has no effect on beds, odds or payouts. */
+  readonly wing?: WingId | undefined;
   /** A pet on the arch. It has no effect on any odds or payout. */
   readonly companion?: { readonly artId: string; readonly mood: CompanionMood } | undefined;
   readonly selectedCell?: number | null | undefined;

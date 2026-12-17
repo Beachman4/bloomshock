@@ -1,10 +1,7 @@
-import { artRecipes } from '@bloomshock/art-pipeline';
 import { hatchRoster } from '@bloomshock/engine';
 import { create } from 'zustand';
 import { storage } from '../platform/native-storage';
-import { petArt } from './hatchery';
 
-export const petArchetypes = artRecipes.filter(recipe => recipe.category === 'pets').map(recipe => recipe.id);
 /** Offline hatching is practice, so its companion stays in the offline garden. */
 export const practiceCompanions = 'practice';
 const key = (account: string) => `companion.perch.v1:${account}`;
@@ -26,5 +23,3 @@ export function perchCompanion(account: string, pet: string | undefined) {
 export function usePerchedCompanion(account: string | undefined): string | undefined {
   return usePicks(picks => account === undefined ? undefined : account in picks ? picks[account] : saved(account));
 }
-
-export const companionArt = (pet: string) => petArt(pet, petArchetypes);

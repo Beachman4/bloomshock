@@ -111,7 +111,7 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
   boardSize, occupants, warmAtlas, onBoardPaint, weather = 'clear', wind = 'N', strikeEvents, selectedCell, unlockedCells, cellLabels, threat, arc, pops,
   onCellPress, onCellDrop, dropPoint, width, height, reducedMotion = false, bundledBoardArt = false, staticSpecimens = false,
   memoryArchitecture = false, foregroundFrost = false, paused = false,
-  cascade, onCascadeSkip, breakage = intact, companion,
+  cascade, onCascadeSkip, breakage = intact, companion, wing,
 }: ConservatoryCanvasProps) {
   if (process.env.EXPO_PUBLIC_PROFILE_CANVAS === '1') console.info('Bloomshock canvas render ' + boardSize);
   const focused = useCanvasFocused();
@@ -127,8 +127,8 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
   const handledDrop = useRef<ConservatoryCanvasProps['dropPoint']>(undefined);
   const sources = useMemo(() => spriteSources(occupants), [occupants]);
   const layout = useMemo(() => boardScene(boardSize, width, height, occupants, sources, unlockedCells), [boardSize, width, height, occupants, sources, unlockedCells]);
-  const architectureLayout = useMemo(() => boardScene(boardSize, width, height, [], [], unlockedCells, breakage),
-    [boardSize, width, height, unlockedCells, breakage]);
+  const architectureLayout = useMemo(() => boardScene(boardSize, width, height, [], [], unlockedCells, breakage, wing),
+    [boardSize, width, height, unlockedCells, breakage, wing]);
   const openRoof = useMemo(() => roofRain(breakage, architectureLayout, width, height), [breakage, architectureLayout, width, height]);
   const [artPaths, setArtPaths] = useState<Awaited<ReturnType<typeof loadArtPaths>>>();
   const baker = useMemo(() => new AtlasBaker<SkImage>({ bake: bakeComposite, copy: copyAtlas,

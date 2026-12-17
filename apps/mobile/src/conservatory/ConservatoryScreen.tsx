@@ -16,8 +16,10 @@ import {
   selectBellJar, selectBottledStorm, selectFirstFront, selectForecast, selectFtueComplete, selectGarden, selectOffline, selectPrompt, selectSeeds,
   selectStormRacks, selectSuncoins,
 } from '../game/store';
+import { readAlmanac, readFinds } from '../almanac/almanac';
 import { DAY_MS, EPOCH_MS } from '../game/weather';
-import { companionArt, practiceCompanions, usePerchedCompanion } from '../hatchery/companion';
+import { practiceCompanions, usePerchedCompanion } from '../hatchery/companion';
+import { petArt } from '../hatchery/hatchery';
 import { ApiError, record } from '../net/api';
 import { haptic } from '../platform/haptics';
 import { decodeInbox } from '../raid/service';
@@ -43,6 +45,8 @@ import { ShatterCard } from './ShatterCard';
 import { StormRack } from './StormRack';
 import { useBreakage } from './useBreakage';
 import { useCascade } from './useCascade';
+import { recordWingMilestone, useWings } from './useWings';
+import { WingDetails } from './WingDetails';
 import { amount, boardView, compass, latestStrike, occupiedBeds, openBedsLabel, specimenOccupants, type PlantView } from './view';
 
 const emptyEvents: readonly Record<string, unknown>[] = [];
@@ -50,7 +54,7 @@ const noBeds: readonly { number: number; cell: number }[] = [];
 // Any of these means the hand on screen is out of date.
 const staleJars = new Set(['STALE_HAND', 'JAR_UNAVAILABLE', 'JAR_COOLDOWN', 'FIRST_FRONT_ENDED', 'RACK_UNAVAILABLE', 'QUEUED_STRIKE_PENDING']);
 const discoveryFreshMs = 60_000;
-type Page = 'forecast' | 'inspect' | 'bottle' | 'bellJar' | 'replay' | 'trophy' | 'reed';
+type Page = 'forecast' | 'inspect' | 'bottle' | 'bellJar' | 'replay' | 'trophy' | 'reed' | 'wings';
 
 function seedArt(seed: Seed) {
   return seed.kind === 'titan' ? 'starfruit_titan' : speciesArtId(seed.speciesId, seed.rarity);
@@ -248,6 +252,11 @@ export function ConservatoryScreen() {
   }, [offline, hasStorm, serverEvents, living]);
 
   const serverCursor = state.server?.snapshot.cursor;
+  const recipeAccount = state.server?.accountId;
+  useEffect(() => {
+    if (!recipeAccount) return;
+    recordWingMilestone({ recipes: [...readAlmanac(storage, recipeAccount)?.discoveries ?? [], ...readFinds(storage, recipeAccount)].map(item => item.recipeId) });
+  }, [recipeAccount, serverCursor]);
   const liveSource = offline ? 'demo:' + demo.userId
     : online && !state.server?.snapshot.catchingUp ? state.server?.accountId : undefined;
   const strikeAudio = useRef<{ source: typeof liveSource; cursor: typeof serverCursor; audible: boolean }>(undefined);
@@ -376,8 +385,9 @@ export function ConservatoryScreen() {
     ? jarOdds(jarBoard, weather, jarWind, state.nowMs, firstFront ? 'first_front' : 'ordinary') : [];
   const bedName = (cell: number) => `Bed ${garden?.beds.find(bed => bed.cell === cell)?.number ?? cell + 1}`;
   const pet = usePerchedCompanion(offline ? practiceCompanions : state.server?.accountId);
+  const wing = useWings(value => value.chosen);
   const mood = companionMood(frame);
-  const companion = useMemo(() => pet ? { artId: companionArt(pet), mood } : undefined, [pet, mood]);
+  const companion = useMemo(() => pet ? { artId: petArt(pet), mood } : undefined, [pet, mood]);
 
   if (!ftueComplete) return <Redirect href="/ftue" />;
   const [loss] = losses;
@@ -396,7 +406,7 @@ export function ConservatoryScreen() {
   const layout = garden?.rows === 4 ? '4x4' : garden?.rows === 3 ? '3x4' : '2x2';
   const summary = garden ? visibleGridLabel(layout, unlocked, occupiedBeds(garden.beds, garden.plants)) : undefined;
   const title = { forecast: 'Storm forecast', inspect: name, bottle: 'Storm Bottling', bellJar: 'Bell Jar',
-    replay: 'Strike replay', trophy: trophy?.preserved ? 'Plant preserved' : 'Harvest trophy', reed: 'Aim the Copper Reed' };
+    replay: 'Strike replay', trophy: trophy?.preserved ? 'Plant preserved' : 'Harvest trophy', reed: 'Aim the Copper Reed', wings: 'Glasshouse wings' };
   const showPage = page && (page !== 'inspect' || !!plant);
   const showCard = loss && !frame && !stormPending && !showPage;
   return <Screen scroll={false} compact gutter={space.md}>
@@ -431,7 +441,7 @@ export function ConservatoryScreen() {
         {page === 'replay' ? <View style={{ width: radius, height: canvasHeight }} /> :
         <ConservatoryCanvas width={radius} height={canvasHeight} boardSize={layout} occupants={occupants} unlockedCells={unlocked}
           weather={current?.weather} wind={current?.wind} threat={armedJar ? { weather: armedJar, wind: jarWind } : threat}
-          companion={companion}
+          companion={companion} wing={wing}
           pops={(armedJar && !frame?.playing ? oddsPops(readJar(armedJar)) : undefined) ?? frame?.pops ?? (offline ? undefined : onlinePop)} strikeEvents={frame ? cascade.strikes : offline ? undefined : onlineStrike}
           cascade={frame} onCascadeSkip={frame?.playing ? cascade.skip : undefined} breakage={heldBreakage.current}
           selectedCell={selection?.cell} onCellPress={onCell} onCellDrop={onDrop} dropPoint={drop?.point}
@@ -475,6 +485,7 @@ export function ConservatoryScreen() {
         <View style={styles.actionRow}>
           <Button fill compact icon="star" label="Almanac" variant="secondary" onPress={() => router.push('/almanac')} />
           <Button fill compact icon="bolt" label="Gauntlet" variant="secondary" onPress={() => router.push('/gauntlet')} />
+          <Button fill compact icon="dome" label="Wings" accessibilityLabel="Glasshouse wings" variant="secondary" onPress={pick('wings')} />
         </View>
       </View>
       <View style={styles.extras} onLayout={event => setExtrasHeight(event.nativeEvent.layout.height)}>
@@ -515,6 +526,7 @@ export function ConservatoryScreen() {
     {showPage && page && page !== 'inspect' && <Sheet visible title={title[page]} onClose={close}>
       {error ? <Notice tone="danger">{error}</Notice> : null}
       {page === 'forecast' && <ForecastDetails forecast={forecast} now={now} />}
+      {page === 'wings' && <WingDetails />}
       {page === 'bottle' && <BottleDetails bottle={offline ? demo.bottle : state.server?.bottle} jar={selectBottledStorm(state)}
         forecast={forecast} now={now} pending={state.pending} perform={perform} close={close} />}
       {page === 'bellJar' && <>

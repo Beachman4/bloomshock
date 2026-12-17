@@ -35,7 +35,8 @@ Authority order: `GAME_DESIGN_DOCUMENT.md` v4.3, `docs/ENGINE_CONTRACT.md`, `pac
 - **B-11 Shatter card.** It opens after the cascade lands, only for plants that broke, and carries no paid offer. The share message always ends with the link. `modules/bloomshock-share` attaches the picture on Android. Builds without it share the text and link alone.
 - **B-12 Hidden products.** `storefront` in `src/shop/catalog.ts` leaves out products the game can't show yet. Remove an ID from `unrendered` once its art ships.
 - **B-13 Gauntlet.** Runs live on the device and never reach the server. Plants use `experiment` provenance, which pays no ☀ and earns no serial.
-- **B-14 Companion perch.** The perched pet is saved per account on the device and has no effect on play.
+- **B-14 Companion perch.** The perched pet is saved per account on the device and has no effect on play. `petArtworks` maps every roster ID onto 12 artworks, three per animal.
+- **B-15 Glasshouse wings.** Three looks for the arch, each earned by a skill or progress milestone and never by surviving a roll: clear a Gauntlet run, find 3 recipes, or score in ranked Daily Storms on 3 different days. Progress and the chosen wing are saved on the device. Wings are baked into the board image and never touch beds, odds or payouts.
 
 ## 4. Look
 Use the theme tokens for obsidian surfaces, brass hairlines and restrained bioluminescent accents. IM Fell Double Pica for titles, Barlow Semi Condensed for UI, tabular figures for every number. Touch targets at least 44 pt, text scales, motion respects the system setting, and state uses labels alongside colour. Never `$` for `✦` or `☀`.

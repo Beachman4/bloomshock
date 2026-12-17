@@ -13,7 +13,8 @@ const inventory = {
   architecture: ['conservatory_backdrop', 'conservatory_arch', 'copper_filigree', 'bed_frame', 'soil_bed'],
   pieces: ['copper_reed', 'mist_fern', 'canopy', 'titan_pedestal'],
   overlays: ['conducted', 'glasswort', 'overload', 'eclipse', 'black_ice', 'fracture', 'short_circuit'],
-  pets: ['mutator_moth', 'titan_beetle', 'guardian_fox', 'harvester_frog'],
+  pets: ['guardian_fox', 'vesper_fox', 'briar_fox', 'harvester_frog', 'lotus_frog', 'gloam_frog',
+    'mutator_moth', 'luna_moth', 'ember_moth', 'titan_beetle', 'rhino_beetle', 'scarab_beetle'],
   raid: ['vine_1', 'vine_2', 'vine_3', 'vine_4', 'vine_5', 'vine_6', 'trap', 'decoy', 'thorn', 'sparkle', 'cut_mark'],
 } as const satisfies Record<Exclude<ArtCategory, 'flora'>, readonly string[]>;
 

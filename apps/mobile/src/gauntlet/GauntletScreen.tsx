@@ -10,6 +10,8 @@ import { oddsPops, oddsSummary } from '../conservatory/jar-odds';
 import { occupantsFromBoard } from '../conservatory/occupants';
 import { useReducedMotion } from '../conservatory/preferences';
 import { JarRack } from '../conservatory/StormRack';
+import { recordWingMilestone, useWings } from '../conservatory/useWings';
+import { wings } from '../conservatory/wings';
 import { amount, strikeFeedback } from '../conservatory/view';
 import { haptic } from '../platform/haptics';
 import { storage } from '../platform/native-storage';
@@ -71,6 +73,10 @@ export default function GauntletScreen() {
     const timer = setTimeout(() => setStrike(undefined), feedbackMs);
     return () => clearTimeout(timer);
   }, [strike]);
+
+  const won = run?.phase === 'won';
+  const wingUp = useWings(value => value.chosen === 'brass_skylight');
+  useEffect(() => { if (won) recordWingMilestone({ gauntletCleared: true }); }, [won]);
 
   const save = (next: GauntletRun) => {
     storage.set(runKey, JSON.stringify(next));
@@ -177,6 +183,7 @@ export default function GauntletScreen() {
       <Title accessibilityLiveRegion="assertive">{view.phase === 'won' ? 'Gauntlet cleared' : 'Run over'}</Title>
       {view.phase === 'lost' && <Body>Ante {view.ante + 1} needed <Points value={target(view)} />. You banked <Points value={view.score} />.</Body>}
       <Body style={styles.score}>Run total <Points value={view.total} /></Body>
+      {view.phase === 'won' && !wingUp && <Body>{wings.brass_skylight.name} unlocked. Put it up from Wings in your Conservatory.</Body>}
       {view.total > 0 && view.total === best && <Label style={styles.gold}>Your best run</Label>}
       <Button label="Run it again" icon="replay" onPress={begin} />
     </Surface>}

@@ -123,30 +123,104 @@ export function refundLabel(pull: HatchPull, practice = false) {
   return pull.refunded ? `Refunded · ${fundingLabel(pull.funding, practice)}` : null;
 }
 
-const petNames: Readonly<Record<string, readonly string[]>> = {
-  c: ['Bramble Fox', 'Pondweed Frog', 'Clover Moth', 'Acorn Beetle',
-    'Sorrel Fox', 'Duckweed Frog', 'Yarrow Moth', 'Pinecone Beetle',
-    'Fern Fox', 'Reed Frog', 'Daisy Moth', 'Hazelnut Beetle'],
-  r: ['Juniper Fox', 'Lotus Frog', 'Violet Moth', 'Copperleaf Beetle',
-    'Rowan Fox', 'Marigold Frog', 'Wisteria Moth', 'Cedar Beetle', 'Hawthorn Fox', 'Lilypad Frog', 'Primrose Moth', 'Sandalwood Beetle'],
-  e: ['Foxglove Fox', 'Jade Lily Frog', 'Ghost Orchid Moth', 'Ironwood Beetle',
-    'Silver Birch Fox', 'Glasswort Frog', 'Velvet Iris Moth', 'Gilded Ash Beetle', 'Crimson Maple Fox', 'Onyx Lotus Frog', 'Silverbloom Moth', 'Banyan Beetle'],
-  m: ['Solstice Fox', 'Moonlotus Frog', 'Aether Moth', 'Obsidian Beetle',
-    'Emberthorn Fox', 'Sapphire Reed Frog', 'Nocturne Moth', 'Crownwood Beetle',
-    'Hellebore Fox', 'Opaline Moss Frog', 'Astral Orchid Moth', 'Thunderbark Beetle',
-    'Winterberry Fox', 'Pearl Lily Frog', 'Eclipse Moth', 'Amberroot Beetle',
-    'Bloodrose Fox', 'Halcyon Frog', 'Starlace Moth', 'Gilded Laurel Beetle',
-    'Dawn Cypress Fox', 'Gloaming Frog', 'Silk Magnolia Moth', 'Ebon Truffle Beetle',
-    'Frostmyrtle Fox', 'Verdigris Frog', 'Nightbloom Moth', 'Sunken Oak Beetle',
-    'Incense Fox', 'Rainspire Frog', 'Celestial Saffron Moth', 'Ancient Sequoia Beetle'],
+export const petArtworks = [
+  ['guardian_fox', 'vesper_fox', 'briar_fox'],
+  ['harvester_frog', 'lotus_frog', 'gloam_frog'],
+  ['mutator_moth', 'luna_moth', 'ember_moth'],
+  ['titan_beetle', 'rhino_beetle', 'scarab_beetle'],
+] as const;
+
+type PetArtwork = (typeof petArtworks)[number][number];
+
+// Keep each name and its portrait together. Array order is the engine's one-based ID within a rarity.
+const companions: Readonly<Record<string, readonly (readonly [name: string, art: PetArtwork])[]>> = {
+  c: [
+    ['Bramble Fox', 'briar_fox'],
+    ['Pondweed Frog', 'harvester_frog'],
+    ['Clover Moth', 'luna_moth'],
+    ['Acorn Beetle', 'titan_beetle'],
+    ['Sorrel Fox', 'guardian_fox'],
+    ['Duckweed Frog', 'lotus_frog'],
+    ['Yarrow Moth', 'ember_moth'],
+    ['Pinecone Beetle', 'rhino_beetle'],
+    ['Fern Fox', 'vesper_fox'],
+    ['Reed Frog', 'gloam_frog'],
+    ['Daisy Moth', 'mutator_moth'],
+    ['Hazelnut Beetle', 'scarab_beetle'],
+  ],
+  r: [
+    ['Juniper Fox', 'vesper_fox'],
+    ['Lotus Frog', 'lotus_frog'],
+    ['Violet Moth', 'mutator_moth'],
+    ['Copperleaf Beetle', 'rhino_beetle'],
+    ['Rowan Fox', 'guardian_fox'],
+    ['Marigold Frog', 'gloam_frog'],
+    ['Wisteria Moth', 'luna_moth'],
+    ['Cedar Beetle', 'titan_beetle'],
+    ['Hawthorn Fox', 'briar_fox'],
+    ['Lilypad Frog', 'harvester_frog'],
+    ['Primrose Moth', 'ember_moth'],
+    ['Sandalwood Beetle', 'scarab_beetle'],
+  ],
+  e: [
+    ['Foxglove Fox', 'guardian_fox'],
+    ['Jade Lily Frog', 'harvester_frog'],
+    ['Ghost Orchid Moth', 'mutator_moth'],
+    ['Ironwood Beetle', 'titan_beetle'],
+    ['Silver Birch Fox', 'vesper_fox'],
+    ['Glasswort Frog', 'lotus_frog'],
+    ['Velvet Iris Moth', 'ember_moth'],
+    ['Gilded Ash Beetle', 'scarab_beetle'],
+    ['Crimson Maple Fox', 'briar_fox'],
+    ['Onyx Lotus Frog', 'gloam_frog'],
+    ['Silverbloom Moth', 'luna_moth'],
+    ['Banyan Beetle', 'rhino_beetle'],
+  ],
+  m: [
+    ['Solstice Fox', 'guardian_fox'],
+    ['Moonlotus Frog', 'lotus_frog'],
+    ['Aether Moth', 'luna_moth'],
+    ['Obsidian Beetle', 'titan_beetle'],
+    ['Emberthorn Fox', 'briar_fox'],
+    ['Sapphire Reed Frog', 'gloam_frog'],
+    ['Nocturne Moth', 'mutator_moth'],
+    ['Crownwood Beetle', 'scarab_beetle'],
+    ['Hellebore Fox', 'vesper_fox'],
+    ['Opaline Moss Frog', 'harvester_frog'],
+    ['Astral Orchid Moth', 'ember_moth'],
+    ['Thunderbark Beetle', 'rhino_beetle'],
+    ['Winterberry Fox', 'vesper_fox'],
+    ['Pearl Lily Frog', 'lotus_frog'],
+    ['Eclipse Moth', 'ember_moth'],
+    ['Amberroot Beetle', 'rhino_beetle'],
+    ['Bloodrose Fox', 'briar_fox'],
+    ['Halcyon Frog', 'harvester_frog'],
+    ['Starlace Moth', 'luna_moth'],
+    ['Gilded Laurel Beetle', 'scarab_beetle'],
+    ['Dawn Cypress Fox', 'guardian_fox'],
+    ['Gloaming Frog', 'gloam_frog'],
+    ['Silk Magnolia Moth', 'mutator_moth'],
+    ['Ebon Truffle Beetle', 'titan_beetle'],
+    ['Frostmyrtle Fox', 'vesper_fox'],
+    ['Verdigris Frog', 'harvester_frog'],
+    ['Nightbloom Moth', 'mutator_moth'],
+    ['Sunken Oak Beetle', 'titan_beetle'],
+    ['Incense Fox', 'guardian_fox'],
+    ['Rainspire Frog', 'lotus_frog'],
+    ['Celestial Saffron Moth', 'ember_moth'],
+    ['Ancient Sequoia Beetle', 'rhino_beetle'],
+  ],
 };
 
-export function petName(id: string) {
+function companion(id: string) {
   const [, rarity, number] = id.split('_');
-  return petNames[rarity ?? '']?.[Number(number) - 1] ?? 'Unknown companion';
+  return companions[rarity ?? '']?.[Number(number) - 1];
 }
 
-export function petArt(id: string, archetypes: readonly string[]) {
-  const index = Number(id.split('_').at(-1)) - 1;
-  return archetypes[index % archetypes.length] ?? archetypes[0] ?? id;
+export function petName(id: string) {
+  return companion(id)?.[0] ?? 'Unknown companion';
+}
+
+export function petArt(id: string): PetArtwork {
+  return companion(id)?.[1] ?? 'guardian_fox';
 }

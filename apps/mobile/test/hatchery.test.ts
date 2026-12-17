@@ -1,7 +1,7 @@
 import { artRecipes } from '@bloomshock/art-pipeline';
 import { GACHA, hatchDisclosure, hatchRoster, HATCH_PROB_TABLE_VERSION, resolveHatch, type HatchState } from '@bloomshock/engine';
 import { describe, expect, it } from 'vitest';
-import { decodeBanner, decodeHatchReceipt, petArt, petName, practiceBanner, previewFunding, rarities, refundLabel } from '../src/hatchery/hatchery';
+import { decodeBanner, decodeHatchReceipt, petArt, petArtworks, petName, practiceBanner, previewFunding, rarities, refundLabel } from '../src/hatchery/hatchery';
 import { ApiProtocolError } from '../src/net/api';
 
 const balances = { tickets: 2, promo: 350, purchased: 450, dust: 0, essence: 0 };
@@ -11,10 +11,9 @@ const target = 'pet_m_01';
 describe('Hatchery disclosures', () => {
   it('names every companion uniquely and preserves the art archetype', () => {
     const ids = hatchRoster('year1');
-    const art = artRecipes.filter(recipe => recipe.category === 'pets').map(recipe => recipe.id);
     expect(new Set(ids.map(petName)).size).toBe(ids.length);
     for (const id of ids) {
-      const animal = petArt(id, art).split('_').at(-1);
+      const animal = petArt(id).split('_').at(-1);
       expect(petName(id).toLowerCase().split(' ').at(-1)).toBe(animal);
     }
   });
@@ -49,11 +48,35 @@ describe('Hatchery disclosures', () => {
     expect(() => decodeBanner({ ...practiceBanner(state, target), n: 2 })).toThrow(ApiProtocolError);
   });
 
-  it('cycles pet IDs across the existing archetypes', () => {
-    const art = ['fox', 'frog', 'moth', 'beetle'];
-    expect(petArt('pet_c_12', art)).toBe('beetle');
-    expect(petArt('pet_m_13', art)).toBe('fox');
-    expect(petArt('pet_m_32', art)).toBe('beetle');
+  it('spreads the 52 launch pets over 12 artworks that all ship, three per animal', () => {
+    const artworks = petArtworks.flat();
+    const launch = hatchRoster('launch');
+    expect(launch).toHaveLength(52);
+    expect([...artworks].sort()).toEqual(artRecipes.filter(recipe => recipe.category === 'pets').map(recipe => recipe.id).sort());
+    expect(new Set(artworks).size).toBe(12);
+    expect(petArtworks.every(row => row.length === 3)).toBe(true);
+    for (const art of artworks) expect([4, 5]).toContain(launch.filter(id => petArt(id) === art).length);
+    for (const rarity of ['c', 'r', 'e', 'm']) {
+      const first = launch.filter(id => id.startsWith(`pet_${rarity}_`)).slice(0, 12);
+      expect(new Set(first.map(petArt)).size).toBe(12);
+    }
+  });
+
+  it.each([
+    ['pet_c_01', 'Bramble Fox', 'briar_fox'],
+    ['pet_c_03', 'Clover Moth', 'luna_moth'],
+    ['pet_r_02', 'Lotus Frog', 'lotus_frog'],
+    ['pet_r_03', 'Violet Moth', 'mutator_moth'],
+    ['pet_r_04', 'Copperleaf Beetle', 'rhino_beetle'],
+    ['pet_e_05', 'Silver Birch Fox', 'vesper_fox'],
+    ['pet_e_08', 'Gilded Ash Beetle', 'scarab_beetle'],
+    ['pet_m_05', 'Emberthorn Fox', 'briar_fox'],
+    ['pet_m_06', 'Sapphire Reed Frog', 'gloam_frog'],
+    ['pet_m_14', 'Pearl Lily Frog', 'lotus_frog'],
+    ['pet_m_16', 'Amberroot Beetle', 'rhino_beetle'],
+  ])('pairs %s (%s) with %s', (id, name, artwork) => {
+    expect(petName(id)).toBe(name);
+    expect(petArt(id)).toBe(artwork);
   });
 });
 

@@ -20,7 +20,7 @@ import { TrophyCloche } from '../renderer/TrophyCloche';
 import { displayName } from '../renderer/species';
 import { colors } from '../theme';
 import { Body, Button, CurrencyGlyph, CurrencyText, Label, Notice, Screen, Sheet, Surface, Title } from '../ui';
-import { perchCompanion, petArchetypes, practiceCompanions, usePerchedCompanion } from './companion';
+import { perchCompanion, practiceCompanions, usePerchedCompanion } from './companion';
 import {
   copyCap, decodeBalances, decodeBanner, decodeCraftReceipt, decodeHatchReceipt, fundingLabel, petArt, petName,
   practiceBanner, previewFunding, pullCounts, rarities, refundLabel, rosterVersions, type Disclosure, type HatchBanner, type PullCount,
@@ -270,7 +270,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
     {banner?.locked && <Notice>Set complete! Every Mythic here is maxed at ★{GACHA.fusionCopies.length}.</Notice>}
     {banner && !banner.locked && <>
       <Surface tone="raised" style={styles.target}>
-        <TrophyCloche artId={petArt(banner.target, petArchetypes)} size={120} />
+        <TrophyCloche artId={petArt(banner.target)} size={120} />
         <View style={styles.grow}>
           <Label>Mythic target</Label>
           <Title style={styles.targetName} accessibilityRole="text">{petName(banner.target)}</Title>
@@ -333,7 +333,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
           const confirmed = offline ? starsForCopies(count) : id.startsWith('pet_m_') && !banner.targets.includes(id)
             ? GACHA.fusionCopies.length : stars[id];
           return <View style={styles.companion} key={id}>
-            <SpecimenImage artId={petArt(id, petArchetypes)} size={58} />
+            <SpecimenImage artId={petArt(id)} size={58} />
             <Body>{petName(id)}</Body>
             <Body muted>{offline ? `★${confirmed} · ${count}/${copyCap}` : confirmed ? `★${confirmed}` : 'Not hatched here'}</Body>
             {!!confirmed && perchAccount && <Button compact label={id === perched ? 'On the arch' : 'Perch'} variant={id === perched ? 'secondary' : 'quiet'}
@@ -356,7 +356,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
       }}>
       {results.slice(0, revealed).map((pull, index) => <View style={styles.result} key={index}>
         {pull.refunded ? <Body><CurrencyText>{refundLabel(pull, offline) ?? 'Pull refunded'}</CurrencyText></Body> : <>
-          <SpecimenImage artId={petArt(pull.petId, petArchetypes)} size={56} />
+          <SpecimenImage artId={petArt(pull.petId)} size={56} />
           <Body>{petName(pull.petId)} · ★{pull.stars}</Body>
         </>}
       </View>)}

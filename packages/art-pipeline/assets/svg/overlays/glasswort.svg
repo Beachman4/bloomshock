@@ -9,11 +9,11 @@
       <stop offset="1" stop-color="#8194d8" stop-opacity=".17"/>
     </linearGradient>
     <linearGradient id="glass-bevel" gradientUnits="userSpaceOnUse" x1="-92" y1="-84" x2="1114" y2="832">
-      <stop offset="0" stop-color="#d3fff0" stop-opacity=".55"/>
+      <stop offset="0" stop-color="#d3fff0" stop-opacity=".78"/>
       <stop offset=".35" stop-color="#81d2ca" stop-opacity=".32"/>
       <stop offset=".65" stop-color="#386273" stop-opacity=".30"/>
       <stop offset=".83" stop-color="#a8d5e5" stop-opacity=".41"/>
-      <stop offset="1" stop-color="#8ca5d7" stop-opacity=".48"/>
+      <stop offset="1" stop-color="#8ca5d7" stop-opacity=".7"/>
     </linearGradient>
     <linearGradient id="glass-rim" gradientUnits="userSpaceOnUse" x1="-85" y1="26" x2="1117" y2="810">
       <stop offset="0" stop-color="#e9fbff"/>
@@ -30,13 +30,14 @@
   </defs>
   <g id="anchor-core" data-anchor="core">
     <path d="M-271 386L-142 58L114-175L335-276L641-206L690-220L889-141L1093 2L1278 294L1221 478L1195 705L1059 926L955 961L778 1084L495 1197L210 1041L-65 850L-176 664Z" fill="url(#glass-face)"/>
-    <path d="M-271 386L-142 58L114-175L335-276L641-206L690-220L889-141L1093 2L1278 294L1221 478L1195 705L1059 926L955 961L778 1084L495 1197L210 1041L-65 850L-176 664Z" fill="none" stroke="url(#glass-rim)" stroke-width="11" stroke-linejoin="bevel"/>
-    <path d="M-271 386L-142 58L114-175L72-65L-63 103L-113 371L-127 545Z M114-175L335-276L641-206L540-140L295-166L72-65Z M540-140L641-206L690-220L889-141L1093 2L967-34L821-72L715-124Z" fill="url(#glass-bevel)" stroke="url(#glass-rim)" stroke-width="10" stroke-linejoin="bevel"/>
-    <path d="M967-34L1093 2L1278 294L1173 450L1131 242Z M1173 450L1278 294L1221 478L1195 705L1059 926L1018 816L1103 643Z M-271 386L-127 545L-35 730L103 860L113 947L210 1041L-65 850L-176 664Z" fill="url(#glass-bevel)" stroke="url(#glass-rim)" stroke-width="10" stroke-linejoin="bevel"/>
-    <path d="M-65 850L103 860L229 957L338 1029L495 1197L210 1041L113 947Z M338 1029L592 1069L778 1084L495 1197Z M592 1069L813 934L1018 816L1059 926L955 961L778 1084Z" fill="url(#glass-bevel)" stroke="url(#glass-rim)" stroke-width="10" stroke-linejoin="bevel"/>
+    <path d="M-271 386L-142 58L114-175L335-276L641-206L690-220L889-141L1093 2L1278 294L1221 478L1195 705L1059 926L955 961L778 1084L495 1197L210 1041L-65 850L-176 664Z" fill="none" stroke="#06171c" stroke-width="44" stroke-linecap="round" stroke-linejoin="bevel" stroke-opacity="0.8"/>
+    <path d="M-271 386L-142 58L114-175L335-276L641-206L690-220L889-141L1093 2L1278 294L1221 478L1195 705L1059 926L955 961L778 1084L495 1197L210 1041L-65 850L-176 664Z" fill="none" stroke="#a9f3e2" stroke-width="24" stroke-linecap="round" stroke-linejoin="bevel"/>
+    <path d="M-271 386L-142 58L114-175L72-65L-63 103L-113 371L-127 545Z M114-175L335-276L641-206L540-140L295-166L72-65Z M540-140L641-206L690-220L889-141L1093 2L967-34L821-72L715-124Z" fill="url(#glass-bevel)" stroke="url(#glass-rim)" stroke-width="16" stroke-linejoin="bevel"/>
+    <path d="M967-34L1093 2L1278 294L1173 450L1131 242Z M1173 450L1278 294L1221 478L1195 705L1059 926L1018 816L1103 643Z M-271 386L-127 545L-35 730L103 860L113 947L210 1041L-65 850L-176 664Z" fill="url(#glass-bevel)" stroke="url(#glass-rim)" stroke-width="16" stroke-linejoin="bevel"/>
+    <path d="M-65 850L103 860L229 957L338 1029L495 1197L210 1041L113 947Z M338 1029L592 1069L778 1084L495 1197Z M592 1069L813 934L1018 816L1059 926L955 961L778 1084Z" fill="url(#glass-bevel)" stroke="url(#glass-rim)" stroke-width="16" stroke-linejoin="bevel"/>
     <path d="M-191 258L-100 91L14-33L-43 65L-112 148Z M115-175L335-276L476-240L311-218L157-156Z M651-209L889-141L984-74L812-137Z M-244 432
       L-164 540L-100 691L-158 630Z M-46 854L70 915L178 1010Z M1034 905L1156 735L1114 826Z M1182 410L1234 309L1210 447Z" fill="url(#glass-rim)" opacity=".68"/>
-    <path d="M-162 124L-142 58L-59-17M132-182L335-276L407-251M-245 420L-217 514M-58 850L-3 889M1137 94L1180 176M1145 776L1103 839M495 1197L587 1144" fill="none" stroke="#e9fbff" stroke-width="14" stroke-linecap="round" stroke-linejoin="bevel" stroke-opacity=".84"/>
+    <path d="M-162 124L-142 58L-59-17M132-182L335-276L407-251M-245 420L-217 514M-58 850L-3 889M1137 94L1180 176M1145 776L1103 839M495 1197L587 1144" fill="none" stroke="#e9fbff" stroke-width="24" stroke-linecap="round" stroke-linejoin="bevel" stroke-opacity="1"/>
     <path d="M72-65L132 124L-113 371M295-166L362-102L540-140M715-124L747 1L967-34M-35 730L103 860L338 1029M813 934L745 872L1018 816" fill="none" stroke="#c5f7ef" stroke-width="8" stroke-linecap="round" stroke-linejoin="bevel" stroke-opacity=".34"/>
     <path d="M72-65L295-166L312-122L148-38L-63 103Z M715-124L967-34L1131 242L1016 175L887 17Z M-113 371L-127 545L-35 730L80 806L-13 632Z M1085 584L1103 643L1018 816L813 934L855 867L990 737Z" fill="url(#glass-face)"/>
     <path d="M72-65L148-38L312-122M887 17L1016 175M-127 545L-13 632L80 806M1085 584L990 737L855 867" fill="none" stroke="url(#glass-rim)" stroke-width="8" stroke-linejoin="bevel" stroke-opacity=".33"/>
@@ -47,5 +48,9 @@
     <path d="M715-124L847 2L893 87L917 100L969 211L926 162L824 19Z M-69 615L-13 632L64 671L103 708L25 678Z" fill="url(#glass-rim)" opacity=".21"/>
     <path d="M-259 397L-207 465L-216 432Z M357-270L443-254L402-252Z M652-207L690-220L741-200L689-208Z M1250 303L1267 297L1215 437Z
       M470 1159L495 1197L556 1173L501 1183Z M1059 926L955 961L1040 916L1092 875Z" fill="#e9fbff" opacity=".57"/>
+    <path d="M-257 375L-148 78L-78 100L-185 172ZM-48-11L206-174L82-54ZM293-166L541-140L335-240ZM1190 482L1061 924L1188 696ZM-56 846L211 1032L99 875ZM490 1183L585 1061L772 1081Z" fill="#cefdf9" opacity="0.54"/>
+    <path d="M-245 386L-131 516L-66 112ZM-56 843L210 1033L343 1025ZM1091 14L1172 440L1259 294ZM592 1063L777 1078L1008 844Z" fill="#233b69" opacity="0.42"/>
+    <path d="M-253 376L-144 66L46-101M357-245L528-196M-52 849L163 979M579 1150L765 1072L889 998" fill="none" stroke="#cffffa" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M-143 -97l23 128 92 32 -92 32 -23 128 -23 -128 -92 -32 92 -32ZM1054 793l15 100 60 25 -60 25 -15 100 -15 -100 -60 -25 60 -25ZM692 -289l10 64 40 16 -40 16 -10 64 -10 -64 -40 -16 40 -16ZM-65 778l9 56 36 14 -36 14 -9 56 -9 -56 -36 -14 36 -14Z" fill="#f2ffff"/>
   </g>
 </svg>

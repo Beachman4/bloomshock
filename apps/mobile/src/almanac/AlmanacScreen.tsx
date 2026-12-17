@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { recordWingMilestone } from '../conservatory/useWings';
 import { sentDaresKey } from '../conservatory/ShatterCard';
 import { dareFeedback, decodeSentDares } from '../conservatory/shatter';
 import { api, useGarden } from '../game/native-store';
@@ -42,6 +43,7 @@ export default function AlmanacScreen() {
     queryFn: async ({ signal }) => {
       const almanac = await api.request('/v1/almanac', decodeAlmanac, { signal });
       if (accountId) saveAlmanac(storage, accountId, almanac);
+      recordWingMilestone({ recipes: almanac.discoveries.map(item => item.recipeId) });
       return almanac;
     }, placeholderData: previous => previous });
   const dares = useQuery({ queryKey: sentDaresKey(accountId), enabled: online, staleTime: 15_000,

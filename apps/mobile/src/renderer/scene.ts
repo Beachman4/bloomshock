@@ -5,6 +5,7 @@ import {
 import { artReactions, artRecipe, speciesArtId } from './species';
 import { bucketSize, type Breakage, type WeightBucket } from './breakage';
 import type { ConservatoryOccupant } from './types';
+import type { WingId } from './wing-ironwork';
 
 export interface SpriteSource { readonly id: string; readonly key: string; readonly artId: string; readonly reactions: ReturnType<typeof artReactions>;
   readonly weightBucket?: WeightBucket }
@@ -45,7 +46,7 @@ export function visibleGridLabel(size: BoardSize, unlocked?: readonly number[], 
 }
 
 export function boardScene(size: BoardSize, width: number, height: number, occupants: readonly ConservatoryOccupant[],
-  sources = spriteSources(occupants), unlocked?: readonly number[], breakage: readonly Breakage[] = []) {
+  sources = spriteSources(occupants), unlocked?: readonly number[], breakage: readonly Breakage[] = [], wing?: WingId) {
   const { columns, rows, active, visibleRows } = visibleGrid(size, unlocked);
   const close = size === '2x2' && unlocked !== undefined && visibleRows.length === 1;
   const visibleCount = Math.max(1, visibleRows.length);
@@ -129,7 +130,7 @@ export function boardScene(size: BoardSize, width: number, height: number, occup
   });
   const byId = new Map(placed.map(occupant => [occupant.id, occupant]));
   return { ...logical, occupants: placed, cells: logical.cells.map(occupant => occupant && byId.get(occupant.id)),
-    trays, hitRects, active, benches, close, archScale, breakage };
+    trays, hitRects, active, benches, close, archScale, breakage, wing };
 }
 
 export type BoardScene = ReturnType<typeof boardScene>;

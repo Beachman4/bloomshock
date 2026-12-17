@@ -7,6 +7,7 @@ import { archTransform, archViewBox } from './glass-mask';
 import { drawClosedBed, drawIvy, drawShelf, drawTierSupports, scenery } from './scenery';
 import { benchApron, type BoardScene } from './scene';
 import { artRecipe } from './species';
+import { drawWing, drawWingTrim } from './wing-art';
 
 export function drawArchitecture(canvas: SkCanvas, width: number, height: number, layout: BoardScene,
   descriptors: Awaited<ReturnType<typeof loadArtPaths>>) {
@@ -32,6 +33,7 @@ export function drawArchitecture(canvas: SkCanvas, width: number, height: number
     for (let tile = 1; tile < 8; tile++) {
       path(`M${width * (0.39 + 0.22 * tile / 8)} ${horizon}L${width * tile / 8} ${height}`, '#a4a78b24', 0.8);
     }
+    if (layout.wing) drawWing(canvas, width, height, layout.archScale, layout.wing);
     oval(width / 2, height * 0.73, width * 0.54, height * 0.43,
       [layout.close ? '#e5a45654' : '#bea36d28', '#b58c4c1b', '#b58c4c00']);
     if (layout.close) {
@@ -85,6 +87,7 @@ export function drawArchitecture(canvas: SkCanvas, width: number, height: number
   drawBreakage(canvas, width, height, layout);
   const { left, sx, sy } = archTransform(width, height, layout.archScale);
   drawAt('conservatory_arch', left, 0, sx * archViewBox.height, sy * archViewBox.height);
+  if (layout.wing) drawWingTrim(canvas, width, height, layout.archScale, layout.wing);
 }
 
 /** Baked into the board image, so damage and gold seams cost nothing per frame. */

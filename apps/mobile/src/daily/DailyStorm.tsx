@@ -19,6 +19,7 @@ import { storage } from '../platform/native-storage';
 import type { CanvasDropPoint } from '../renderer/ConservatoryCanvas';
 import { windTravelIcon } from '../renderer/storm-geometry';
 import { HarvestHold } from '../conservatory/HarvestHold';
+import { recordWingMilestone } from '../conservatory/useWings';
 import type { CompetitionResult, CompetitionRound } from '../competition/client';
 import {
   advanceCompetitionPlan, chooseCompetitionDecision, competitionRequest, createCompetitionPlan,
@@ -369,6 +370,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
   useEffect(() => {
     if (mode !== 'server' || !ranked?.result || competition) return;
     const { day, attemptId, result } = ranked;
+    recordWingMilestone({ storm: { day, score: result.score } });
     track('daily_storm_completed', { day, score: result.score, medal: result.medal }, {
       once: `daily_storm_completed:${attemptId}`, txId: attemptId,
     });

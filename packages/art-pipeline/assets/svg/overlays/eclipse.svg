@@ -11,12 +11,15 @@
     </linearGradient>
   </defs>
   <g id="anchor-core" data-anchor="core">
-    <path d="M-165 695C-458 547 124 195 546 90C858 13 1056 16 1174 116C1208 147 1194 186 1159 236C1171 187 1141 162 1071 146C801 100 293 261 41 440C-110 548 -196 631 -165 695Z" fill="url(#prism)"/>
-    <path d="M-176 551C-262 626 -290 695 -215 746C-153 794 -49 798 68 773L36 727C-97 743 -158 715 -163 668C-172 637 -148 594 -99 540Z" fill="url(#prism)"/>
-    <path d="M657 628C959 522 1229 347 1253 246C1259 226 1256 200 1240 178C1291 201 1290 269 1246 333C1170 445 961 586 696 683Z" fill="url(#prism)"/>
-    <path d="M916 417C1033 319 1067 236 1052 184C1132 209 1123 298 1033 386C1004 419 958 452 899 481Z" fill="url(#prism)" opacity=".77"/>
-    <path d="M-175 512L-181 455L-134 414L-147 472Z M1054 65L1107 39L1143 54L1107 88Z M1134 466L1183 423L1191 452L1153 494Z" fill="url(#prism)"/>
-    <path d="M-214 622C-158 469 131 299 397 200M547 151C807 65 1082 62 1153 145M-238 699Q-194 771 -5 757M734 646C982 548 1171 425 1244 307" fill="none" stroke="#f4f0ff" stroke-width="16" stroke-linejoin="round" stroke-linecap="round" opacity=".83"/>
-    <path d="M-101 542Q-150 590 -171 634M956 389Q1032 316 1057 260M1096 438Q1209 355 1238 294" fill="none" stroke="#e9fbff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M-222 733C-317 533 70 230 563 60Q823-28 1031 0C737 9 377 163 104 353Q-200 565-222 733ZM-224 697Q-212 810 134 777Q-121 868-225 774Q-258 741-224 697ZM644 677Q1194 449 1236 165Q1298 388 919 608L703 711Z" fill="none" stroke="#100c24" stroke-width="38" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".82"/>
+    <path d="M-222 733C-317 533 70 230 563 60Q823-28 1031 0C737 9 377 163 104 353Q-200 565-222 733ZM-224 697Q-212 810 134 777Q-121 868-225 774Q-258 741-224 697ZM644 677Q1194 449 1236 165Q1298 388 919 608L703 711Z" fill="url(#prism)"/>
+    <path d="M-236 671C-215 460 268 124 740 22M752 662Q1098 495 1196 317" fill="none" stroke="#ba93ff" stroke-width="55" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".19" data-blend="screen"/>
+    <path d="M-234 648C-200 477 205 176 650 53M-196 774Q-133 803-23 795M787 655Q1073 507 1184 339" fill="none" stroke="#f5ffff" stroke-width="15" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M-173 689Q-85 491 306 278Q14 448-173 689ZM748 761Q1100 602 1215 421Q1130 616 748 761Z" fill="#ceabff"/>
+    <path d="M850 13a192 192 0 1 0 384 0a192 192 0 1 0 -384 0Z" fill="#110e25" stroke="#8b67d9" stroke-width="23" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M927-143Q1023-225 1133-156M1176 163Q1241 89 1231 18" fill="none" stroke="#dcbeff" stroke-width="13" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M1142-157C971-255 799-84 856 80C907 220 1091 249 1194 133C1034 217 870 18 1000-118Q1054-171 1142-157Z" fill="#f6f2ff"/>
+    <path d="M869 29Q881 151 1018 186Q904 172 869 29Z" fill="#86e6ef"/>
+    <path d="M887 -197l15 84 60 21 -60 21 -15 84 -15 -84 -60 -21 60 -21ZM-129 370l12 76 48 19 -48 19 -12 76 -12 -76 -48 -19 48 -19ZM1154 328l9 56 36 14 -36 14 -9 56 -9 -56 -36 -14 36 -14ZM1104 -67l7 44 28 11 -28 11 -7 44 -7 -44 -28 -11 28 -11Z" fill="#f2ffff"/>
   </g>
 </svg>

@@ -38,7 +38,7 @@ const stageImages = new ArtCache<SkImage>(4);
 export const STAGE_ART_TIMEOUT_MS = 1_500;
 
 export function useStageArchitecture(width: number, height: number, layout: BoardScene, ready: boolean) {
-  const key = [width, height, ...layout.active, breakageKey(layout.breakage)].join(':');
+  const key = [width, height, ...layout.active, breakageKey(layout.breakage), layout.wing].join(':');
   const [last, setLast] = useState<{ key: string; image: SkImage }>();
   const [failedKey, setFailedKey] = useState<string>();
   const cached = ready ? stageImages.get(key) : undefined;
@@ -89,7 +89,7 @@ function architectureFile(board: string, width: number, height: number, layout: 
     if (!artVersion) return undefined;
     const mask = layout.active.map(open => open ? '1' : '0').join('');
     const damage = breakageKey(layout.breakage);
-    const key = [artVersion, board, width, height, PixelRatio.get(), mask, ...(damage ? [damage] : [])].join('-');
+    const key = [artVersion, board, width, height, PixelRatio.get(), mask, ...(damage ? [damage] : []), ...(layout.wing ? [layout.wing] : [])].join('-');
     return new File(cacheDirectory(), key + '.png');
   } catch { return undefined; }
 }

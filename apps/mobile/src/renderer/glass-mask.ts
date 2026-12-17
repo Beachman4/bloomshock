@@ -3,6 +3,7 @@ import type { PathDescriptor } from '@bloomshock/art-pipeline';
 import { pathCommands } from './artwork';
 import { benchApron, tierMounts, type BoardScene } from './scene';
 import { artRecipe } from './species';
+import { wingIronwork } from './wing-ironwork';
 
 export const archViewBox = { width: 1080, height: 1920 };
 // Inner contour of the first conservatory_arch path, traversed in reverse.
@@ -33,6 +34,12 @@ export function glassWeatherMask(layout: BoardScene, width: number, height: numb
         if (stroked) subtract(stroked);
       } finally { shape.dispose(); }
     }
+  }
+  for (const [data, weight] of layout.wing ? wingIronwork[layout.wing] : []) {
+    const iron = Skia.Path.MakeFromSVGString(data);
+    if (!iron) continue;
+    if (iron.stroke({ width: weight, cap: StrokeCap.Butt, join: StrokeJoin.Round })) subtract(iron);
+    iron.dispose();
   }
   mask.transform([sx, 0, left, 0, sy, 0, 0, 0, 1]);
   const sill = layout.benches.at(-1)?.lip ?? height * 0.86;
