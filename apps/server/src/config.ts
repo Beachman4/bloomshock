@@ -147,7 +147,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     environment, host: env.HOST ?? '0.0.0.0', port: integer(env, 'PORT', 4000, 65_535),
     ...(databaseUrl ? { databaseUrl } : {}), ...(redisUrl ? { redisUrl } : {}),
     jwtSecret, serverSecret, revenueCatWebhookAuth, admobSsvSecret, adminApiKey,
-    ...(env.ADMOB_AD_UNIT_MAP === undefined ? {} : { admobAdUnitMap: adUnitMap(env.ADMOB_AD_UNIT_MAP) }),
+    ...(env.ADMOB_AD_UNIT_MAP?.trim() ? { admobAdUnitMap: adUnitMap(env.ADMOB_AD_UNIT_MAP) } : {}),
     admobSsvVerifySignature: flag(env, 'ADMOB_SSV_VERIFY_SIGNATURE'),
     revenueCatAllowSandbox: flag(env, 'REVENUECAT_ALLOW_SANDBOX'), moderationOperatorSecret, gachaRegions,
     dailyStormRequireAttestation: flag(env, 'DAILY_STORM_REQUIRE_ATTESTATION'),
