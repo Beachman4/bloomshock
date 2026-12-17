@@ -6,9 +6,20 @@ import { normalizeDevicePreferences, parseDevicePreferences, type DevicePreferen
 import { storage } from '../platform/native-storage';
 
 export const alertRarities = ['common', 'rare', 'epic', 'mythic', 'prismatic'] as const satisfies readonly Rarity[];
-const key = 'settings.device.v1';
+const key = 'settings.device.v2';
+const legacyKey = 'settings.device.v1';
 
-export const useDevicePreferences = create<DevicePreferences>(() => parseDevicePreferences(storage.getString(key)));
+function loadDevicePreferences(): DevicePreferences {
+  const current = storage.getString(key);
+  if (current !== undefined) return parseDevicePreferences(current);
+  const legacy = storage.getString(legacyKey);
+  if (legacy === undefined) return normalizeDevicePreferences();
+  const migrated = { ...parseDevicePreferences(legacy), ambienceEnabled: false };
+  storage.set(key, JSON.stringify(migrated));
+  return migrated;
+}
+
+export const useDevicePreferences = create<DevicePreferences>(loadDevicePreferences);
 export function updateDevicePreferences(values: Partial<DevicePreferences>) {
   const next = normalizeDevicePreferences({ ...useDevicePreferences.getState(), ...values });
   storage.set(key, JSON.stringify(next));

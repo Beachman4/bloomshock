@@ -24,7 +24,7 @@ export function normalizeDevicePreferences(data?: Partial<DevicePreferences> | n
     masterVolume: volume(data?.masterVolume),
     sfxEnabled: data?.sfxEnabled !== false,
     sfxVolume: volume(data?.sfxVolume),
-    ambienceEnabled: data?.ambienceEnabled !== false,
+    ambienceEnabled: data?.ambienceEnabled === true,
     ambienceVolume: volume(data?.ambienceVolume),
   };
 }

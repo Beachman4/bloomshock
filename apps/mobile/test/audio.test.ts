@@ -39,7 +39,7 @@ const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 function fixture(overrides: Partial<AudioDependencies> = {}) {
   let foreground: ((active: boolean) => void) | undefined;
   let preferences: ((next: SoundPreferences) => void) | undefined;
-  let settings = normalizeDevicePreferences();
+  let settings = normalizeDevicePreferences({ ambienceEnabled: true });
   const players: { id: CueId; player: FakePlayer }[] = [];
   const createPlayer = vi.fn((id: CueId) => {
     const player = new FakePlayer();
@@ -154,11 +154,13 @@ describe('audio assets and cue mapping', () => {
 describe('device sound preferences', () => {
   it('migrates legacy JSON in place and validates new fields', () => {
     const defaults = normalizeDevicePreferences();
+    expect(defaults.ambienceEnabled).toBe(false);
     expect(parseDevicePreferences('{"reducedMotion":true,"mutedAlerts":["rain",34]}')).toEqual({
       ...defaults, reducedMotion: true, mutedAlerts: ['rain'],
     });
-    expect(parseDevicePreferences('{"soundEnabled":false,"masterVolume":-1,"sfxVolume":2,"ambienceVolume":"0.5","sfxEnabled":0}'))
-      .toMatchObject({ soundEnabled: false, masterVolume: 0, sfxVolume: 1, sfxEnabled: true, ambienceVolume: 1 });
+    expect(parseDevicePreferences('{"soundEnabled":false,"masterVolume":-1,"sfxVolume":2,"ambienceVolume":"0.5","sfxEnabled":0,"ambienceEnabled":1}'))
+      .toMatchObject({ soundEnabled: false, masterVolume: 0, sfxVolume: 1, sfxEnabled: true, ambienceEnabled: false, ambienceVolume: 1 });
+    expect(parseDevicePreferences('{"ambienceEnabled":true}')).toMatchObject({ ambienceEnabled: true });
     expect(normalizeDevicePreferences({ masterVolume: NaN, sfxVolume: Infinity, ambienceVolume: .25 }))
       .toMatchObject({ masterVolume: 1, sfxVolume: 1, ambienceVolume: .25 });
     expect(parseDevicePreferences('{')).toEqual(defaults);
@@ -167,6 +169,15 @@ describe('device sound preferences', () => {
 });
 
 describe('AudioManager', () => {
+  it('leaves continuous ambience off by default even when requested', async () => {
+    const { audio, createPlayer, byCue } = fixture({ getPreferences: () => normalizeDevicePreferences() });
+    const release = audio.requestAmbience();
+    await settle();
+    expect(byCue('ambience_rain_glass')).toHaveLength(0);
+    expect(createPlayer).not.toHaveBeenCalled();
+    release();
+  });
+
   it('creates lazily, throttles each cue, and waits for rewind before reusing an ended player', async () => {
     const { audio, createPlayer, last } = fixture();
     expect(createPlayer).not.toHaveBeenCalled();
