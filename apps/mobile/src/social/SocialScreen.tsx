@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { FlatList, Linking, Share, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { GuildCup } from '../competition/Competition';
 import { api, gardenStore, useGarden } from '../game/native-store';
 import { decodeFtueReceipt } from '../game/server-sync';
 import { ApiError, ApiProtocolError, ApiUnavailableError, type ApiPath } from '../net/api';
@@ -15,7 +16,7 @@ import { SpecimenImage, speciesArtId } from '../renderer/SpecimenImage';
 import { displayName } from '../renderer/species';
 import { suncoin } from '../shop/exchange';
 import { colors, fonts } from '../theme';
-import { Body, Button, Countdown, Currency, CurrencyGlyph, CurrencyText, Label, Notice, OddsRow, NpcName, OfflineLabel, Screen, SegmentedTabs, Sheet, Surface, SurfaceBackdrop, Title } from '../ui';
+import { Body, Button, Countdown, Currency, CurrencyGlyph, CurrencyText, Label, Notice, OddsRow, NpcName, OfflineLabel, Screen, ScrollFade, SegmentedTabs, Sheet, Surface, SurfaceBackdrop, Title, useScrollEdges } from '../ui';
 import { TrophyCloche } from '../renderer/TrophyCloche';
 import { AlertPreferences } from './AlertPreferences';
 import {
@@ -31,6 +32,10 @@ const sections = [
   { key: 'Referrals', label: 'Invite', icon: 'invite' },
 ] as const;
 type Pane = typeof sections[number]['key'] | 'Alerts' | 'Safety';
+const guildSections = [
+  { key: 'membership', label: 'Membership', icon: 'guild' },
+  { key: 'cup', label: 'Conservation Cup', icon: 'trophy' },
+] as const;
 const termsUrl = 'https://bloomshock.the9grounds.com/terms';
 const handlePattern = /^[A-Za-z0-9_]{3,20}$/;
 
@@ -57,7 +62,7 @@ function heading(pane: Pane, update: (pane: Pane) => void, offline: boolean) {
 export function SocialScreen() {
   const accountId = useGarden(state => state.server?.accountId);
   const offline = useGarden(state => state.mode === 'demo');
-  return <Social key={offline ? 'offline' : accountId ?? 'connecting'} offline={offline} accountId={accountId} />;
+  return <Social key={accountId ?? (offline ? 'offline' : 'connecting')} offline={offline} accountId={accountId} />;
 }
 
 function Social({ offline, accountId }: { offline: boolean; accountId: string | undefined }) {
@@ -71,6 +76,8 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
   const wallet = useGarden(state => state.server?.snapshot.suncoins ?? 0);
   const queryClient = useQueryClient();
   const [pane, setPane] = useState<Pane>('Trophy Dome');
+  const [guildPane, setGuildPane] = useState<'membership' | 'cup'>('membership');
+  const { edges: domeEdges, scrollProps: domeScrollProps } = useScrollEdges();
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [handle, setHandle] = useState('');
@@ -273,12 +280,18 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
     </View>;
   }
 
+  const guildNavigation = <SegmentedTabs items={guildSections} value={guildPane} onChange={setGuildPane} />;
+  if (pane === 'Rows & Guilds' && guildPane === 'cup') {
+    return <GuildCup guildId={me?.guildId} onGuilds={() => setGuildPane('membership')}
+      navigation={<>{heading(pane, changePane, false)}{guildNavigation}</>} />;
+  }
+
   let content: ReactNode = null;
   if (pane === 'Auctions') content = <>
     <Label>Proxy auctions</Label>
     <Body muted>{AUCTION.minHours}–{AUCTION.maxHours} hour auctions for earned trophies. Max bids are private and held in escrow. The proxy increases your bid only as needed and refunds outbid escrow and any unused winning balance.</Body>
     <Body muted>{AUCTION.minIncrementPercent}% minimum increment. Bids in the last {AUCTION.antiSnipeMinutes} minutes extend closing by up to {AUCTION.maxExtensionMinutes} minutes in total.</Body>
-    <View style={styles.inline}><NpcName name="Collectors" /><Body muted>permanently retire trophies they win.</Body></View>
+    <Body muted><Body>Collectors{'\u00a0'}</Body><Body style={styles.inlineNpc}>NPC</Body> permanently retire trophies they win.</Body>
     {offline ? <Notice>Auctions require a server connection.</Notice> : <>
       <Label>Unlock progress</Label>
       {rows.map(row => <OddsRow key={row.label} label={row.label} value={`${row.current.toLocaleString()} / ${row.target.toLocaleString()}`} />)}
@@ -301,6 +314,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
     </>}
   </>;
   if (pane === 'Rows & Guilds') content = <>
+    {guildNavigation}
     <Label>Conservatory Rows</Label>
     <Body>{AUCTION.row.minPlayers}–{AUCTION.row.maxPlayers} gardeners per Row · up to {AUCTION.row.guestSeats} referral Guest Seats. Starter Rows can hold up to {AUCTION.row.starterMaxSeats}.</Body>
     <Body muted>{me?.rowId ? `Your Row · ${me.rowId}` : me?.guestAccess ? 'Your referral grants early Row access.' : 'Rows open during early progression.'}</Body>
@@ -384,7 +398,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
   return <>
     {pane === 'Trophy Dome' ? <SafeAreaView style={styles.dome} edges={['top', 'left', 'right']} onLayout={showFirstFrame}>
       <SurfaceBackdrop tone="screen" />
-      <FlatList data={shelfCards} keyExtractor={item => item.id} numColumns={3} initialNumToRender={8} windowSize={5}
+      <FlatList {...domeScrollProps} data={shelfCards} keyExtractor={item => item.id} numColumns={3} initialNumToRender={8} windowSize={5}
         contentContainerStyle={styles.domeContent} columnWrapperStyle={styles.columns}
         ListHeaderComponent={<View style={styles.group}>
           {heading(pane, changePane, offline)}
@@ -395,7 +409,8 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
           {hero ? trophyCard(hero, true) : <Body muted>{ftueClaimed && heirloomReceipt.isPending ? 'Loading your Heirloom…' : 'Preserve a specimen in the garden to display it here.'}</Body>}
         </View>}
         renderItem={({ item }) => trophyCard(item)} />
-    </SafeAreaView> : <Screen compact gutter={16}
+      <ScrollFade {...domeEdges} />
+    </SafeAreaView> : <Screen compact gutter={16} scrollFade
       {...(pane === 'Alerts' || pane === 'Safety' ? { onBack: () => changePane('Trophy Dome') } : {})}>
       {heading(pane, changePane, false)}
       {message !== '' && <Notice>{message}</Notice>}
@@ -483,6 +498,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   ledger: { paddingBottom: 12, gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.trace },
   inline: { flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
+  inlineNpc: { color: colors.muted, backgroundColor: colors.raised, fontFamily: fonts.label, fontSize: 12, letterSpacing: 0.7 },
   featuredSpecimen: { flex: 0, alignSelf: 'stretch', borderColor: colors.brass },
   plaque: { color: colors.gold, borderColor: colors.brass, borderWidth: 1, borderRadius: 4, paddingHorizontal: 16, paddingVertical: 4 },
   pedestalHint: { textAlign: 'center', fontSize: 15 },

@@ -141,6 +141,38 @@ describe.each(['memory', 'pglite'] as const)('%s store contract', adapter => {
     expect(await harness.store.read(tx => tx.get('ad_reward_attempts', attempt_id))).toEqual(result);
   });
 
+  it('enforces competitive slot bounds and uniqueness for an account across seasons and guilds', async () => {
+    const guest = await harness.guest();
+    const now = harness.clock.now();
+    const ids = ['competitive-first', 'competitive-second'] as const;
+    await harness.store.transaction(async tx => {
+      for (const [index, id] of ids.entries()) {
+        await tx.insert('seasons', { id, starts_at: now + index, resets_at: now + index + 1, rules: 'S1' });
+        await tx.insert('guilds', { id, created_at: now });
+      }
+    });
+    const slot = { account_id: guest.accountId, day: utcDay(now), season_id: ids[0] };
+    await harness.store.transaction(async tx => {
+      await tx.insert('championship_attempts', { ...slot, attempt_number: 12, score: 1 });
+      await tx.insert('guild_cup_attempts', { ...slot, attempt_number: 3, guild_id: ids[0], points: 1 });
+      expect(await tx.insertIfAbsent('championship_attempts', {
+        ...slot, season_id: ids[1], attempt_number: 12, score: 1,
+      })).toBeUndefined();
+      expect(await tx.insertIfAbsent('guild_cup_attempts', {
+        ...slot, season_id: ids[1], attempt_number: 3, guild_id: ids[1], points: 1,
+      })).toBeUndefined();
+    });
+    for (const attempt_number of [0, 13]) {
+      await expect(harness.store.transaction(tx => tx.insert('championship_attempts', { ...slot, attempt_number, score: 1 })))
+        .rejects.toMatchObject({ code: 'constraint' });
+    }
+    for (const attempt_number of [0, 4]) {
+      await expect(harness.store.transaction(tx => tx.insert('guild_cup_attempts', {
+        ...slot, guild_id: ids[0], attempt_number, points: 1,
+      }))).rejects.toMatchObject({ code: 'constraint' });
+    }
+  });
+
   it('gives the same outbox ordering and cursor semantics on both adapters', async () => {
     const clock = harness.clock;
     const [first, second] = await harness.store.transaction(async tx => [
@@ -196,10 +228,10 @@ it('migrates an empty Postgres schema and records a single application on rerun'
   try {
     const before = await database.query("SELECT to_regclass('public.accounts') AS accounts");
     expect(before.rows).toEqual([{ accounts: null }]);
-    expect(await migrate(source)).toEqual(['001_init.sql', '002_ad_rewards.sql', '002_push_segments.sql', '003_replay_exports.sql']);
+    expect(await migrate(source)).toEqual(['001_init.sql', '002_ad_rewards.sql', '002_push_segments.sql', '003_replay_exports.sql', '004_competitive_modes.sql']);
     expect(await migrate(source)).toEqual([]);
     const versions = await database.query<{ version: string }>('SELECT version FROM schema_migrations ORDER BY version');
-    expect(versions.rows.map(row => row.version)).toEqual(['001_init.sql', '002_ad_rewards.sql', '002_push_segments.sql', '003_replay_exports.sql']);
+    expect(versions.rows.map(row => row.version)).toEqual(['001_init.sql', '002_ad_rewards.sql', '002_push_segments.sql', '003_replay_exports.sql', '004_competitive_modes.sql']);
     const state = await database.query("SELECT to_regclass('public.sos_ledger')::text AS name");
     expect(state.rows).toEqual([{ name: 'sos_ledger' }]);
   } finally {

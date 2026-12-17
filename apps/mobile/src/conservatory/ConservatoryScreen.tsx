@@ -17,7 +17,8 @@ import { record } from '../net/api';
 import { haptic } from '../platform/haptics';
 import { decodeInbox } from '../raid/service';
 import { ConservatoryCanvas } from '../renderer/ConservatoryCanvas';
-import { SpecimenImage } from '../renderer/SpecimenImage';
+import { SpecimenImage, warmSpecimenSnapshot } from '../renderer/SpecimenImage';
+import { spriteKey, visibleGridLabel } from '../renderer/scene';
 import { displayName, speciesArtId } from '../renderer/species';
 import type { CanvasDropPoint, CanvasPop, CanvasStrike } from '../renderer/types';
 import { ReplayPlayer } from '../replay/ReplayPlayer';
@@ -25,7 +26,7 @@ import { starterOffer } from '../shop/starter-offer';
 import { storage } from '../platform/native-storage';
 import { Body, Button, Countdown, CurrencyGlyph, Icon, Label, Notice, Screen, Sheet, Surface, SurfaceBackdrop, Title } from '../ui';
 import { colors, space } from '../theme';
-import { BottleDetails, ForecastDetails, LoginDecision, RewardedButton, SpecimenDetails } from './Details';
+import { BottleDetails, ForecastDetails, inspectSpecimenArt, inspectSpecimenSize, LoginDecision, RewardedButton, SpecimenDetails } from './Details';
 import { HarvestHold } from './HarvestHold';
 import { useReducedMotion } from './preferences';
 import { amount, compass, latestStrike, occupiedBeds, openBedsLabel, specimenOccupants, strikeFeedback } from './view';
@@ -100,8 +101,15 @@ export function ConservatoryScreen() {
     [offline, snapshotGarden, demo.offline.board, demo.unlockedBeds, demo.overnightBeds, demo.lanternBed, demo.species]);
   const occupants = useMemo(() => garden ? specimenOccupants(garden.plants, garden.beds, offline ? emptyEvents : serverEvents) : [],
     [garden, offline, serverEvents]);
+  useEffect(() => {
+    const requests = garden?.plants.map(plant => {
+      const { artId, reactions } = inspectSpecimenArt(plant);
+      return warmSpecimenSnapshot({ id: plant.plantId, artId, reactions, key: spriteKey(artId, reactions) }, inspectSpecimenSize);
+    });
+    return () => requests?.forEach(cancel => cancel());
+  }, [garden]);
   const unlockedKey = garden?.beds.map(bed => bed.cell).join(',');
-  const unlocked = useMemo(() => unlockedKey ? unlockedKey.split(',').map(Number) : undefined, [unlockedKey]);
+  const unlocked = useMemo(() => unlockedKey === undefined ? undefined : unlockedKey ? unlockedKey.split(',').map(Number) : [], [unlockedKey]);
   const forecast = selectForecast(state);
   const seeds = selectSeeds(state);
   const prompt = selectPrompt(state);
@@ -233,11 +241,11 @@ export function ConservatoryScreen() {
   if (!selectFtueComplete(state)) return <Redirect href="/ftue" />;
   const current = forecast?.current;
   const threat = current && current.weather !== 'clear' ? current : forecast?.exact.find(epoch => epoch.weather !== 'clear');
-  const open = garden ? garden.beds.length - occupiedBeds(garden.beds, garden.plants).size : undefined;
   const now = state.nowMs;
   const livePrompt = !page && prompt && declinedPrompt !== prompt.promptId ? prompt : null;
   const name = plant ? displayName(plant.kind === 'titan' ? 'starfruit_titan' : speciesArtId(plant.speciesId, plant.rarity)) : 'Specimen';
   const layout = garden?.rows === 4 ? '4x4' : garden?.rows === 3 ? '3x4' : '2x2';
+  const summary = garden ? visibleGridLabel(layout, unlocked, occupiedBeds(garden.beds, garden.plants)) : undefined;
   const title = { forecast: 'Storm forecast', inspect: name, bottle: 'Storm Bottling', bellJar: 'Bell Jar',
     replay: 'Offline strike replay', trophy: trophy?.preserved ? 'Specimen preserved' : 'Harvest trophy', reed: 'Copper Reed redirect' };
   const showPage = page && (page !== 'inspect' || !!plant);
@@ -266,11 +274,12 @@ export function ConservatoryScreen() {
         <ConservatoryCanvas width={radius} height={canvasHeight} boardSize={layout} occupants={occupants} unlockedCells={unlocked}
           weather={current?.weather} wind={current?.wind} threat={threat}
           arc={offline ? feedback?.arc : undefined} pops={offline ? (demoStrike && now - demoStrike.atMs < 4500 ? feedback?.pops : undefined) : onlinePop} strikeEvents={offline ? demoEvents : onlineStrike}
-          selectedCell={selection?.cell} onCellPress={onCell} onCellDrop={onDrop} dropPoint={drop?.point} reducedMotion={reducedMotion} />}
+          selectedCell={selection?.cell} onCellPress={onCell} onCellDrop={onDrop} dropPoint={drop?.point}
+          paused={Boolean(showPage || livePrompt)} reducedMotion={reducedMotion} />}
       </View>
       <View onLayout={event => setFooterHeight(event.nativeEvent.layout.height)} style={styles.chrome}>
         <Surface style={styles.footer}>
-          <Body muted>{layout.replace('x', ' × ')} · {open === undefined ? 'Beds syncing' : openBedsLabel(open)}</Body>
+          <Body muted style={styles.gridSummary}>{summary ? `${summary.grid} · ${openBedsLabel(summary.openBeds)}` : 'Beds syncing'}</Body>
           <Body accessibilityLabel={amount(selectSuncoins(state)) + ' Suncoins'} style={styles.balance}>
             <CurrencyGlyph kind="suncoins" /> {amount(selectSuncoins(state))}
           </Body>
@@ -377,8 +386,9 @@ const styles = StyleSheet.create({
   weatherLabel: { letterSpacing: 0.8, fontSize: 14 },
   fill: { flex: 1 },
   small: { fontSize: 15 },
-  footer: { minHeight: 44, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 12,
+  footer: { minHeight: 44, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 12, gap: 8,
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.trace },
+  gridSummary: { flexShrink: 1 },
   balance: { color: colors.copper, fontSize: 22 },
   inbound: { minHeight: 48, justifyContent: 'space-between', flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: 12, backgroundColor: colors.deep, borderTopWidth: 1, borderTopColor: colors.crimson },
@@ -386,7 +396,7 @@ const styles = StyleSheet.create({
   seedRow: { gap: 8 },
   seed: { width: 103, minHeight: 98, alignItems: 'center', justifyContent: 'flex-start', backgroundColor: colors.panel,
     padding: 4, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace, overflow: 'hidden' },
-  selectedSeed: { borderColor: colors.cyan },
+  selectedSeed: { borderColor: colors.gold },
   seedName: { minHeight: 34, fontSize: 16, lineHeight: 17, textAlign: 'center' },
   seedRarity: { fontSize: 11, letterSpacing: 1, marginTop: 2 },
   tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

@@ -2,8 +2,9 @@ import { Skia, type SkCanvas } from '@shopify/react-native-skia';
 import { colors } from '../theme';
 import { loadArtPaths } from '../platform/art';
 import { drawRecipe } from './artwork';
-import { drawIvy, drawShelf, scenery } from './scenery';
-import type { BoardScene } from './scene';
+import { archTransform, archViewBox } from './glass-mask';
+import { drawClosedBed, drawIvy, drawShelf, drawTierSupports, scenery } from './scenery';
+import { benchApron, type BoardScene } from './scene';
 import { artRecipe } from './species';
 
 export function drawArchitecture(canvas: SkCanvas, width: number, height: number, layout: BoardScene,
@@ -44,15 +45,16 @@ export function drawArchitecture(canvas: SkCanvas, width: number, height: number
       drawIvy(canvas, width * 0.79, height * 0.105, Math.min(width, height) * 0.22, 1);
     }
     oval(width / 2, height * 0.53, width * 0.60, height * 0.68, ['#030b0a00', '#030b0a00', '#030b0aad']);
+    if (layout.columns === 4) drawTierSupports(canvas, layout.benches);
     for (const bench of layout.benches) {
       const { x, right, lip, floor, depth, size: s } = bench;
       const w = right - x;
-      const slab = s * (layout.columns === 4 ? 0.15 : 0.10);
+      const slab = benchApron(bench, layout.columns);
       const rear = lip - s * 0.51;
       const taper = s * 0.20;
       const brass = ['#3d2b21', '#b68950', '#705033', '#251c19'];
       oval((x + right) / 2, floor - s * 0.04, w * 0.59, s * 0.24, ['#000000b8', '#00000060', '#00000000']);
-      for (const leg of [x + w * 0.15, right - w * 0.15]) {
+      for (const leg of layout.columns === 4 ? [] : [x + w * 0.15, right - w * 0.15]) {
         const foot = s * 0.10;
         path(`M${leg - foot} ${lip}H${leg + foot}L${leg + foot * 0.58} ${floor - 3}H${leg - foot * 0.58}Z`,
           '#ffffff', 0, [lip, floor, brass]);
@@ -71,24 +73,15 @@ export function drawArchitecture(canvas: SkCanvas, width: number, height: number
         oval(tray.x + s / 2, tray.y + s * 0.84, s * 0.54, s * 0.14, ['#000000', '#000000ad', '#00000000']);
         const stretch = layout.columns === 4 ? 1.13 : 1;
         const trayTop = tray.y - s * (stretch - 1) * 0.69;
-        if (layout.active[cell]) {
-          drawAt('bed_frame', tray.x, trayTop, s, s * stretch);
-          drawAt('soil_bed', tray.x, trayTop, s, s * stretch);
-        } else {
-          const left = tray.x + s * 0.05;
-          const top = tray.y + s * 0.28;
-          const mid = tray.x + s / 2;
-          const lock = tray.y + s * 0.49;
-          const cover = `M${left + s * 0.09} ${top}h${s * 0.72}l${s * 0.09} ${s * 0.46}h-${s * 0.90}Z`;
-          path(cover, '#22302b');
-          path(cover, '#c3955b69', 1);
-          path(`M${mid - 3} ${lock}v-2a3 3 0 0 1 6 0v2m-8 0h10v7h-10Z`, '#c3955b9c', 1);
-        }
+        drawAt('bed_frame', tray.x, trayTop, s, s * stretch);
+        if (layout.active[cell]) drawAt('soil_bed', tray.x, trayTop, s, s * stretch);
+        else drawClosedBed(canvas, tray.x, trayTop, s, s * stretch);
         if (depth) oval(tray.x + s / 2, tray.y + s * 0.54, s * 0.52, s * 0.36,
           [depth > 1 ? '#102c4160' : '#102c413e', '#102c4130', '#102c4100']);
       }
     }
   });
-  drawAt('conservatory_arch', width * (1 - layout.archScale) / 2, 0, width * layout.archScale / backdropWidth, height);
+  const { left, sx, sy } = archTransform(width, height, layout.archScale);
+  drawAt('conservatory_arch', left, 0, sx * archViewBox.height, sy * archViewBox.height);
 }
 

@@ -1,9 +1,19 @@
 import { RAID, raidAttackerView } from '@bloomshock/engine';
 import { describe, expect, it } from 'vitest';
+import { ftueAction, tutorialRaidView } from '../src/game/ftue';
+import { createLocalGarden, tickLocalGarden } from '../src/game/local-garden';
+import { loadDemo, saveDemo } from '../src/game/persistence';
+import { memoryStorage } from '../src/platform/storage';
 import { actPracticeRaid, inboundStatus, practiceRaidId, raidDurationMs, startPracticeRaid } from '../src/raid/controller';
 
 const now = 1_800_000_000_000;
 const start = () => startPracticeRaid(now, () => 0.26);
+
+function startTutorialRaid() {
+  const deps = { now: () => now, random: () => 0.26, id: () => 'test-id' };
+  const garden = createLocalGarden(deps);
+  return { garden: ftueAction({ ...garden, ftue: { ...garden.ftue, step: 'raid_ready' } }, { kind: 'start_raid' }, deps), deps };
+}
 
 describe('raid flow', () => {
   it('enters the siren only during the final ten seconds', () => {
@@ -51,5 +61,30 @@ describe('raid flow', () => {
     const expired = actPracticeRaid(state, now + raidDurationMs, 0);
     expect(expired.cut).toBeUndefined();
     expect(expired.state.raids[practiceRaidId]).toMatchObject({ status: 'RESOLVED', immediate: 0, resolvedAt: now + raidDurationMs });
+  });
+
+  it('runs immediately from a paused tutorial raid without a cut', () => {
+    const { garden, deps } = startTutorialRaid();
+    const later = now + RAID.playWindowMinutes * 60_000;
+    expect(tutorialRaidView(garden)?.cuts).toEqual([]);
+    expect(garden.ftue.deadlineMs).toBeUndefined();
+    const result = ftueAction(garden, { kind: 'leave_raid' }, { ...deps, now: () => later });
+    expect(result.ftue.step).toBe('consignment');
+    expect(Object.values(result.ftue.raid!.raids)[0]).toMatchObject({ status: 'RESOLVED', resolvedAt: later });
+  });
+
+  it('keeps an already running tutorial deadline from older saves', () => {
+    const { garden, deps } = startTutorialRaid();
+    const deadlineMs = now + raidDurationMs;
+    const storage = memoryStorage();
+    saveDemo(storage, { ...garden, ftue: { ...garden.ftue, deadlineMs } });
+    const restored = loadDemo(storage)!;
+    const raid = Object.values(restored.ftue.raid!.raids)[0]!;
+    if (raid.status !== 'COMMITTED' || !raid.game) throw new Error('Expected tutorial vines.');
+    const slot = raid.game.vines.findIndex(vine => vine.kind === 'real');
+    const after = ftueAction(restored, { kind: 'cut', slot }, { ...deps, now: () => now + 1 });
+    expect(tutorialRaidView(after)).toMatchObject({ startAt: now, cuts: [slot] });
+    expect(after.ftue.deadlineMs).toBe(deadlineMs);
+    expect(tickLocalGarden(after, deadlineMs, null).ftue.step).toBe('consignment');
   });
 });

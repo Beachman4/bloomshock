@@ -23,6 +23,8 @@ const config: ExpoConfig = {
   backgroundColor,
   jsEngine: 'hermes',
   icon: './assets/icon.png',
+  // expo-constants serializes fresh public config during each Android Gradle build.
+  extra: { bloomshockTesterBuild: process.env.BLOOMSHOCK_TESTER_SIGNING === '1' },
   ios: {
     bundleIdentifier: identifier,
     associatedDomains: [`applinks:${host}`],

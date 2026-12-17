@@ -5,7 +5,7 @@ export function appraisalPopLayout(text: string, anchor: Point, width: number, h
   if (!column) {
     const span = Math.min(width - 16, 154);
     return { text, width: span, left: Math.max(8, Math.min(width - span - 8, anchor.x - span / 2)),
-      top: Math.max(5, Math.min(height - 44, anchor.y - 48)), fontSize: 28, paddingHorizontal: 0 };
+      top: Math.max(5, Math.min(height - 54, anchor.y - 48)), height: 49, fontSize: 28, paddingHorizontal: 0 };
   }
 
   const span = column.width * 0.88;
@@ -20,7 +20,7 @@ export function appraisalPopLayout(text: string, anchor: Point, width: number, h
     : text;
   const fontSize = Math.min(17, available / Math.max(1, estimate(label)));
   const pillHeight = Math.ceil(fontSize * 1.3 * 1.2) + 6;
-  return { text: label, width: span, fontSize, paddingHorizontal,
+  return { text: label, width: span, height: pillHeight, fontSize, paddingHorizontal,
     left: Math.max(0, column.x, Math.min(width - span, column.x + column.width - span, anchor.x - span / 2)),
     top: Math.max(0, Math.min(height - pillHeight - 5, anchor.y - pillHeight - 4)) };
 }

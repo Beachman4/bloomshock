@@ -6,6 +6,8 @@ import { ArtCache, specimenPicture, useCachedPicture, warmPicture } from './artw
 import { rasterSnapshot } from './bake-native';
 import { spriteKey, type SpriteSource } from './scene';
 import { artReactions } from './species';
+import { dailySpecimenImages } from './daily-art';
+import { Icon } from '../ui/icons';
 
 export { speciesArtId } from './species';
 
@@ -17,10 +19,11 @@ export interface SpecimenImageProps {
   readonly height?: number;
   readonly label?: string;
   readonly style?: StyleProp<ViewStyle>;
+  readonly placeholder?: boolean;
 }
 
 export const SpecimenImage = memo(function SpecimenImage({
-  artId, reactions, size = 72, width = size, height = size, label, style,
+  artId, reactions, size = 72, width = size, height = size, label, style, placeholder = false,
 }: SpecimenImageProps) {
   const source = useMemo(() => {
     const overlays = artReactions(reactions);
@@ -34,6 +37,7 @@ export const SpecimenImage = memo(function SpecimenImage({
   const [failed, setFailed] = useState<string>();
   const [result, setResult] = useState<{ key: string; uri: string }>();
   const uri = (result?.key === key ? result.uri : undefined) ?? snapshots.get(key);
+  const bundled = placeholder ? dailySpecimenImages[artId] : undefined;
   useEffect(() => {
     if (!picture || uri) return;
     return scheduleRaster(() => {
@@ -51,17 +55,25 @@ export const SpecimenImage = memo(function SpecimenImage({
       } catch { /* Keep the vector picture when raster allocation fails. */ }
     });
   }, [picture, uri, key, pixels]);
-  const showVector = !uri || failed === key || loaded !== key;
+  const showVector = !uri || failed === key || (!placeholder && loaded !== key);
   const side = Math.min(width, height);
   const x = (width - side) / 2;
   const y = (height - side) / 2;
   return <View pointerEvents="none" accessible={!!label} accessibilityLabel={label} style={[{ width, height }, style]}>
-    {uri && <Image key={key} source={{ uri }} resizeMode="contain" style={StyleSheet.absoluteFill}
+    {bundled && loaded !== key &&
+      <Image source={bundled} fadeDuration={0} resizeMode="contain" style={StyleSheet.absoluteFill} />}
+    {placeholder && !bundled && !picture && loaded !== key &&
+      <View style={styles.placeholder}><Icon name="leaf" size={32} /></View>}
+    {uri && <Image key={key} source={{ uri }} resizeMode="contain" resizeMethod="scale" fadeDuration={0} style={StyleSheet.absoluteFill}
       onLoad={() => setLoaded(key)} onError={() => setFailed(key)} />}
     {picture && showVector && <Canvas style={StyleSheet.absoluteFill}>
         <FitBox src={rect(0, 0, 1, 1)} dst={rect(x, y, side, side)}><Picture picture={picture} /></FitBox>
       </Canvas>}
   </View>;
+});
+
+const styles = StyleSheet.create({
+  placeholder: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', opacity: 0.38 },
 });
 
 function snapshotPixels(size: number) {
@@ -79,7 +91,11 @@ export function warmSpecimenSnapshot(source: SpriteSource, size: number) {
       if (snapshots.get(key)) return;
       try {
         const image = rasterSnapshot(picture, pixels, pixels);
-        try { snapshots.set(key, 'data:image/png;base64,' + image.encodeToBase64(ImageFormat.PNG)); }
+        try {
+          const uri = snapshots.set(key, 'data:image/png;base64,' + image.encodeToBase64(ImageFormat.PNG));
+          // React Native fetches the decoded bitmap for getSize, warming the native image cache.
+          void Image.getSize(uri).catch(() => undefined);
+        }
         finally { image.dispose(); }
       } catch { /* The cached vector picture remains available. */ }
     });

@@ -1,7 +1,9 @@
-﻿import { Tabs } from 'expo-router';
-import { memo } from 'react';
+﻿import { Tabs, usePathname } from 'expo-router';
+import { memo, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useGarden } from '../../src/game/native-store';
+import { selectFtueComplete } from '../../src/game/store';
 import { colors, fonts, useGlyphFont } from '../../src/theme';
 import { Icon, navigationBottomInset, TabSceneContext, type IconName } from '../../src/ui';
 
@@ -13,17 +15,40 @@ const tabs = [
   { name: 'social', title: 'Social', icon: 'social' },
 ] as const satisfies readonly { name: string; title: string; icon: IconName }[];
 
+const tabNames = tabs.map(tab => tab.name);
+
+function DeferredGardenTour({ bottomInset, barHeight }: { bottomInset: number; barHeight: number }) {
+  const pathname = usePathname();
+  const gardenReady = useGarden(state => state.foreground && selectFtueComplete(state));
+  const [Overlay, setOverlay] = useState<typeof import('../../src/tour/GardenTour').GardenTour>();
+  useEffect(() => {
+    if (Overlay || pathname !== '/' || !gardenReady) return;
+    let active = true;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        void import('../../src/tour/GardenTour').then(({ GardenTour }) => {
+          if (active) setOverlay(() => GardenTour);
+        }).catch(() => undefined);
+      });
+    });
+    return () => { active = false; cancelAnimationFrame(frame); };
+  }, [Overlay, pathname, gardenReady]);
+  return pathname === '/' && gardenReady && Overlay
+    ? <Overlay tabNames={tabNames} barHeight={barHeight} bottomInset={bottomInset} /> : null;
+}
+
 const GardenTabs = memo(function GardenTabs() {
   const glyphsReady = useGlyphFont();
   const { bottom } = useSafeAreaInsets();
   const bottomInset = navigationBottomInset(bottom);
+  const barHeight = 58 + bottomInset;
   if (!glyphsReady) return null;
   return (
     <TabSceneContext.Provider value>
       <Tabs screenOptions={{
         headerShown: false, tabBarActiveTintColor: colors.gold, tabBarInactiveTintColor: colors.muted,
         sceneStyle: { backgroundColor: colors.obsidian },
-        tabBarStyle: [styles.bar, { height: 58 + bottomInset, paddingBottom: bottomInset }],
+        tabBarStyle: [styles.bar, { height: barHeight, paddingBottom: bottomInset }],
         tabBarItemStyle: styles.item,
         tabBarLabelPosition: 'below-icon',
       }}>
@@ -37,6 +62,7 @@ const GardenTabs = memo(function GardenTabs() {
           </View>,
         }} />)}
       </Tabs>
+      <DeferredGardenTour bottomInset={bottomInset} barHeight={barHeight} />
     </TabSceneContext.Provider>
   );
 });

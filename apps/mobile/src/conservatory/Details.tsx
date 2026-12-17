@@ -1,17 +1,26 @@
 import { RAID, WEATHER, utcDay, type BottleState, type Wind } from '@bloomshock/engine';
 import { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useRewardedAd } from '../ads/useRewardedAd';
 import type { GardenAction } from '../game/local-garden';
 import type { GardenPrompt, GardenStore } from '../game/store';
 import type { localForecast } from '../game/weather';
-import { displayName, speciesArtId } from '../renderer/species';
+import { artReactions, displayName, speciesArtId } from '../renderer/species';
 import { SpecimenImage } from '../renderer/SpecimenImage';
 import { Badge, Body, Button, Countdown, CurrencyText, Label, Notice, OddsRow, Sheet, Surface, Title } from '../ui';
 import { colors } from '../theme';
 import { amount, compass, inspectValues, occupiedBeds, rangeLabel, sunGlyph, type PlantView } from './view';
 import { HarvestHold } from './HarvestHold';
 import { reactionsFromStrikes } from './occupants';
+
+export const inspectSpecimenSize = 140;
+
+export function inspectSpecimenArt({ kind, speciesId, rarity, strikes }: PlantView) {
+  return {
+    artId: kind === 'titan' ? 'starfruit_titan' : speciesArtId(speciesId, rarity),
+    reactions: artReactions(reactionsFromStrikes(strikes)),
+  };
+}
 
 type Forecast = ReturnType<typeof localForecast>;
 export type Perform = (action: GardenAction, success?: () => void) => void;
@@ -95,9 +104,10 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
   readonly state: GardenStore; readonly plant: PlantView; readonly garden: NonNullable<ReturnType<typeof import('../game/store').selectGarden>>;
   readonly forecast: Forecast | null; readonly perform: Perform; readonly close: () => void;
 }) {
-  const { kind, strikes, speciesId, rarity, readyAtMs, plantId } = plant;
-  const artId = kind === 'titan' ? 'starfruit_titan' : speciesArtId(speciesId, rarity);
-  const reactions = useMemo(() => reactionsFromStrikes(strikes), [strikes]);
+  const { kind, strikes, rarity, readyAtMs, plantId } = plant;
+  const { width, fontScale } = useWindowDimensions();
+  const stackComparison = width / fontScale < 300;
+  const { artId, reactions } = useMemo(() => inspectSpecimenArt(plant), [plant]);
   const [graft, setGraft] = useState(false);
   const [graftPartner, setGraftPartner] = useState<string>();
   const [preserve, setPreserve] = useState(false);
@@ -127,7 +137,7 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
     return [target.cell + 1, target.cell + garden.columns, target.cell + garden.columns + 1]
       .every(cell => unlocked.has(cell) && !otherOccupied.has(cell));
   });
-  return <Sheet visible title={title} onClose={close} footer={isPlant ? <HarvestHold bed={bed?.number}
+  return <Sheet visible title={title} onClose={close} scrollCue={isPlant} footer={isPlant ? <HarvestHold bed={bed?.number}
     harvestDisabled={locked} holdDisabled={state.pending || committed}
     onHarvest={() => perform({ type: 'harvest', plantId }, close)}
     onHold={() => live ? close() : perform({ type: 'hold', plantId }, close)} /> : undefined}>
@@ -135,7 +145,7 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
     <View style={styles.inspection}>
       <Surface tone="raised" style={[styles.specimenHero, { borderColor: colors.rarity[rarity] }]}>
         <View style={[styles.halo, { backgroundColor: colors.rarity[rarity] }]} />
-        <SpecimenImage artId={artId} reactions={reactions} size={140} />
+        <SpecimenImage artId={artId} reactions={reactions} size={inspectSpecimenSize} placeholder />
       </Surface>
       <View style={styles.identity}>
         <Badge label={displayName(rarity)} tone={rarity} />
@@ -147,17 +157,17 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
     </View>
     {isPlant ? <>
       {model && <>
-        <View style={styles.comparison}>
-          <Surface style={styles.value}>
+        <View style={[styles.comparison, stackComparison && styles.stackedComparison]}>
+          <Surface style={[styles.value, stackComparison && styles.stackedValue]}>
             <Label>Harvest now</Label>
-            <Title numberOfLines={1} adjustsFontSizeToFit style={styles.heroValue}><CurrencyText>{rangeLabel(model.nowAppraisal, star)}</CurrencyText></Title>
+            <Title style={styles.heroValue}><CurrencyText>{rangeLabel(model.nowAppraisal, star)}</CurrencyText></Title>
             <Body muted><CurrencyText>{rangeLabel(model.nowSuncoins, sun)}</CurrencyText>
               {model.estimateBeforeDeductions && !model.authoritativeHarvest ? ' estimated before raid deductions' : ' on harvest'}</Body>
           </Surface>
-          <Surface style={styles.value}>
+          <Surface style={[styles.value, stackComparison && styles.stackedValue]}>
             <Label>If you hold</Label>
             {model.plan && model.next ? <>
-              <Title numberOfLines={1} adjustsFontSizeToFit style={styles.holdValue}><CurrencyText>{rangeLabel(eventOptions.map(item => item.expectedAppraisal), star)}</CurrencyText></Title>
+              <Title style={styles.holdValue}><CurrencyText>{rangeLabel(eventOptions.map(item => item.expectedAppraisal), star)}</CurrencyText></Title>
               <Body muted>{displayName(model.next.weather)} · {localDate(model.next.atMs)} · Expected appraisal</Body>
               <Body>{amount(shatterRisk)}% shatter chance</Body>
               <View style={styles.meter} importantForAccessibility="no-hide-descendants">
@@ -243,7 +253,9 @@ const styles = StyleSheet.create({
   specimenHero: { width: 152, height: 144, justifyContent: 'center', alignItems: 'center', borderWidth: 1 },
   halo: { position: 'absolute', width: 116, height: 116, borderRadius: 58, opacity: 0.14 },
   comparison: { flexDirection: 'row', gap: 8 },
+  stackedComparison: { flexDirection: 'column' },
   value: { flex: 1, minWidth: 0, padding: 8, gap: 4 },
+  stackedValue: { flex: 0 },
   heroValue: { color: colors.gold, fontSize: 27 },
   holdValue: { color: colors.text, fontSize: 25 },
   meter: { height: 6, borderRadius: 3, backgroundColor: colors.deep, overflow: 'hidden' },

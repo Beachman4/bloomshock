@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { bootstrapSeasonOne } from '../src/services/seasons.js';
 import { dailyStormJobs, rankedDevice } from '../src/services/daily-storm.js';
-import { createHarness, TestClock } from './support.js';
+import { createHarness, productionEnv, TestClock } from './support.js';
 import type { Guest } from './support.js';
 
 type Harness = Awaited<ReturnType<typeof createHarness>>;
@@ -180,8 +180,7 @@ it('accepts missing optional proof, persists unattested attempts, and rejects su
     expect(await h.store.read(tx => tx.find('daily_storm_attempts', { account_id: guest.accountId })))
       .toMatchObject([{ ranked: true, ranked_device_hash: null }]);
 
-    const config = loadConfig({ NODE_ENV: 'production', DATABASE_URL: 'postgres://localhost/test',
-      JWT_SECRET: 'j'.repeat(32), SERVER_SECRET: 's'.repeat(32), REVENUECAT_WEBHOOK_AUTH: 'test' });
+    const config = loadConfig(productionEnv);
     const { verifyDailyStormDevice: _, ...deps } = h.deps;
     await expect(rankedDevice({ ...deps, config }, guest.accountId, undefined)).resolves.toBeNull();
   } finally { await h.close(); }

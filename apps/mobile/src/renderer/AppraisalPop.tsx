@@ -25,10 +25,10 @@ export function AppraisalPop({ pop, anchor, width, height, column, reducedMotion
       transform: [{ translateY: 5 * (1 - t) }, { scale: compact ? Math.min(1, 0.8 + t) :
         t < 0.24 ? 0.72 + t * 1.55 : 1 + (1 - t) ** 2 * 0.16 }] };
   });
-  const { text, ...layout } = appraisalPopLayout(pop.text, anchor, width, height, column);
+  const { text, height: pillHeight, ...layout } = appraisalPopLayout(pop.text, anchor, width, height, column);
   return <Animated.Text pointerEvents="none" accessible accessibilityLabel={pop.text}
-    maxFontSizeMultiplier={compact ? 1.3 : undefined} numberOfLines={compact ? 1 : undefined}
-    style={[styles.pop, compact && styles.compact, layout, { color: tones[pop.tone ?? 'gold'] }, animation]}>
+    maxFontSizeMultiplier={1.3} numberOfLines={1}
+    style={[styles.pop, compact && styles.compact, layout, { minHeight: pillHeight, color: tones[pop.tone ?? 'gold'] }, animation]}>
     {text}
   </Animated.Text>;
 }

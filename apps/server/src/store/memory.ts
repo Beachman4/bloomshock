@@ -117,6 +117,12 @@ function adAttemptChecks(row: Data): boolean {
 
 function domainChecks(table: TableName, row: Data): boolean {
   switch (table) {
+    case 'championship_attempts':
+      return range(row.attempt_number, 1, 12) && range(row.score, 0, Number.MAX_VALUE);
+    case 'championship_seasons':
+      return range(row.score, 0, Number.MAX_VALUE);
+    case 'guild_cup_attempts':
+      return range(row.attempt_number, 1, 3);
     case 'ad_reward_attempts':
       return adAttemptChecks(row);
     case 'accounts':
@@ -162,6 +168,25 @@ class MemoryTransaction implements Transaction {
     return undefined;
   }
 
+  async championshipRank(seasonId: string, score: number) {
+    let rank = 1;
+    for (const row of this.rows('championship_seasons').values()) {
+      if (row.season_id === seasonId && Number(row.score) > score && this.isActiveAccount(row.account_id)) rank++;
+    }
+    return rank;
+  }
+
+  async championshipStandings(seasonId: string, limit: number, offset: number) {
+    const rows = await this.find('championship_seasons', { season_id: seasonId }, {
+      orderBy: [['score', 'desc'], ['account_id', 'asc']],
+    });
+    return rows.filter(row => this.isActiveAccount(row.account_id)).slice(offset, offset + limit);
+  }
+
+  private isActiveAccount(id: unknown) {
+    return this.rows('accounts').get(JSON.stringify([id]))?.ejected_at === null;
+  }
+
   async raidBeaconCandidates(pivot: string, limit: number) {
     const rows = await this.find('plants', { state: 'GROWING' });
     return rows.filter(row => (row.kind === 'flora' || row.kind === 'titan') && row.strikes.length >= 2)
@@ -190,11 +215,16 @@ class MemoryTransaction implements Transaction {
   async find<K extends TableName>(table: K, where: Partial<Row<K>> = {}, options: FindOptions<K> = {}): Promise<Row<K>[]> {
     if (options.forUpdate) this.write();
     const equals = entries(table, where);
+    const inSets = entries(table, options.in ?? {}).map(([column, values]) => {
+      if (!Array.isArray(values)) throw new StoreError('constraint');
+      return { column, values: new Set<unknown>(values) };
+    });
     const gt = entries(table, options.gt ?? {});
     const lte = entries(table, options.lte ?? {});
     const ordered = ordering(table, options);
     const rows = [...this.rows(table).values()].filter(row =>
       matching(row, equals, same) &&
+      inSets.every(({ column, values }) => values.has(row[column])) &&
       matching(row, gt, (a, b) => a != null && b != null && compare(a, b) > 0) &&
       matching(row, lte, (a, b) => a != null && b != null && compare(a, b) <= 0));
     rows.sort((a, b) => {

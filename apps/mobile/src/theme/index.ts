@@ -4,11 +4,11 @@ import { BarlowSemiCondensed_400Regular } from '@expo-google-fonts/barlow-semi-c
 import { BarlowSemiCondensed_600SemiBold } from '@expo-google-fonts/barlow-semi-condensed/600SemiBold';
 
 export const rarity = {
-  common: '#CBCEB9',
-  rare: '#85CDEA',
+  common: '#B5C4AE',
+  rare: '#8ABAD9',
   epic: '#C7A3E8',
   mythic: '#E5BC74',
-  prismatic: '#83E1CA',
+  prismatic: '#A3C9CE',
 } as const;
 
 export const colors = {
@@ -17,12 +17,14 @@ export const colors = {
   slate: '#263439',
   brass: '#D4A459',
   gold: '#E5BC74',
-  emerald: '#1B9E85',
+  emerald: '#83A98F',
+  success: '#A9C4A7',
   amber: '#F0AD79',
   rarity,
   obsidian: '#0A0D10',
   panel: '#152423',
-  cyan: '#2CE0B8',
+  cyan: '#8CBAC1',
+  water: '#9CC6CC',
   crimson: '#F47B87',
   copper: '#C89B54',
   trace: '#554632',

@@ -33,7 +33,7 @@ export interface AppDeps {
   readonly queue: Queue;
   readonly pushSegments: PushSegmentIndex;
   readonly limiter?: RateLimiter;
-  readonly replayRenderer?: (strikeLog: string, signal: AbortSignal) => Promise<string>;
+  readonly replayRenderer?: (strikeLog: string, shareCode: string, signal: AbortSignal) => Promise<string>;
   readonly replayFfmpegProbe?: () => boolean | Promise<boolean>;
   readonly admobKeyProvider?: () => Promise<ReadonlyMap<string, KeyObject>>;
   readonly resolveGachaRegion?: (ip: string) => Promise<string | null>;

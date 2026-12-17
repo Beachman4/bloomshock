@@ -61,7 +61,9 @@ services:
       ADMIN_API_KEY: ${ADMIN_API_KEY:?ADMIN_API_KEY is required}
       ADMOB_SSV_VERIFY_SIGNATURE: ${ADMOB_SSV_VERIFY_SIGNATURE:-true}
       ADMOB_SSV_SECRET: ${ADMOB_SSV_SECRET:-}
-      ADMOB_AD_UNIT_MAP: ${ADMOB_AD_UNIT_MAP:-}
+      ADMOB_AD_UNIT_MAP: ${ADMOB_AD_UNIT_MAP:?ADMOB_AD_UNIT_MAP is required}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://bloomshock.the9grounds.com}
+      REPLAY_STORAGE_DIR: /data/replays
       DAILY_STORM_ATTESTATION_SECRET: ${DAILY_STORM_ATTESTATION_SECRET:-}
       DAILY_STORM_REQUIRE_ATTESTATION: ${DAILY_STORM_REQUIRE_ATTESTATION:-false}
       SEASON_ONE_START_MS: ${SEASON_ONE_START_MS:-}
@@ -78,6 +80,7 @@ services:
       CONFIG_VERSION: ${CONFIG_VERSION:-m3-v1}
     volumes:
       - asn_data:/geoip:ro
+      - replay_data:/data/replays
     networks:
       # The external overlay provides egress to APNs, FCM and RevenueCat.
       - bloomshock-net
@@ -143,3 +146,4 @@ volumes:
   postgres_data:
   redis_data:
   asn_data:
+  replay_data:

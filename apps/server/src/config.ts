@@ -62,6 +62,9 @@ export interface Config {
   readonly admobSsvRateLimit: number;
   readonly sessionTtlMs: number;
   readonly configVersion: string;
+  readonly publicBaseUrl: string;
+  readonly replayStorageDir: string;
+  readonly replayFontPath?: string;
 }
 
 export const seasonDurationMs = 30 * 86_400_000;
@@ -142,13 +145,26 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (adminApiKey && environment === 'production' && adminApiKey.trim().length < 32) {
     throw new Error('ADMIN_API_KEY requires at least 32 characters in production');
   }
+  const rawAdUnitMap = env.ADMOB_AD_UNIT_MAP?.trim();
+  if (!rawAdUnitMap && environment === 'production') throw new Error('ADMOB_AD_UNIT_MAP is required in production');
+  const admobAdUnitMap = rawAdUnitMap ? adUnitMap(rawAdUnitMap) : undefined;
+  const admobSsvVerifySignature = flag(env, 'ADMOB_SSV_VERIFY_SIGNATURE');
+  if (environment === 'production' && !admobSsvVerifySignature) {
+    throw new Error('ADMOB_SSV_VERIFY_SIGNATURE must be true in production');
+  }
+  const publicBaseUrl = connection(env, 'PUBLIC_BASE_URL', environment === 'production' ? ['https:'] : ['http:', 'https:']);
+  if (!publicBaseUrl && environment === 'production') throw new Error('PUBLIC_BASE_URL is required in production');
+  if (publicBaseUrl && new URL(publicBaseUrl).origin !== publicBaseUrl) throw new Error('Invalid PUBLIC_BASE_URL');
   const rateLimit = integer(env, 'REQUESTS_PER_MINUTE', 120);
   return {
     environment, host: env.HOST ?? '0.0.0.0', port: integer(env, 'PORT', 4000, 65_535),
     ...(databaseUrl ? { databaseUrl } : {}), ...(redisUrl ? { redisUrl } : {}),
     jwtSecret, serverSecret, revenueCatWebhookAuth, admobSsvSecret, adminApiKey,
-    ...(env.ADMOB_AD_UNIT_MAP?.trim() ? { admobAdUnitMap: adUnitMap(env.ADMOB_AD_UNIT_MAP) } : {}),
-    admobSsvVerifySignature: flag(env, 'ADMOB_SSV_VERIFY_SIGNATURE'),
+    ...(admobAdUnitMap ? { admobAdUnitMap } : {}),
+    admobSsvVerifySignature,
+    publicBaseUrl: publicBaseUrl ?? 'https://bloomshock.the9grounds.com',
+    replayStorageDir: env.REPLAY_STORAGE_DIR?.trim() || '/data/replays',
+    ...(env.REPLAY_FONT_PATH?.trim() ? { replayFontPath: env.REPLAY_FONT_PATH } : {}),
     revenueCatAllowSandbox: flag(env, 'REVENUECAT_ALLOW_SANDBOX'), moderationOperatorSecret, gachaRegions,
     dailyStormRequireAttestation: flag(env, 'DAILY_STORM_REQUIRE_ATTESTATION'),
     ...(env.DAILY_STORM_ATTESTATION_SECRET ? { dailyStormAttestationSecret: env.DAILY_STORM_ATTESTATION_SECRET } : {}),

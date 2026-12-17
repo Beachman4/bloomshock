@@ -1,4 +1,4 @@
-import type { AccountsRow, InsertRow, Key, PlantsRow, Row, RowPatch, TableName } from './tables/index.js';
+import type { AccountsRow, ChampionshipSeasonRow, InsertRow, Key, PlantsRow, Row, RowPatch, TableName } from './tables/index.js';
 export * from './tables/index.js';
 export { StoreError } from './errors.js';
 export type { StoreErrorCode } from './errors.js';
@@ -11,6 +11,7 @@ export interface FindOptions<K extends TableName> extends LockOptions {
   readonly orderBy?: readonly (readonly [keyof Row<K> & string, 'asc' | 'desc'])[];
   readonly limit?: number;
   readonly offset?: number;
+  readonly in?: { readonly [C in keyof Row<K> as Row<K>[C] extends string | null ? C : never]?: readonly string[] };
   readonly gt?: Partial<Row<K>>;
   readonly lte?: Partial<Row<K>>;
 }
@@ -19,6 +20,8 @@ export interface Reader {
   accountByHandle(handle: string): Promise<AccountsRow | undefined>;
   get<K extends TableName>(table: K, key: Key<K>, options?: LockOptions): Promise<Row<K> | undefined>;
   find<K extends TableName>(table: K, where?: Partial<Row<K>>, options?: FindOptions<K>): Promise<Row<K>[]>;
+  championshipRank(seasonId: string, score: number): Promise<number>;
+  championshipStandings(seasonId: string, limit: number, offset: number): Promise<ChampionshipSeasonRow[]>;
   raidBeaconCandidates(pivot: string, limit: number): Promise<PlantsRow[]>;
 }
 

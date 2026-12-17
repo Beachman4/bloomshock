@@ -1,9 +1,10 @@
 import type { ReactionId } from '@bloomshock/art-pipeline';
-import { Canvas, Group, Picture, type SkCanvas, type SkPicture } from '@shopify/react-native-skia';
+import { Canvas, Group, ImageFormat, Picture, type SkCanvas, type SkPicture } from '@shopify/react-native-skia';
 import { memo, useCallback } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { colors } from '../theme';
-import { ArtCache, drawSpecimen, recordPicture, useCachedPicture } from './artwork';
+import { ArtCache, drawSpecimen, recordPicture, useCachedPicture, warmPicture } from './artwork';
+import { rasterSnapshot } from './bake-native';
 import { loadArtPaths } from '../platform/art';
 import { artReactions } from './species';
 import { spriteKey } from './scene';
@@ -39,6 +40,9 @@ export function drawCloche(canvas: SkCanvas, size: number, lit: boolean, face: b
 }
 
 const emptyCloche = new ArtCache<SkPicture>(2);
+const cloches = new ArtCache<SkPicture>(24);
+const thumbnails = new ArtCache<string>(8);
+const pendingThumbnails = new Map<string, Promise<string>>();
 
 function clochePicture(lit: boolean, drawPlant?: (canvas: SkCanvas) => void) {
   return recordPicture(100, 100, canvas => {
@@ -54,21 +58,46 @@ function clochePicture(lit: boolean, drawPlant?: (canvas: SkCanvas) => void) {
   });
 }
 
+function clocheKey(artId: string, reactions: readonly ReactionId[] | undefined, lit: boolean) {
+  return 'cloche:' + lit + ':' + spriteKey(artId, artReactions(reactions));
+}
+
+async function recordCloche(artId: string, reactions: readonly ReactionId[] | undefined, lit: boolean) {
+  if (!artId) return clochePicture(lit);
+  const descriptors = await loadArtPaths();
+  return clochePicture(lit, canvas => drawSpecimen(canvas, { artId, reactions: artReactions(reactions) }, descriptors));
+}
+
+export function warmTrophyCloche(artId: string): Promise<string> {
+  const cached = thumbnails.get(artId);
+  if (cached) return Promise.resolve(cached);
+  const pending = pendingThumbnails.get(artId);
+  if (pending) return pending;
+  const request = warmPicture(clocheKey(artId, undefined, true), () => recordCloche(artId, undefined, true), cloches)
+    .then(picture => {
+      const side = 384;
+      const image = rasterSnapshot(picture, side, side / 100);
+      try {
+        return thumbnails.set(artId, 'data:image/png;base64,' + image.encodeToBase64(ImageFormat.PNG));
+      } finally {
+        image.dispose();
+      }
+    }).finally(() => pendingThumbnails.delete(artId));
+  pendingThumbnails.set(artId, request);
+  return request;
+}
+
 export const TrophyCloche = memo(function TrophyCloche({ artId, reactions, size, lit = true }: {
   artId: string; reactions?: readonly ReactionId[] | undefined; size: number; lit?: boolean;
 }) {
-  const key = 'cloche:' + lit + ':' + spriteKey(artId, artReactions(reactions));
-  const request = useCallback(async () => {
-    if (!artId) return clochePicture(lit);
-    const descriptors = await loadArtPaths();
-    return clochePicture(lit, canvas => drawSpecimen(canvas, { artId, reactions: artReactions(reactions) }, descriptors));
-  }, [artId, reactions, lit]);
-  const picture = useCachedPicture(key, request);
+  const key = clocheKey(artId, reactions, lit);
+  const request = useCallback(() => recordCloche(artId, reactions, lit), [artId, reactions, lit]);
+  const picture = useCachedPicture(key, request, cloches);
   const emptyKey = String(lit);
-  const fallback = emptyCloche.get(emptyKey) ?? emptyCloche.set(emptyKey, clochePicture(lit));
+  const display = picture ?? emptyCloche.get(emptyKey) ?? emptyCloche.set(emptyKey, clochePicture(lit));
   return <View style={{ width: size, height: size }}>
     <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Group transform={[{ scale: size / 100 }]}><Picture picture={picture ?? fallback} /></Group>
+      <Group transform={[{ scale: size / 100 }]}><Picture picture={display} /></Group>
     </Canvas>
   </View>;
 });

@@ -120,33 +120,65 @@ export function particleTravel(weather: Weather, wind: Wind, near: boolean): Poi
 export function weatherParticles(weather: Weather, wind: Wind, width: number, height: number, near: boolean) {
   const { x: dx, y: dy } = windVector[wind];
   const rain = weather === 'rain' || weather === 'lightning';
-  const count = rain ? Math.round(Math.min(96, height * (near ? 0.12 : 0.17))) : 30;
+  const count = rain ? Math.round(Math.min(105, height * (near ? 0.13 : 0.22))) : 28;
   let path = '';
   for (let i = 0; i < count; i++) {
     const seed = i + (near ? 200 : 0);
-    const x = noise(seed) * width;
-    const y = noise(seed + 57) * height;
-    const len = (near ? 29 : 14) + noise(seed + 2) * (near ? 29 : 17);
-    if (rain) path += `M${x} ${y}l${(dx * 0.65 + 0.22) * len} ${(0.75 + dy * 0.22) * len}`;
-    else if (weather === 'frost') path += `M${x - 2} ${y}h4M${x} ${y - 2}v4`;
-    else path += `M${x} ${y - 2}l1.4 2-1.4 2-1.4-2Z`;
+    const len = (near ? 13 : 6) + noise(seed + 2) * (near ? 20 : 12);
+    const vx = (dx * 0.68 + 0.20) * len;
+    const vy = (0.75 + dy * 0.21) * len;
+    const weight = (near ? 0.63 : 0.37) * (0.62 + noise(seed + 14) * 0.55);
+    const size = 0.45 + noise(seed + 9) * 1.4;
+    // One static path covers the tiles traversed by a positive modulo transform.
+    for (const col of [-1, 0, 1]) {
+      for (const row of [-1, 0, 1]) {
+        const x = (noise(seed) + col) * width;
+        const y = (noise(seed + 57) + row) * height;
+        if (rain) {
+          path += `M${x} ${y}Q${x + vx * 0.8 + weight} ${y + vy * 0.8} ${x + vx} ${y + vy}` +
+            `Q${x + vx * 0.86 - weight} ${y + vy * 0.95} ${x} ${y}Z`;
+        } else if (weather === 'frost') {
+          path += `M${x - size} ${y}q${size} ${-size * 1.7} ${size * 2} 0q${-size} ${size * 1.7} ${-size * 2} 0Z`;
+        } else {
+          path += `M${x - size} ${y - size}q${size * 3} ${-size * 0.4} ${size * 2} ${size * 2}` +
+            `q${-size * 2} ${-size * 0.45} ${-size * 2} ${-size * 2}Z`;
+        }
+      }
+    }
   }
   return path;
 }
 
-export function tabletopSplashes(benches: readonly Pick<BoardScene['benches'][number], 'x' | 'right' | 'lip'>[], time: number) {
-  return benches.map(({ x, right, lip }, row) => {
-    let path = '';
-    for (let i = 0; i < 16; i++) {
-      const phase = (noise(i + 33 * row) + time * 2) % 1;
-      if (phase > 0.58) continue;
-      const left = x + (right - x) * (0.08 + noise(i + 21 * row) * 0.84);
-      const top = lip - 3 - noise(i + 49) * 10;
-      const radius = 1 + phase * 5;
-      path += `M${left - radius} ${top}q${radius} -2 ${2 * radius} 0m-1 -3h0.4`;
+export function tabletopSplashes(layout: BoardScene, time: number) {
+  let path = '';
+  for (const bench of layout.benches) {
+    for (const cell of bench.cells) {
+      if (!layout.active[cell]) continue;
+      const { x, y, width: s } = layout.trays[cell]!;
+      for (let i = 0; i < 4; i++) {
+        const seed = cell * 11 + i;
+        const phase = (noise(seed + 33) + time * 2) % 1;
+        if (phase > 0.46) continue;
+        const center = x + s * (0.27 + noise(seed + 21) * 0.45);
+        const top = y + s * (0.49 + noise(seed + 49) * 0.15);
+        const radius = Math.min(s * 0.065, 0.8 + phase * 6);
+        path += `M${center - radius} ${top}q${radius} -1 ${2 * radius} 0m${-radius} -2h0.35`;
+      }
     }
-    return path;
-  }).join('');
+  }
+  return path;
+}
+
+export const auroraInk = [
+  ['#8479cb45', 22, 0, 11],
+  ['#49d19c52', 9, 7, 5],
+  ['#a9e5c692', 1.15, 11, 0.9],
+] as const;
+
+export function auroraRibbon(width: number, height: number) {
+  const y = height * 0.25;
+  const rise = Math.min(76, height * 0.18);
+  return `M-20 ${y}Q${width * 0.23} ${y + rise} ${width * 0.54} ${y + rise * 0.25}T${width + 25} ${y + rise * 0.32}`;
 }
 
 export function windTravelIcon(wind: Wind) {

@@ -1,6 +1,6 @@
 import { advanceDailyStorm, dailyStormClientView, dailyStormPar, dailyStormPhase, dailyStormShare, dailyStormThreats, decideDailyStorm, resolveStorm, utcDay } from '@bloomshock/engine';
 import { describe, expect, it } from 'vitest';
-import { runOutcome, stormOutcome } from '../src/daily/controller';
+import { confirmedDailyShare, runOutcome, stormOutcome } from '../src/daily/controller';
 import { beginPracticePlacement, decisionMs, nextTrayPiece, orderTray, effectiveThreats, forecastThreats, forecastThreatSteps, placementMs, placePractice, putPiece, restorePractice, revealPractice, scorePractice, skipEmptyPractice, stormMs, stormTiming, tray } from '../src/daily/controller';
 
 const start = 1_800_000_000_000;
@@ -8,6 +8,11 @@ const day = utcDay(start) - 1;
 const create = () => revealPractice(day, 41, start);
 
 describe('Daily Storm controller', () => {
+  it('records only a share action the native platform confirms', () => {
+    expect(confirmedDailyShare('ios', 'sharedAction')).toBe(true);
+    expect(confirmedDailyShare('ios', 'dismissedAction')).toBe(false);
+    expect(confirmedDailyShare('android', 'sharedAction')).toBe(false);
+  });
   it('preserves forecast, shatter previews, and scoring with prepared practice work', () => {
     const prepared = beginPracticePlacement(create(), start + 1000);
     expect(prepared).toEqual(revealPractice(day, 41, start + 1000));

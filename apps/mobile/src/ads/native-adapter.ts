@@ -1,24 +1,38 @@
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import type { RewardedAdAdapter } from './rewarded';
+import { resolveRewardedUnits } from './units';
 
-const configuredUnit = Platform.OS === 'ios'
-  ? process.env.EXPO_PUBLIC_ADMOB_IOS_REWARDED_AD_UNIT_ID
-  : process.env.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_AD_UNIT_ID;
-const unitId = configuredUnit || process.env.EXPO_PUBLIC_ADMOB_REWARDED_AD_UNIT_ID;
+const configured = Platform.OS === 'ios' ? {
+  harvest_bonus: process.env.EXPO_PUBLIC_ADMOB_IOS_HARVEST_BONUS_AD_UNIT_ID,
+  incubator_boost: process.env.EXPO_PUBLIC_ADMOB_IOS_INCUBATOR_BOOST_AD_UNIT_ID,
+  contract_fragment: process.env.EXPO_PUBLIC_ADMOB_IOS_CONTRACT_FRAGMENT_AD_UNIT_ID,
+  post_raid_shield: process.env.EXPO_PUBLIC_ADMOB_IOS_POST_RAID_SHIELD_AD_UNIT_ID,
+} : {
+  harvest_bonus: process.env.EXPO_PUBLIC_ADMOB_ANDROID_HARVEST_BONUS_AD_UNIT_ID,
+  incubator_boost: process.env.EXPO_PUBLIC_ADMOB_ANDROID_INCUBATOR_BOOST_AD_UNIT_ID,
+  contract_fragment: process.env.EXPO_PUBLIC_ADMOB_ANDROID_CONTRACT_FRAGMENT_AD_UNIT_ID,
+  post_raid_shield: process.env.EXPO_PUBLIC_ADMOB_ANDROID_POST_RAID_SHIELD_AD_UNIT_ID,
+};
+const units = resolveRewardedUnits(Platform.OS, configured,
+  __DEV__ || (Platform.OS === 'android' && Constants.expoConfig?.extra?.bloomshockTesterBuild === true));
 
 let initialized: Promise<unknown> | undefined;
 
 export const nativeRewardedAd: RewardedAdAdapter = {
-  testUnits: !unitId || unitId.startsWith('ca-app-pub-3940256099942544/'),
-  async present(options, callbacks) {
-    const { default: mobileAds, RewardedAd, RewardedAdEventType, AdEventType, TestIds } =
+  testUnits: placement => units[placement].testUnit,
+  unavailableReason: placement => units[placement].reason,
+  async present(placement, options, callbacks) {
+    const unit = units[placement];
+    if (unit.reason) throw new Error(unit.reason);
+    const { default: mobileAds, RewardedAd, RewardedAdEventType, AdEventType } =
       await import('react-native-google-mobile-ads');
     initialized ??= mobileAds().initialize().catch(error => {
       initialized = undefined;
       throw error;
     });
     await initialized;
-    const ad = RewardedAd.createForAdRequest(unitId || TestIds.REWARDED, {
+    const ad = RewardedAd.createForAdRequest(unit.unitId, {
       requestNonPersonalizedAdsOnly: true,
       serverSideVerificationOptions: options,
     });

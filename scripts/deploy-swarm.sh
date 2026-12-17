@@ -12,6 +12,8 @@ CADDY_TLS_CERT="${CADDY_TLS_CERT:-/config/certs/the9grounds.pem}"
 CADDY_TLS_KEY="${CADDY_TLS_KEY:-/config/certs/the9grounds.key}"
 ENV_FILE="${DEPLOY_DIR}/.env"
 
+PLACEHOLDER_AD_UNITS='{"harvest_bonus":"REPLACE_HARVEST_BONUS","incubator_boost":"REPLACE_INCUBATOR_BOOST","contract_fragment":"REPLACE_CONTRACT_FRAGMENT","post_raid_shield":"REPLACE_POST_RAID_SHIELD"}'
+
 cd "${DEPLOY_DIR}"
 
 # 1. Ensure production .env exists with secure random secrets
@@ -33,6 +35,7 @@ NODE_ENV=production
 HOST=0.0.0.0
 PORT=4000
 CORS_ORIGIN=https://${DOMAIN}
+PUBLIC_BASE_URL=https://${DOMAIN}
 TRUST_PROXY=1
 POSTGRES_USER=bloomshock
 POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
@@ -47,6 +50,8 @@ MODERATION_OPERATOR_SECRET=${MODERATION_OPERATOR_SECRET}
 ADMIN_API_KEY=${ADMIN_API_KEY}
 ADMOB_SSV_VERIFY_SIGNATURE=true
 ADMOB_SSV_SECRET=
+# REPLACE WITH REAL ADMOB AD UNIT IDS BEFORE LAUNCH
+ADMOB_AD_UNIT_MAP='${PLACEHOLDER_AD_UNITS}'
 DAILY_STORM_ATTESTATION_SECRET=
 DAILY_STORM_REQUIRE_ATTESTATION=false
 SEASON_ONE_START_MS=
@@ -73,27 +78,34 @@ EOF
   )
 fi
 
+# Backfill settings added after the original environment was generated.
+(
+  umask 077
+  flock -x 200
+  unset ADMOB_AD_UNIT_MAP
+  # shellcheck disable=SC1090
+  source "${ENV_FILE}"
+  if [[ ! "${ADMOB_AD_UNIT_MAP:-}" =~ [^[:space:]] ]]; then
+    printf "\n# REPLACE WITH REAL ADMOB AD UNIT IDS BEFORE LAUNCH\nADMOB_AD_UNIT_MAP='%s'\n" "${PLACEHOLDER_AD_UNITS}" >> "${ENV_FILE}"
+  fi
+  if [[ -z "${PUBLIC_BASE_URL:-}" ]]; then
+    printf '\nPUBLIC_BASE_URL=https://%s\n' "${DOMAIN}" >> "${ENV_FILE}"
+  fi
+  if [[ -z "${MODERATION_OPERATOR_SECRET:-}" ]]; then
+    printf '\nMODERATION_OPERATOR_SECRET=%s\n' "$(openssl rand -hex 32)" >> "${ENV_FILE}"
+  fi
+  if [[ -z "${ADMIN_API_KEY:-}" ]]; then
+    printf '\nADMIN_API_KEY=%s\n' "$(openssl rand -hex 32)" >> "${ENV_FILE}"
+  fi
+) 200>"${ENV_FILE}.lock"
+
 set -a
 # shellcheck disable=SC1090
 source "${ENV_FILE}"
 set +a
 
-# Older environments may predate the moderation operator or admin API credentials.
-if [[ -z "${MODERATION_OPERATOR_SECRET:-}" || -z "${ADMIN_API_KEY:-}" ]]; then
-  (
-    umask 077
-    flock -x 200
-    source "${ENV_FILE}"
-    if [[ -z "${MODERATION_OPERATOR_SECRET:-}" ]]; then
-      printf '\nMODERATION_OPERATOR_SECRET=%s\n' "$(openssl rand -hex 32)" >> "${ENV_FILE}"
-    fi
-    if [[ -z "${ADMIN_API_KEY:-}" ]]; then
-      printf '\nADMIN_API_KEY=%s\n' "$(openssl rand -hex 32)" >> "${ENV_FILE}"
-    fi
-  ) 200>"${ENV_FILE}.lock"
-  set -a
-  source "${ENV_FILE}"
-  set +a
+if [[ "${ADMOB_AD_UNIT_MAP}" =~ REPLACE_(HARVEST_BONUS|INCUBATOR_BOOST|CONTRACT_FRAGMENT|POST_RAID_SHIELD) ]]; then
+  echo "[bloomshock] WARNING: Replace placeholder ADMOB_AD_UNIT_MAP values with real ad unit IDs before launch." >&2
 fi
 
 # 2. Ensure attachable Swarm overlay network exists and Caddy is attached
@@ -137,7 +149,7 @@ echo "[bloomshock] Updating ${CADDYFILE} for ${DOMAIN} under ${CADDY_LOCK}..."
 ${DOMAIN} {
     tls ${CADDY_TLS_CERT} ${CADDY_TLS_KEY}
     @api {
-        path /v1/* /ws /health
+        path /v1/* /media/replays/* /ws /health
     }
     handle @api {
         reverse_proxy ${STACK_NAME}_api:${PORT:-4000} {

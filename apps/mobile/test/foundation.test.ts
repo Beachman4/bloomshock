@@ -129,7 +129,8 @@ describe('offline garden', () => {
     dispatch({ type: 'ftue', action: { kind: 'start_raid' } });
     expect(tutorialRaidView(garden)?.vines).toHaveLength(6);
     expect(tutorialRaidView(garden)?.vines[0]).not.toHaveProperty('kind');
-    forward(24_000);
+    dispatch({ type: 'ftue', action: { kind: 'leave_raid' } });
+    forward(4_000);
     dispatch({ type: 'ftue', action: { kind: 'claim_consignment' } });
     expect(garden.suncoins).toBe(600);
     expect(garden.seeds).toHaveLength(2);

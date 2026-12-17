@@ -7,6 +7,7 @@ import { ApiClient } from '../src/net/api';
 import { ServerClock } from '../src/net/clock';
 import { memoryStorage } from '../src/platform/storage';
 import { inspectValues, occupiedBeds, openBedsLabel, rangeLabel, specimenOccupants, sunGlyph } from '../src/conservatory/view';
+import { visibleGridLabel } from '../src/renderer/scene';
 
 describe('Conservatory disclosed state', () => {
   it('counts living Titan footprints and support beds once, across unlocked beds only', () => {
@@ -19,6 +20,14 @@ describe('Conservatory disclosed state', () => {
     expect(openBedsLabel(beds.length - occupiedBeds(beds, [titan, support, harvested]).size)).toBe('1 bed open');
     expect(openBedsLabel(0)).toBe('All beds planted');
     expect(openBedsLabel(2)).toBe('2 beds open');
+  });
+
+  it('matches the rendered grid and only counts visible, unlocked empty beds', () => {
+    const beds = [0, 1, 2, 4, 5, 8, 9, 10].map(cell => ({ cell, bedId: String(cell) }));
+    const titan = { bedId: '0', cells: [0, 1, 4, 5], state: 'GROWING' } as const;
+    const reed = { bedId: '8', cells: [], state: 'GROWING' } as const;
+    expect(visibleGridLabel('4x4', beds.map(bed => bed.cell), occupiedBeds(beds, [titan, reed])))
+      .toEqual({ grid: '3 × 4', openBeds: 3 });
   });
 
   it('keeps actual server seed inventory and locates supports without flora cells', () => {

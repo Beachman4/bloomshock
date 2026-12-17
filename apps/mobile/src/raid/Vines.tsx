@@ -1,12 +1,13 @@
 import { sampleRaidTell, type RaidTellKind } from '@bloomshock/art-pipeline';
 import { RAID } from '@bloomshock/engine';
 import { useEffect, useRef, useMemo, useState } from 'react';
-import { Canvas, Group, Paint, Picture, type SkPicture, type Transforms3d } from '@shopify/react-native-skia';
-import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { cancelAnimation, Easing, ReduceMotion, useDerivedValue, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import { Canvas, Group, Image, ImageFormat, Picture, type SkCanvas, type SkImage, type SkPicture, type Transforms3d } from '@shopify/react-native-skia';
+import { Image as NativeImage, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { cancelAnimation, Easing, ReduceMotion, useDerivedValue, useSharedValue, withRepeat, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useReducedMotion } from '../conservatory/preferences';
 import { colors, space } from '../theme';
 import { ArtCache, recordPicture, specimenPicture, useCachedPicture, warmPicture } from '../renderer/artwork';
+import { rasterBoard } from '../renderer/board-image';
 import { useCanvasActive } from '../renderer/useCanvasActive';
 import { drawVine } from '../renderer/vine-art';
 import { Body, Button, Countdown, CurrencyGlyph, Label } from '../ui';
@@ -16,7 +17,11 @@ const descriptions: Record<RaidTellKind, string> = { real: 'Steady glow', decoy:
 const revealLabels = { real: 'Clean cut', decoy: 'Decoy', trap: 'Trap' };
 
 const vinePictures = new ArtCache<SkPicture>(54);
+const vineImages = new ArtCache<SkImage>(108);
 const vineLayers = ['cell', 'plant', 'tell'] as const;
+const tells = ['real', 'trap', 'decoy'] as const;
+const legendSize = 36;
+const tutorialVineCount = RAID.vines.real + RAID.vines.decoy + RAID.vines.trap;
 const cutMarkPicture = () => specimenPicture({ artId: 'cut_mark', reactions: [] }, 100);
 
 function vinePicture(slot: number, tell: RaidTellKind, layer: (typeof vineLayers)[number]) {
@@ -25,32 +30,96 @@ function vinePicture(slot: number, tell: RaidTellKind, layer: (typeof vineLayers
     recordPicture(100, 100, canvas => drawVine(canvas, 100, slot, tell, layer)));
 }
 
-export function prewarmVinePictures() {
-  const count = RAID.vines.real + RAID.vines.decoy + RAID.vines.trap;
-  let slot = 0;
-  let frame = requestAnimationFrame(function warmSlot() {
-    for (const tell of ['real', 'decoy', 'trap'] as const) {
-      for (const layer of vineLayers) vinePicture(slot, tell, layer);
+function vineLayerImage(slot: number, tell: RaidTellKind, layer: (typeof vineLayers)[number], width: number, height: number) {
+  const key = [layer === 'cell' ? 0 : slot, tell, layer, width, height].join(':');
+  const cached = vineImages.get(key);
+  if (cached) return cached;
+  const picture = vinePicture(slot, tell, layer);
+  return vineImages.set(key, rasterBoard(width, height, canvas => {
+    canvas.scale(width / 100, height / 100);
+    canvas.drawPicture(picture);
+  }));
+}
+
+function compactGeometry(width: number, height: number, fontScale: number, rowCount: number) {
+  const scale = Math.max(1, fontScale);
+  const hudHeight = Math.ceil(57 * scale);
+  const footerHeight = Math.ceil(40 + 110 * scale);
+  const size = Math.floor(Math.max(44, (width - 2 * space.xs) / 3));
+  const labelSpace = Math.ceil(20 * scale);
+  const rowHeight = Math.max(labelSpace + 26, Math.floor(
+    (height - hudHeight - footerHeight - 2 * space.xs - (rowCount - 1) * space.xs) / rowCount));
+  const artHeight = rowHeight - labelSpace;
+  return { size, rowHeight, artHeight, artSize: Math.min(size, Math.floor(artHeight * 1.45)), hudHeight };
+}
+
+export function prewarmVinePictures(width: number, height: number, fontScale: number, onReady: (ready: boolean) => void) {
+  const { artSize, artHeight } = compactGeometry(width, height, fontScale, Math.ceil(tutorialVineCount / 3));
+  const jobs: (() => SkImage)[] = [];
+  for (let slot = 0; slot < tutorialVineCount; slot++) {
+    for (const tell of tells) {
+      for (const layer of vineLayers) jobs.push(() => vineLayerImage(slot, tell, layer, artSize, artHeight));
     }
-    if (++slot < count) frame = requestAnimationFrame(warmSlot);
+  }
+  let next = 0;
+  let frame = requestAnimationFrame(function warmLayers() {
+    try {
+      const end = Math.min(next + 9, jobs.length);
+      while (next < end) jobs[next++]!();
+    } catch {
+      // A raster allocation failure can fall back to the recorded pictures.
+      onReady(false);
+      return;
+    }
+    if (next < jobs.length) frame = requestAnimationFrame(warmLayers);
+    else onReady(true);
   });
   void warmPicture('raid:cut_mark', cutMarkPicture).catch(() => undefined);
   return () => cancelAnimationFrame(frame);
 }
 
-export function VineIcon({ tell, size }: { tell: RaidTellKind; size: number }) {
-  return <Canvas style={{ width: size, height: size }} pointerEvents="none">
-    <Group transform={[{ scale: size / 100 }]}>
-      {vineLayers.map(layer => <Picture key={layer} picture={vinePicture(0, tell, layer)} />)}
-    </Group>
-  </Canvas>;
+export interface RaidPreviewArt {
+  readonly grid: string;
+  readonly legend: Readonly<Record<RaidTellKind, string>>;
 }
 
-function VineArt({ tell, elapsed, slot, cut, reducedMotion, size, left, top, cutMark }: {
+function previewImage(width: number, height: number, draw: (canvas: SkCanvas) => void) {
+  const image = rasterBoard(width, height, draw);
+  try {
+    const uri = 'data:image/png;base64,' + image.encodeToBase64(ImageFormat.PNG);
+    void NativeImage.getSize(uri).catch(() => undefined);
+    return uri;
+  } finally {
+    image.dispose();
+  }
+}
+
+export function prepareRaidPreview(vines: readonly RaidTellKind[], width: number, height: number, fontScale: number): RaidPreviewArt {
+  const rows = Math.ceil(vines.length / 3);
+  const { size, rowHeight, artSize, artHeight } = compactGeometry(width, height, fontScale, rows);
+  const grid = previewImage(size * 3 + 2 * space.xs, rowHeight * rows + (rows - 1) * space.xs, canvas => {
+    vines.forEach((tell, slot) => {
+      canvas.save();
+      canvas.translate(slot % 3 * (size + space.xs) + (size - artSize) / 2, Math.floor(slot / 3) * (rowHeight + space.xs));
+      canvas.scale(artSize / 100, artHeight / 100);
+      for (const layer of vineLayers) canvas.drawPicture(vinePicture(slot, tell, layer));
+      canvas.restore();
+    });
+  });
+  const legendImage = (tell: RaidTellKind) => previewImage(legendSize, legendSize, canvas => {
+    canvas.scale(legendSize / 100, legendSize / 100);
+    for (const layer of vineLayers) canvas.drawPicture(vinePicture(0, tell, layer));
+  });
+  return { grid, legend: { real: legendImage('real'), trap: legendImage('trap'), decoy: legendImage('decoy') } };
+}
+
+function VineArt({ tell, elapsed, slot, cut, reducedMotion, size, height, left, top, cutMark, raster }: {
   tell: RaidTellKind; elapsed: SharedValue<number>; slot: number; cut: string | undefined;
-  reducedMotion: boolean; size: number; left: number; top: number; cutMark: SkPicture | undefined;
+  reducedMotion: boolean; size: number; height: number; left: number; top: number; cutMark: SkPicture | undefined; raster: boolean;
 }) {
-  const pictures = useMemo(() => vineLayers.map(layer => vinePicture(slot, tell, layer)), [slot, tell]);
+  const layers = useMemo(() => vineLayers.map(layer => raster
+    ? <Image key={layer} image={vineLayerImage(slot, tell, layer, size, height)} x={0} y={0} width={100} height={100} fit="fill" />
+    : <Picture key={layer} picture={vinePicture(slot, tell, layer)} />), [slot, tell, size, height, raster]);
   const sample = useDerivedValue(() => sampleRaidTell(tell, elapsed.value, slot + 1));
   const plantOpacity = useDerivedValue(() => cut ? 0.35 : reducedMotion || tell !== 'decoy' ? 1
     : 0.50 + 0.50 * sample.value.opacity);
@@ -69,21 +138,48 @@ function VineArt({ tell, elapsed, slot, cut, reducedMotion, size, left, top, cut
     return [{ translateY: Math.sin(elapsed.value / 760) * 3 }, { scale: sample.value.scale }];
   });
   const origin = { x: 50, y: 50 };
-  return <Group transform={[{ translateX: left }, { translateY: top }, { scale: size / 100 }]}>
-    <Picture picture={pictures[0]!} />
-    <Group origin={origin} layer={<Paint opacity={plantOpacity} />} transform={plantMotion}>
-      <Picture picture={pictures[1]!} />
-      {!cut && <Group origin={origin} layer={<Paint opacity={tellOpacity} />} transform={tellMotion}>
-        <Picture picture={pictures[2]!} />
+  return <Group transform={[{ translateX: left }, { translateY: top }, { scaleX: size / 100 }, { scaleY: height / 100 }]}>
+    {layers[0]}
+    <Group origin={origin} opacity={plantOpacity} transform={plantMotion}>
+      {layers[1]}
+      {!cut && <Group origin={origin} opacity={tellOpacity} transform={tellMotion}>
+        {layers[2]}
       </Group>}
     </Group>
     {cut && cutMark && <Picture picture={cutMark} />}
   </Group>;
 }
 
-export function RaidVines({ game, now, reveals, reserve, busy, compact, maxHeight, initialWidth, onCut, onRun }: {
+const tellNotes = {
+  real: 'Likely rich',
+  trap: 'Risks the haul',
+  decoy: 'Wastes a cut',
+};
+
+function RaidTellLegend({ ready, art }: { ready: boolean; art: RaidPreviewArt | undefined }) {
+  return <View style={styles.legend}>
+    <View style={styles.ladder}>
+      {tells.map(tell => <View key={tell} style={styles.legendCard}>
+        {art ? <NativeImage source={{ uri: art.legend[tell] }} style={styles.legendIcon} resizeMethod="scale" fadeDuration={0} />
+          : ready ? <Canvas style={styles.legendIcon} pointerEvents="none">
+            <Group transform={[{ scale: legendSize / 100 }]}>
+              {vineLayers.map(layer => <Picture key={layer} picture={vinePicture(0, tell, layer)} />)}
+            </Group>
+          </Canvas>
+          : <View style={styles.legendPlaceholder} />}
+        <Label numberOfLines={1} adjustsFontSizeToFit style={styles.legendLabel}>{descriptions[tell]}</Label>
+        <Body style={styles.detail}>{tellNotes[tell]}</Body>
+      </View>)}
+    </View>
+    <Body style={styles.detail}>Tells are right {Math.round(RAID.vines.tellProbability * 10)} times in 10.</Body>
+  </View>;
+}
+
+export function RaidVines({ game, now, reveals, reserve, busy, compact, paused = false, maxHeight, initialWidth, prepared, preview = false, previewArt, onCut, onRun }: {
   game: RaidGameView; now: number; reveals?: Readonly<Partial<Record<number, RaidReveal['revealed']>>>;
-  reserve?: number | undefined; busy?: boolean; compact?: boolean; maxHeight?: number; initialWidth?: number; onCut: (slot: number) => void; onRun?: () => void;
+  reserve?: number | undefined; busy?: boolean; compact?: boolean; paused?: boolean; maxHeight?: number;
+  initialWidth?: number; prepared?: boolean | undefined; preview?: boolean; previewArt?: RaidPreviewArt | undefined;
+  onCut: (slot: number) => void; onRun?: () => void;
 }) {
   const [width, setWidth] = useState(0);
   const elapsed = useSharedValue(0);
@@ -93,15 +189,20 @@ export function RaidVines({ game, now, reveals, reserve, busy, compact, maxHeigh
   const reducedMotion = useReducedMotion();
   const startAt = game.startAt;
   const ends = startAt + raidDurationMs;
+  const displayNow = paused ? startAt : Math.max(now, startAt);
+  const expired = !paused && now >= ends;
   const rowCount = Math.ceil(game.vines.length / 3);
   const { fontScale } = useWindowDimensions();
+  const geometry = compact && initialWidth !== undefined && maxHeight !== undefined
+    ? compactGeometry(initialWidth, maxHeight, fontScale, rowCount) : undefined;
   const labelSpace = 30 * Math.max(1, fontScale);
-  const size = Math.min(Math.max(44, ((width || initialWidth || 0) - 2 * space.xs) / 3),
-    maxHeight === undefined ? Infinity : Math.max(44, (maxHeight - (rowCount - 1) * space.xs) / rowCount - labelSpace));
-  const rowHeight = size + labelSpace;
+  const size = geometry?.size ?? Math.max(44, ((width || initialWidth || 0) - 2 * space.xs) / 3);
+  const rowHeight = geometry?.rowHeight ?? size + labelSpace;
   const gridWidth = size * 3 + 2 * space.xs;
   const gridHeight = rowHeight * rowCount + (rowCount - 1) * space.xs;
-  const artSize = size - 8;
+  const artHeight = geometry?.artHeight ?? rowHeight - labelSpace;
+  const artSize = geometry?.artSize ?? Math.min(size, artHeight * 1.45);
+  const ready = !compact || !!previewArt || prepared === false;
   const cutMark = useCachedPicture('raid:cut_mark', cutMarkPicture);
   const cutLabel = (slot: number) => {
     const revealed = reveals?.[slot];
@@ -112,55 +213,81 @@ export function RaidVines({ game, now, reveals, reserve, busy, compact, maxHeigh
   const trapped = results.includes('trap');
   const percent = trapped ? 0 : RAID.cutPercents[realCuts - 1] ?? 0;
   useEffect(() => {
-    if (!canvasActive || reducedMotion) return;
+    if (!canvasActive || reducedMotion || preview) return;
+    if (paused) {
+      elapsed.value = 0;
+      elapsed.value = withRepeat(withTiming(raidDurationMs, { duration: raidDurationMs, easing: Easing.linear }), -1);
+      return () => cancelAnimation(elapsed);
+    }
     const initial = Math.min(raidDurationMs, Math.max(0, latestNow.current - startAt));
     elapsed.value = initial;
     elapsed.value = withTiming(raidDurationMs, { duration: raidDurationMs - initial, easing: Easing.linear,
       reduceMotion: ReduceMotion.System });
     return () => cancelAnimation(elapsed);
-  }, [startAt, elapsed, canvasActive, reducedMotion]);
-  return <View style={styles.game} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
-    <View style={styles.hud}>
-      <Countdown nowMs={Math.max(now, startAt)} endsAtMs={ends} label="Raid closes in" />
-      <Label>{game.cuts.length} / {RAID.maxCuts} cuts</Label>
+  }, [startAt, elapsed, canvasActive, reducedMotion, paused, preview]);
+  return <View style={[styles.game, compact && styles.compact]} onLayout={compact ? undefined : event => setWidth(event.nativeEvent.layout.width)}>
+    <View style={geometry && { height: geometry.hudHeight }}>
+      <View style={styles.hud}>
+        <Countdown nowMs={displayNow} endsAtMs={ends} label={paused ? 'Clock starts with your first cut' : 'Raid closes in'} />
+        <Label style={styles.count}>{game.cuts.length} / {RAID.maxCuts} cuts</Label>
+      </View>
+      {paused && <Body style={styles.clockHint}>Clock starts with your first cut</Body>}
     </View>
     <View style={{ width: gridWidth, height: gridHeight, alignSelf: 'center' }}>
-      <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+      {previewArt && <NativeImage source={{ uri: previewArt.grid }} resizeMethod="scale" resizeMode="stretch"
+        fadeDuration={0} style={StyleSheet.absoluteFill} />}
+      {(!compact || prepared !== undefined && ready) && <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
         {game.vines.map(({ tell }, slot) => <VineArt key={slot} tell={tell} elapsed={elapsed} slot={slot}
-          cut={cutLabel(slot)} cutMark={cutMark} size={artSize} reducedMotion={reducedMotion}
-          left={slot % 3 * (size + space.xs) + 4} top={Math.floor(slot / 3) * (rowHeight + space.xs)} />)}
-      </Canvas>
+          cut={cutLabel(slot)} cutMark={cutMark} size={artSize} height={artHeight} reducedMotion={reducedMotion} raster={prepared === true}
+          left={slot % 3 * (size + space.xs) + (size - artSize) / 2} top={Math.floor(slot / 3) * (rowHeight + space.xs)} />)}
+      </Canvas>}
       {game.vines.map(({ tell }, slot) => {
         const cut = cutLabel(slot);
         return <Pressable key={slot} accessibilityRole="button"
           accessibilityLabel={'Vine ' + (slot + 1) + ', ' + (cut ?? descriptions[tell])}
           accessibilityHint={cut ? undefined : 'A tell can mislead'}
-          disabled={Boolean(cut) || Boolean(busy) || now >= ends} onPress={() => onCut(slot)}
-          style={[styles.vine, { width: size, height: rowHeight, paddingTop: artSize,
+          disabled={!ready || Boolean(cut) || Boolean(busy) || expired} onPress={() => onCut(slot)}
+          style={[styles.vine, { width: size, height: rowHeight, paddingTop: artHeight,
             left: slot % 3 * (size + space.xs), top: Math.floor(slot / 3) * (rowHeight + space.xs) }]}>
-          <Label style={styles.vineLabel}>{cut ?? descriptions[tell]}</Label>
+          {!ready && <View style={[styles.vinePlaceholder, { width: artSize * 0.88, height: artHeight - 4 }]} />}
+          <Label style={styles.vineLabel}>{ready ? cut ?? descriptions[tell] : ' '}</Label>
         </Pressable>;
       })}
     </View>
-    <View style={styles.ladder}>
-      {RAID.cutPercents.map((step, index) => <Body key={step} style={[styles.rung, percent >= step && styles.earned]}>
-        {index + 1} · {step}%
-      </Body>)}
+    <View style={styles.footer}>
+      <View style={styles.ladder}>
+        {RAID.cutPercents.map((step, index) => <Body key={step} style={[styles.rung, percent >= step && styles.earned]}>
+          {index + 1} {index === 0 ? 'cut' : 'cuts'} · {step}%
+        </Body>)}
+      </View>
+      {reserve !== undefined && <Body accessibilityLiveRegion="polite">
+        Haul · {Math.floor(reserve * percent / 100)} <CurrencyGlyph kind="suncoins" />
+      </Body>}
+      <Body style={compact && styles.detail}>Cut deeper to grow your haul, or escape before tripping a trap.</Body>
+      {compact ? <RaidTellLegend ready={ready} art={previewArt} /> : <Body muted>Tells can mislead. Decoys cost a cut. Traps lose the haul.</Body>}
+      {onRun && <Button label="Run now" variant="secondary" disabled={Boolean(busy) || expired} onPress={onRun} />}
     </View>
-    <Body accessibilityLiveRegion="polite">Haul · {reserve === undefined ? 'Confirmed when the raid settles'
-      : <>{Math.floor(reserve * percent / 100)} <CurrencyGlyph kind="suncoins" /></>}
-    </Body>
-    {!compact && <Body muted>Tells can mislead. Decoys cost a cut. Traps lose the haul.</Body>}
-    {onRun && <Button label="Run now" variant="secondary" disabled={busy || now >= ends} onPress={onRun} />}
   </View>;
 }
 
 const styles = StyleSheet.create({
   game: { gap: space.sm, width: '100%' },
+  compact: { flexGrow: 1, gap: space.xs, paddingHorizontal: space.sm },
+  count: { color: colors.text, fontSize: 13 },
+  clockHint: { color: colors.text, fontSize: 14 },
+  footer: { gap: space.xs },
+  legend: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.trace, paddingTop: space.xs, gap: space.xs },
+  legendCard: { flex: 1, alignItems: 'center', paddingHorizontal: 2 },
+  legendLabel: { color: colors.gold, fontSize: 13, letterSpacing: 0, textAlign: 'center' },
+  detail: { fontSize: 13, textAlign: 'center' },
+  legendIcon: { width: legendSize, height: legendSize },
+  legendPlaceholder: { width: legendSize - 4, height: legendSize, borderColor: colors.trace, borderWidth: 1, borderTopLeftRadius: 12, borderTopRightRadius: 12 },
+  vinePlaceholder: { position: 'absolute', top: 2, borderTopLeftRadius: 24, borderTopRightRadius: 24,
+    borderWidth: 1, borderColor: colors.trace, backgroundColor: colors.panel },
   hud: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   vine: { position: 'absolute', alignItems: 'center', justifyContent: 'center', minHeight: 44 },
-  vineLabel: { fontSize: 12, paddingBottom: 5, textAlign: 'center', letterSpacing: 0 },
+  vineLabel: { fontSize: 13, textAlign: 'center', letterSpacing: 0 },
   ladder: { flexDirection: 'row', gap: space.xs },
-  rung: { flex: 1, color: colors.muted, borderTopWidth: 2, borderColor: colors.trace, textAlign: 'center' },
-  earned: { color: colors.cyan, borderColor: colors.cyan },
+  rung: { flex: 1, color: colors.text, fontSize: 14, borderTopWidth: 2, borderColor: colors.trace, textAlign: 'center' },
+  earned: { color: colors.gold, borderColor: colors.gold },
 });

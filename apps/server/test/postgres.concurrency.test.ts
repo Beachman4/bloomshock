@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { utcDay } from '@bloomshock/engine';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { appendEvent } from '../src/events.js';
@@ -209,4 +210,32 @@ describe.skipIf(!connectionString)('Postgres multi-connection locking', () => {
       expect(await store.read(tx => tx.find('auction_escrow', { auction_id: auctionId, released_at: null }))).toHaveLength(1);
     } finally { await h.close(); }
   }, 20_000);
+  it('serializes the final Championship slot across real PostgreSQL connections', async () => {
+    const h = await createHarness({ clock: raidClock(), overrides: { store, ids: { next: randomUUID } } });
+    try {
+      const player = await h.guest();
+      await store.transaction(tx => tx.update('accounts', player.accountId, {
+        handle: 'PgCupGrower', created_at: h.clock.now() - 4 * testDay,
+      }));
+      const day = utcDay(h.clock.now());
+      const submit = (attemptNumber: number, key: string) => h.authed(player, {
+        method: 'POST', url: '/v1/championship/attempt', headers: { 'idempotency-key': key },
+        payload: { day, attemptNumber, placements: [{ pieceId: 'flora-1', cell: 0 }] },
+      });
+      for (let number = 1; number <= 11; number++) {
+        const response = await submit(number, 'sequential-' + number);
+        expect(response.statusCode, response.body).toBe(200);
+      }
+      const responses = await Promise.all(Array.from({ length: 16 }, (_, i) => submit(12, 'race-' + i)));
+      expect(responses.filter(response => response.statusCode === 200)).toHaveLength(1);
+      for (const response of responses.filter(response => response.statusCode !== 200)) {
+        expect(response.statusCode, response.body).toBe(409);
+        expect(response.json()).toMatchObject({ error: { code: 'ATTEMPT_LIMIT' } });
+      }
+      const rows = await store.read(tx => tx.find('championship_attempts', { account_id: player.accountId, day },
+        { orderBy: [['attempt_number', 'asc']] }));
+      expect(rows.map(row => row.attempt_number)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
+    } finally { await h.close(); }
+  });
+
 });

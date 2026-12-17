@@ -294,8 +294,9 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
   const cutOutcomes = replay?.cutOutcomes ?? raid?.cutOutcomes ?? [];
   const rivalName = raid?.handle ?? raid?.rival ?? 'Raid';
   const npc = !!raid && (npcPrefix.test(rivalName) || inbox?.npcRaids.some(item => item.id === raid.id));
+  const inbound = !settled && !targetList && countdown?.siren && defense;
   const title = settled ? 'Raid settled' : targetList ? 'Raid targets'
-    : countdown?.siren && defense ? 'RAID INBOUND ' + formatCountdown(commitAt!, now) : rivalName.replace(npcPrefix, '');
+    : inbound ? 'RAID INBOUND' : rivalName.replace(npcPrefix, '');
   return <Screen compact gutter={16} onBack={() => router.canGoBack() ? router.back() : router.replace(targetList ? '/' : '/raid/targets')}>
     {targetList ? <>
       <Title>{title}</Title>
@@ -306,7 +307,9 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
     </> : <>
       <Label>{defense ? 'Defender' : 'Attacker'}</Label>
       <View style={styles.heroRow}>
-        <Title style={[styles.fill, countdown?.siren && defense ? styles.red : undefined]}>{title}</Title>
+        <Title style={[styles.fill, inbound ? styles.red : undefined]}>
+          {title}{inbound && commitAt !== undefined && <Body style={styles.sirenTimer}> {formatCountdown(commitAt, now)}</Body>}
+        </Title>
         {npc && <NpcBadge />}
       </View>
     </>}
@@ -438,7 +441,8 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
         {defense && shieldAd.available && <Button label="Watch ad to extend raid protection" icon="shield" variant="secondary"
           disabled={shieldAd.status === 'loading' || shieldAd.status === 'showing'}
           onPress={() => { void shieldAd.show().catch(() => undefined); }} />}
-        {defense && shieldAd.available && shieldAd.error && <Notice>{shieldAd.error}</Notice>}
+        {defense && shieldAd.error && (shieldAd.available
+          ? <Notice>{shieldAd.error}</Notice> : <Body muted>{shieldAd.error}</Body>)}
         {replay && <DefenderReplay replay={replay} autoplay={settled} />}
       </>}
       <Button label="Raid targets" variant="quiet" onPress={() => router.replace('/raid/targets')} />
@@ -460,6 +464,7 @@ const styles = StyleSheet.create({
     borderRadius: 6, borderColor: colors.trace, borderWidth: 1 },
   tellName: { textAlign: 'center', fontSize: 15 },
   red: { color: colors.crimson, fontVariant: ['tabular-nums'] },
+  sirenTimer: { color: colors.gold },
   revenge: { gap: space.sm, paddingVertical: 6 },
   input: { minHeight: 44, borderColor: colors.trace, borderWidth: StyleSheet.hairlineWidth,
     color: colors.text, fontFamily: fonts.body, fontSize: 17, paddingHorizontal: 8 },

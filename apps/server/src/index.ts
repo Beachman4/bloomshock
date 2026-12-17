@@ -11,6 +11,7 @@ import type { AppDeps } from './runtime.js';
 import { MemoryStore, PostgresStore } from './store/index.js';
 import { migrate } from './store/migrate.js';
 import { dispatchPush, pushInput } from './services/push.js';
+import { createReplayRenderer } from './services/replay-renderer.js';
 import { bootstrapSeasonOne } from './services/seasons.js';
 import { periodicJobs, startWorker } from './worker.js';
 
@@ -35,6 +36,7 @@ function logRedisError(error: Error) {
 const messaging = config.redisUrl ? redisAdapters(config.redisUrl, logRedisError) : undefined;
 const deps: AppDeps = {
   config, clock, store, asnResolver,
+  replayRenderer: createReplayRenderer(config),
   ids: { next: randomUUID },
   random: () => randomBytes(6).readUIntBE(0, 6) / 2 ** 48,
   queue: messaging?.queue ?? { async enqueue() { throw new Error('REDIS_URL is required for job dispatch'); } },

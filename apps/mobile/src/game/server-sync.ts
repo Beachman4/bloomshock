@@ -158,6 +158,9 @@ export function decodeMe(value: unknown) {
   const activity = record(data.activity);
   return {
     id: string(data.id), createdAtMs: nonnegative(data.createdAtMs), ftueClaimed: boolean(data.ftueClaimed),
+    cohortId: typeof data.cohortId === 'string' && data.cohortId.trim() ? data.cohortId : 'organic',
+    configVersion: typeof data.configVersion === 'string' && data.configVersion.trim() ? data.configVersion
+      : process.env.EXPO_PUBLIC_TELEMETRY_CONFIG_VERSION?.trim() || 'm3-v1',
     harvests: activity?.harvests == null ? null : nonnegative(activity.harvests),
     utcOffsetMinutes: integer(data.utcOffsetMinutes ?? quiet.utcOffsetMinutes),
     ...decodeSeasonOffer(data),

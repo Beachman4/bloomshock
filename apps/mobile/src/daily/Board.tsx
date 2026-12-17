@@ -22,7 +22,7 @@ const windArrows: Record<Wind, string> = { N: '↑', E: '→', S: '↓', W: '←
 
 const art = { flora: 'brinewick', titan: 'starfruit_titan', copper_reed: 'copper_reed', mist_fern: 'mist_fern', canopy: 'canopy' };
 const floraArt = ['brinewick', 'pearlstorm', 'red_maw', 'stormvein_orchid', 'ferric_lantern', 'undertow_bell', 'night_sail', 'blackglass_thistle'];
-const pieceArt = (kind: keyof typeof art, id: string) => kind === 'flora'
+export const pieceArt = (kind: keyof typeof art, id: string) => kind === 'flora'
   ? floraArt[Number(id.split('-').at(-1)) - 1] ?? art.flora : art[kind];
 
 export function StormBoard({ board, width, height, selected, onCell, onDrop, dropPoint, weather, wind, events, harvested, resolutionId, risks, decisions, warmAtlas, onBoardPaint, placing }: {
@@ -154,12 +154,12 @@ const styles = StyleSheet.create({
   tray: { flexDirection: 'row', gap: space.xs, paddingBottom: space.xs },
   piece: { width: 86, minHeight: 68, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.panel,
     borderColor: colors.trace, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 4, overflow: 'hidden' },
-  selected: { borderColor: colors.cyan, borderWidth: 1 },
+  selected: { borderColor: colors.gold, borderWidth: 1 },
   placed: { opacity: 0.62 },
   thumbnail: { width: 45, height: 45 },
   pieceLabel: { fontSize: 13, letterSpacing: 0.4 },
   risk: { position: 'absolute', color: colors.text, backgroundColor: colors.obsidian, fontSize: 13, paddingHorizontal: 4, letterSpacing: 0 },
-  reedDirection: { position: 'absolute', color: colors.cyan, backgroundColor: colors.obsidian, fontSize: 12, paddingHorizontal: 3 },
+  reedDirection: { position: 'absolute', color: colors.gold, backgroundColor: colors.obsidian, fontSize: 12, paddingHorizontal: 3 },
 });
 
 const trayArt = [...new Set(tray.map(item => pieceArt(item.kind, item.id)))].map(artId => {

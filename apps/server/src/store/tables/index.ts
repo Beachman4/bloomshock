@@ -2,6 +2,7 @@ import { coreTables } from './core.js';
 import { gardenTables } from './garden.js';
 import { socialTables } from './social.js';
 import { competitionTables } from './competition.js';
+import { competitiveModeTables } from './competitive-modes.js';
 import { commerceTables } from './commerce.js';
 import { replayExportTables } from './replay-exports.js';
 import type { Definition } from './definition.js';
@@ -11,11 +12,12 @@ export * from './core.js';
 export * from './garden.js';
 export * from './social.js';
 export * from './competition.js';
+export * from './competitive-modes.js';
 export * from './commerce.js';
 
 export * from './replay-exports.js';
 
-export const tables = { ...coreTables, ...gardenTables, ...socialTables, ...competitionTables, ...commerceTables, ...replayExportTables };
+export const tables = { ...coreTables, ...gardenTables, ...socialTables, ...competitionTables, ...competitiveModeTables, ...commerceTables, ...replayExportTables };
 export type TableName = keyof typeof tables;
 type Table<K extends TableName> = typeof tables[K];
 export type Row<K extends TableName> = NonNullable<Table<K>['row']>;

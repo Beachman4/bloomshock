@@ -38,8 +38,10 @@ export interface ConservatoryCanvasProps {
   readonly boardSize: BoardSize;
   readonly warmAtlas?: AtlasFrame | undefined;
   readonly onBoardPaint?: (() => void) | undefined;
+  readonly memoryArchitecture?: boolean;
   readonly bundledBoardArt?: boolean;
   readonly staticSpecimens?: boolean;
+  readonly paused?: boolean;
   readonly occupants: readonly ConservatoryOccupant[];
   readonly width: number;
   readonly height: number;

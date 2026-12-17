@@ -12,8 +12,13 @@ export const FTUE_SIREN_MS = 10_000;
 export const FTUE_WHAT_IF_MS = 8_000;
 export const FTUE_CONSIGNMENT_MS = 4_000;
 export const FTUE_ACCELERATED_GROWTH_MS = 180_000;
+export const FTUE_CONSIGNMENT_SEEDS = [
+  { rarity: 'mythic', kind: 'flora', speciesId: 'sp_mythic_01' },
+  { rarity: 'common', kind: 'flora', speciesId: 'sp_common_01', growthOverrideMs: FTUE_ACCELERATED_GROWTH_MS },
+] as const satisfies readonly Omit<Seed, 'id'>[];
 const raidId = 'tutorial:mara';
 const npcId = 'npc:mara';
+const raidDurationMs = RAID.miniGameSeconds * 1_000;
 
 export type FtueAction =
   | { readonly kind: 'plant' | 'first_storm' | 'lightning' | 'blood_moon' | 'aurora' | 'harvest' | 'north_wing' |
@@ -72,6 +77,26 @@ function tutorialRaid(garden: LocalGarden, now: number, random: GardenDeps['rand
     daily: {}, receipts: {},
   };
   return startRaidGame(state, raidId, now, random);
+}
+
+function startTutorialRaidClock(state: RaidState, now: number): RaidState {
+  const raid = state.raids[raidId];
+  if (raid?.status !== 'COMMITTED' || !raid.game) {
+    throw new EngineError('FTUE_RAID_MISSING', 'The tutorial raid is unavailable.');
+  }
+  // The vines and their tells are already on screen. Only their play window moves.
+  return { ...state, raids: { ...state.raids, [raidId]: { ...raid, commitAt: now, game: { ...raid.game, startAt: now } } } };
+}
+
+export function tutorialEclipseMultiplier(garden: LocalGarden): number | undefined {
+  const original = garden.offline.board.pieces.find(piece => isFlora(piece) && piece.plant.id === garden.ftue.primaryId);
+  if (!original || !isFlora(original)) return undefined;
+  const { board } = resolveSingleStrike(garden.offline.board, { cell: 0, weather: 'aurora', source: 'weather' }, {
+    nowMs: garden.updatedAtMs, decideShatter: () => false, fixedWeight: true,
+  });
+  const next = board.pieces.find(piece => isFlora(piece) && piece.plant.id === original.plant.id);
+  const currentAppraisal = plantAppraisal(original.plant);
+  return next && isFlora(next) && currentAppraisal > 0 ? plantAppraisal(next.plant) / currentAppraisal : undefined;
 }
 
 function finishTutorialRaid(garden: LocalGarden, state: RaidState, now: number): LocalGarden {
@@ -137,27 +162,33 @@ export function ftueAction(garden: LocalGarden, action: FtueAction, deps: Garden
       return tutorialHarvest(garden);
     case 'north_wing':
       expect(garden, 'north_wing');
-      return phase({ ...garden, unlockedBeds: 4 }, 'raid_ready');
-    case 'start_raid':
+      return phase({ ...garden, unlockedBeds: 4,
+        ftue: { ...garden.ftue, raid: tutorialRaid(garden, now, deps.random) } }, 'raid_ready');
+    case 'start_raid': {
       expect(garden, 'raid_ready');
-      return phase({ ...garden, ftue: { ...garden.ftue, raid: tutorialRaid(garden, now, deps.random) } },
-        'raid', now + RAID.miniGameSeconds * 1_000);
+      const prepared = garden.ftue.raid;
+      const raid = prepared ? startTutorialRaidClock(prepared, now) : tutorialRaid(garden, now, deps.random);
+      return phase({ ...garden, ftue: { ...garden.ftue, raid } }, 'raid');
+    }
     case 'cut': {
       expect(garden, 'raid');
-      const raid = cutRaidVine(garden.ftue.raid!, raidId, action.slot, now).state;
+      const paused = garden.ftue.deadlineMs === undefined;
+      const state = paused ? startTutorialRaidClock(garden.ftue.raid!, now) : garden.ftue.raid!;
+      const raid = cutRaidVine(state, raidId, action.slot, now).state;
       return raid.raids[raidId]?.status === 'RESOLVED'
-        ? finishTutorialRaid(garden, raid, now) : { ...garden, ftue: { ...garden.ftue, raid } };
+        ? finishTutorialRaid(garden, raid, now)
+        : phase({ ...garden, ftue: { ...garden.ftue, raid } }, 'raid', garden.ftue.deadlineMs ?? now + raidDurationMs);
     }
-    case 'leave_raid':
+    case 'leave_raid': {
       expect(garden, 'raid');
-      return finishTutorialRaid(garden, resolveRaid(garden.ftue.raid!, raidId, now, true).state, now);
+      const state = garden.ftue.deadlineMs === undefined
+        ? startTutorialRaidClock(garden.ftue.raid!, now) : garden.ftue.raid!;
+      return finishTutorialRaid(garden, resolveRaid(state, raidId, now, true).state, now);
+    }
     case 'claim_consignment': {
       expect(garden, 'consignment');
       if (now < (garden.ftue.deadlineMs ?? 0)) throw new EngineError('CONSIGNMENT_PENDING', 'The consignment is opening.');
-      const seeds: Seed[] = [
-        { id: deps.id(), rarity: 'mythic', kind: 'flora', speciesId: 'sp_mythic_01' },
-        { id: deps.id(), rarity: 'common', kind: 'flora', speciesId: 'sp_common_01', growthOverrideMs: FTUE_ACCELERATED_GROWTH_MS },
-      ];
+      const seeds = FTUE_CONSIGNMENT_SEEDS.map(seed => ({ ...seed, id: deps.id() }));
       return phase({ ...garden, seeds: [...garden.seeds, ...seeds] }, 'welcome_plant');
     }
     case 'complete':

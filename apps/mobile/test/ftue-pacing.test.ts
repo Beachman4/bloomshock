@@ -1,11 +1,22 @@
 import { isFlora, plantAppraisal, RAID } from '@bloomshock/engine';
 import { describe, expect, it } from 'vitest';
 import { strikeFeedback } from '../src/conservatory/view';
+import { tutorialProgress, tutorialStepCount } from '../src/ftue/progress';
 import { recordTutorialStep } from '../src/ftue/telemetry';
-import { tutorialRaidView, type FtueAction } from '../src/game/ftue';
+import { tutorialEclipseMultiplier, tutorialRaidView, type FtueAction } from '../src/game/ftue';
 import { applyLocalAction, createLocalGarden, tickLocalGarden, type GardenAction } from '../src/game/local-garden';
 import { loadDemo, saveDemo } from '../src/game/persistence';
 import { memoryStorage } from '../src/platform/storage';
+
+it('maps every tutorial beat to one of seven progress stops', () => {
+  expect(tutorialStepCount).toBe(7);
+  expect([
+    tutorialProgress('plant'), tutorialProgress('first_storm'), tutorialProgress('lightning'),
+    tutorialProgress('blood_moon'), tutorialProgress('siren'), tutorialProgress('aurora'), tutorialProgress('what_if'),
+    tutorialProgress('harvest'), tutorialProgress('north_wing'), tutorialProgress('raid_ready'), tutorialProgress('raid'),
+    tutorialProgress('consignment'), tutorialProgress('welcome_plant'), tutorialProgress('push'), tutorialProgress('complete'),
+  ]).toEqual([1, 2, 2, 3, 4, 4, 4, 4, 4, 5, 5, 6, 6, 7, 7]);
+});
 
 describe('FTUE after process restart', () => {
   it.each(['hold', 'harvest', 'timeout'] as const)('resumes every checkpoint and grants each reward once (%s)', path => {
@@ -32,6 +43,7 @@ describe('FTUE after process restart', () => {
     expect(plantAppraisal(garden.offline.board.pieces.filter(isFlora)[0]!.plant)).toBe(125_235);
     beat({ kind: 'blood_moon' });
     expect(garden.ftue.deadlineMs).toBe(now + 10_000);
+    expect(tutorialEclipseMultiplier(garden)?.toFixed(2)).toBe('3.53');
     if (path === 'timeout') { now += 10_000; restart(); expect(garden.ftue.choice).toBe('hold'); }
     else beat({ kind: 'siren_choice', choice: path });
     if (path === 'harvest') {
@@ -55,10 +67,22 @@ describe('FTUE after process restart', () => {
     beat({ kind: 'north_wing' });
     expect(garden.unlockedBeds).toBe(4);
     beat({ kind: 'start_raid' });
+    expect(garden.ftue.deadlineMs).toBeUndefined();
+    const view = tutorialRaidView(garden)!;
+    now += RAID.playWindowMinutes * 60_000 + 1;
+    restart();
+    expect(tutorialRaidView(garden)).toEqual(view);
+    const raid = Object.values(garden.ftue.raid!.raids)[0]!;
+    if (raid.status !== 'COMMITTED' || !raid.game) throw new Error('Expected tutorial vines.');
+    const real = raid.game.vines.findIndex(vine => vine.kind === 'real');
+    beat({ kind: 'cut', slot: real });
     expect(garden.ftue.deadlineMs).toBe(now + RAID.miniGameSeconds * 1_000);
     restart();
-    expect(tutorialRaidView(garden)?.vines).toHaveLength(6);
-    now += RAID.miniGameSeconds * 1_000;
+    expect(tutorialRaidView(garden)).toEqual({ ...view, startAt: now, cuts: [real] });
+    now += RAID.miniGameSeconds * 1_000 - 1;
+    restart();
+    expect(garden.ftue.step).toBe('raid');
+    now++;
     restart();
     expect(garden.suncoins).toBe(600);
     expect(() => beat({ kind: 'claim_consignment' })).toThrow();

@@ -10,7 +10,7 @@ Authority order: `GAME_DESIGN_DOCUMENT.md` v4.3, then `docs/ENGINE_CONTRACT.md`,
 - Every emitted telemetry event goes through `@bloomshock/telemetry` validation and is written in the same transaction as the change.
 
 ## 2. Layout
-- `src/app.ts` `buildApp(deps)`; `src/index.ts` process entry and graceful shutdown; `src/config.ts` validated env. Production refuses to start without `DATABASE_URL`, `JWT_SECRET`, `SERVER_SECRET` and `REVENUECAT_WEBHOOK_AUTH`. The in-memory store is refused in production.
+- `src/app.ts` `buildApp(deps)`; `src/index.ts` process entry and graceful shutdown; `src/config.ts` validated env. Production requires `DATABASE_URL`, `JWT_SECRET`, `SERVER_SECRET`, `REVENUECAT_WEBHOOK_AUTH`, `ADMOB_AD_UNIT_MAP`, `ADMOB_SSV_VERIFY_SIGNATURE=true`, and an HTTPS `PUBLIC_BASE_URL` origin. The in-memory store is refused in production.
 - `src/store/` transaction interface, table definitions, memory adapter, Postgres adapter, migration runner.
 - `src/services/*.ts` one per domain; `src/routes/*.ts` thin Fastify plugins with JSON schema validation; `src/worker.ts` sweeper; `src/push.ts`; `src/events.ts`.
 - `migrations/001_init.sql` plus incremental SQL migrations. The runner records each complete filename.
@@ -52,13 +52,18 @@ Everything here that is a tunable number lives in `src/game-config.ts`, marked p
   - AdMob signature verification uses the UTF-8 percent-decoded query before the final `signature` and `key_id` parameters and preserves literal `+` characters. The verifier reads receipt fields from that same decoded text and rejects duplicate AdMob field names. Shared-secret callbacks and unsigned callbacks in development and tests use standard query parsing.
 
   - The provisional Ordinary Harvest start window is 24 hours. A five-stack harvest is the jackpot. Only terminal Flora and Titan harvests below that stack count qualify, and an active or granted attempt reserves the bound plant. Expiration releases the reservation. Delivery rechecks the bound plant and competing attempts without reapplying the start window. An inadmissible receipt is retained on an expired attempt.
-  - Optional `ADMOB_AD_UNIT_MAP` binds verified callbacks to the placement?s configured IDs using the segment after the last slash. Omitted or mismatched receipt units are ignored when binding is enabled.
+  - `ADMOB_AD_UNIT_MAP` binds verified callbacks to the placement by the segment after the last slash. Production requires a non-empty binding for all four placements with no ID shared between placements. Omitted or mismatched receipt units are ignored when binding is configured. A blank map leaves binding disabled in development and tests.
 - **S-16 Client telemetry.** Accept `install_attributed`, `tutorial_step`, `share_artifact_exported`, `replay_render_failed`, `offer_impression`, `offer_dismissed` and `purchase_started` with empty balance deltas. The server supplies the cohort and deduplicates by account and canonical event hash.
 - **S-17 Garden move.** The destination is the anchor for every piece. A Titan can overlap its own footprint. The target bed supplies Overnight Risk Hold and applies the Black Lantern effect when eligible. The account and ordered bed, plant and raid locks serialize the move. An outstanding offline strike prevents changing cells.
 - **S-18 Sync.** Return the current bottled weather until its expiry. Return non-retired preserved specimens, the Heirloom and auction purchases as Dome trophies. Reaction IDs are the engine's consecutive-pair matches.
 - **S-19 Raid responses.** Both sides receive the reserve and positive lantern escrow from commitment onward. The defender also sees them before commitment and on cancellation. A final cut includes the attacker's game view, the outcome and `RESOLVED` status. Resolved views list cut outcomes in order. Cut retries return the stored response.
 - **S-20 Season free track.** Needs product confirmation. Count Daily Contracts completed during the current season, capped at the engine's 50 tiers. The Season Pass offer becomes eligible at the engine's Free Tier 5 threshold for a player who does not own the active season's pass.
-- **S-21 Replay export.** Validate the V1 strike-log envelope and use the exact log's SHA-256 as the account-scoped deduplication key. Requeueing a failed export consumes a UTC-day slot. Share codes are HMACs of the server-generated job IDs. The worker probes FFmpeg at most once per 30 seconds with a two-second subprocess timeout, sweeps every five seconds, and claims a two-minute lease with a 90-second renderer cancellation deadline. Three expired claims exhaust a job. Renderer calls run outside transactions and must honor cancellation. The renderer is responsible for decoding, encoding, storage and returning an HTTPS download URL.
+- **S-21 Replay export.** Decode and replay the V1 strike log with the engine before accepting it. Use the original log's SHA-256 for account-scoped deduplication. Requeuing a failed export uses a UTC-day slot. Share codes are 12 base64url characters from a server-keyed job HMAC. A code collision advances the HMAC counter. If another share claims the code during rendering, the job requeues with a new code and leaves the original share intact. The worker probes FFmpeg with a two-second timeout and checks storage write access, caching the result for 30 seconds. It sweeps every five seconds and claims a two-minute lease with a 90-second renderer deadline. Three expired claims exhaust a job.
+  - Feature the first shatter in the final cue when it contains one. Otherwise pick the surviving struck flora with the highest final appraisal, with ties going to the lowest anchor cell. Fall back to the last resolved specimen, then the first surviving flora in board order.
+  - Encode portrait H.264/AAC at 720 x 1280 and 30 fps for six seconds through three cues and eight seconds for four or more. Draw antialiased specimen shapes at output resolution. Ease the appraisal from the previous value to the next engine value over 15 frames, including a countdown to zero on shatter. Publish by renaming a temporary MP4 in the storage directory. A ready job and its public share row commit together under the HMAC share code. The job includes an HTTPS download URL. The public replay uses a same-origin media path for local exports, and the OG path aliases the same handler. Both media paths honor a single byte range and HEAD, enforce privacy and ejection before opening a file, and send immutable caching headers for successful responses.
+
+- **S-22 Championship.** Entry begins at account age four elapsed days. Ranked attempts share one forecast per UTC day and attempt number in a Championship-only HMAC domain. Use the standardized Daily Storm tray and baseline ranked storm rules. Rank by the sum of the best five scores per UTC day inside the season. A mid-day reset splits scoring by season and preserves the UTC-day attempt budget.
+- **S-23 Guild Cup.** Needs product confirmation. Use the identical virtual Daily Storm tray and a separate HMAC domain, with three attempts per account per UTC day across guilds. Award the floored integer percent of par as Cup points. Contributions stay with the guild that received them. Divide by the larger of the engine guild minimum and distinct accounts whose membership intervals overlap the elapsed portion of the season. Departures leave the denominator intact and new members can lower the score. Milestones at 25, 50 and 100 normalized points latch on first qualifying contribution and grant no rewards.
 
 ## 6. Shared seams
 Other services must go through these rather than reimplement them.
@@ -66,3 +71,82 @@ Other services must go through these rather than reimplement them.
 - `raid-state.ts`: `loadRaidSlice(tx, deps, accountIds, fruitIds)` and `saveRaidSlice(tx, before, after)`; `advanceRaids(tx, deps, accountIds)` applies due `T0` and timeouts; `settleFruitTerminal(tx, deps, { plantRow, terminal, fee })` is the only way Harvest, Shatter, Preserve or Graft credits a player. It handles LOCKED cancellation and refund, transfer repayment and lantern escrow through the engine, and applies the postings. `noteBeacon(tx, deps, plantRow)` runs after any accepted strike.
 - `progress.ts`: `recordHarvest`, `recordActiveDay`, `recordContractSet`, `recordVoluntaryHold`. These update counters used by auction eligibility and referral milestones.
 - `moderation.ts`: `isBlocked(tx, a, b)` and `publicHandle(tx, accountId, viewerId?)`, which respect blocks, ejection and the privacy toggle.
+
+## 7. Competitive modes
+
+All six routes require a bearer session. All GETs take no query parameters. Both POSTs require `Content-Type: application/json` and an `Idempotency-Key` header (1–128 printable non-space ASCII characters, excluding comma). A committed retry returns the original 200 response, including after midnight or a guild switch. The schemas below describe JSON. `int` denotes a JSON integer, `number` a finite JSON number, and `?` an optional key. All other keys are required. All request objects reject additional properties.
+
+```ts
+Season = { id: string, startsAtMs: int, endsAtMs: int }
+Wind = "N" | "S" | "E" | "W"
+Weather = "rain" | "frost" | "lightning" | "blood_moon" | "aurora"
+Choice = "harvest" | "hold"
+Kind = "flora" | "titan" | "copper_reed" | "mist_fern" | "canopy"
+Piece = { virtualId: string, kind: Kind }
+Next = { attemptNumber: int, forecast: { weather: Weather, wind: Wind }[], par: number }
+Request = {
+  day: int, attemptNumber: int,
+  placements: { pieceId: string, cell: int, redirect?: Wind }[],
+  decisions?: { cell: int, choice: Choice }[][]
+}
+Clock = { season: Season, day: int, nextResetAtMs: int, remainingAttempts: int, next: Next | null }
+Plant = {
+  id: string, rarity: "common" | "rare" | "epic" | "mythic" | "prismatic",
+  baseValue: int, weightGrams: int, strikes: Weather[], checksUsed: int, goodReactions: int,
+  glassShell: boolean, overloadUsed: boolean, releasedTransfers: int,
+  escrowClaim?: int, noFractureDrop?: boolean, fracturePending?: boolean, eclipseFrame?: boolean,
+  beaconCloakedUntilMs?: int, readyAtMs?: int, harvestDisabled?: boolean, weatherFrozen?: boolean,
+  terminal?: "harvest" | "shatter" | "preserve" | "graft"
+}
+Board = { rows: 3, columns: 4, pieces: (
+  { kind: "flora" | "titan", cells: int[], plant: Plant } |
+  { kind: "copper_reed", cell: int, redirect: Wind } |
+  { kind: "mist_fern" | "canopy", cell: int }
+)[] }
+Reaction = "conducted" | "glasswort" | "overload" | "eclipse" | "black_ice" | "fracture" | "short_circuit"
+Event =
+  { phase: 1 | 2, kind: "fern" | "shield", cell: int, from: int } |
+  { phase: 3, kind: "bolt", cell: int, redirect: int | null, outcome: "hit" | "absorbed" | "fizzle" } |
+  { phase: int, kind: "strike" | "skip" | "queue" | "reaction" | "resolution", cell: int,
+    from: int | null, source: "fern" | "weather" | "arc", weather: Weather, depth: int,
+    reaction: Reaction | null, outcome: "accepted" | "intercepted" | "shattered" | null }
+RealizedStorm = {
+  board: Board, events: Event[], harvested: int[], appraisal: int,
+  presented: { [cell: string]: Choice }
+}
+Result = {
+  season: Season, day: int, attemptNumber: int, remainingAttempts: int,
+  score: number, par: number, storms: RealizedStorm[], board: Board, realizedAppraisal: int
+}
+ChampionshipEntry = { handle: string, seasonScore: number, rank: int }
+GuildEntry = {
+  guildId: string, name: string | null, total: int, memberCount: int,
+  normalizedPerMember: number, rank: int
+}
+```
+
+`day` is the nonnegative UTC epoch-day index. `attemptNumber` is 1–12 for Championship and 1–3 for Guild Cup. Each `Next` has five forecast entries. A submission contains 1–12 placements, with cell indices 0–11 and piece IDs of 1–40 characters from the status inventory. A Copper Reed needs a redirect. The outer decisions array has up to five entries, indexed by storm starting with storm 1. Each inner array has up to 12 decisions for distinct plant anchors. A duplicate cell in one storm returns 422 INVALID_DECISION. Omitted storms and beds hold. A decision for a plant that already shattered is ignored. A plant explicitly harvested earlier cannot receive another decision. `storms` has five entries. The final storm includes the automatic harvest. Event arrays are in engine order. `presented` uses decimal cell indices as JSON object keys. The response never contains a roll seed.
+
+| Route | HTTP 200 JSON |
+|---|---|
+| `GET /v1/championship/status` | `Clock & { unlocked: boolean, unlocksAtMs: int, pool: Piece[], bestDailyScores: number[], dailyTotal: number, seasonScore: number, seasonRank: int | null }` |
+| `POST /v1/championship/attempt` | `Result & { bestDailyScores: number[], dailyTotal: number, seasonScore: number }` |
+| `GET /v1/championship/leaderboard` | `{ season: Season, entries: ChampionshipEntry[], viewer: ChampionshipEntry | null }` |
+| `GET /v1/guild-cup/status` | `Clock & { virtualInventory: Piece[], guild: { guildId: string, name: string | null, total: int, memberCount: int, normalizedPerMember: number, milestones: { target: int, progress: number, reachedAtMs: int | null }[], contributions: { handle: string, points: int }[] } | null }` |
+| `POST /v1/guild-cup/contribute` | `Result & { guildId: string, points: int, total: int, memberCount: int, normalizedPerMember: number, milestones: { target: int, progress: number, reachedAtMs: int | null }[] }` |
+| `GET /v1/guild-cup/leaderboard` | `{ season: Season, entries: GuildEntry[], viewer: GuildEntry | null }` |
+
+Both POSTs take `Request`. Championship best scores are descending, at most five, and include the whole UTC day. Each season receives its own best five per UTC day using attempts recorded in that season. A locked Championship status includes the normal attempt budget and sets `next` to null. A Cup account without a guild receives its virtual inventory and account-wide budget, with both `guild` and `next` null. Exhaustion also makes `next` null. Milestone progress is the current normalized score and can decrease after joining. Its reached timestamp remains permanent for the season.
+
+Leaderboards return up to 100 entries. Equal scores share competition rank (1, 1, 3). Stable tie order uses account ID or guild ID ascending. Championship rank is one plus the number of non-ejected accounts with a strictly higher season score. Private and blocked accounts occupy their global ranks and are omitted from the entries shown to that viewer. The viewer entry and status rank are null if the viewer has no visible score. Cup ranks use exact ratios. Cup entries contain guild data only and its status contribution list omits unavailable public handles.
+
+Errors use `{ "error": { "code": string, "message": string } }`.
+
+| HTTP | Codes |
+|---|---|
+| 400 | `INVALID_REQUEST`, `INVALID_IDEMPOTENCY_KEY` |
+| 401 | `AUTH_REQUIRED`, `INVALID_SESSION` |
+| 403 | `ACCOUNT_EJECTED` |
+| 409 | `CHAMPIONSHIP_LOCKED`, `GUILD_REQUIRED`, `HANDLE_REQUIRED`, `SEASON_UNAVAILABLE`, `STALE_ATTEMPT`, `ATTEMPT_LIMIT`, `IDEMPOTENCY_CONFLICT`, `MISSING_REDIRECT` |
+| 422 | `INVALID_DECISION`, `INVALID_TRAY_PIECE`, `INVALID_CELL`, `INVALID_TITAN` |
+| 413 / 415 / 429 / 500 | `BODY_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `RATE_LIMITED`, `INTERNAL_ERROR` |

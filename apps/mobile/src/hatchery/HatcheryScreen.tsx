@@ -217,7 +217,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
   const displayedRoster = banner ? hatchRoster(banner.rosterVersion) : [];
   const canAct = (offline || online) && !busy && !pending && (offline || !!profile && !!disclosure.data &&
     !balanceBlocked && !disclosure.isFetching && !disclosure.isError);
-  return <Screen compact gutter={16}>
+  return <Screen compact gutter={16} scrollFade>
     <Title>Hatchery</Title>
     {offline && <Notice>Practice only. Practice tickets, pets and pity stay in this offline collection.</Notice>}
     {message ? <Notice>{message}</Notice> : null}
@@ -249,7 +249,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
         <Label>Next pull odds</Label>
         <View style={styles.oddsRow}>{rarities.map(rarity => <View key={rarity} style={styles.rarity}>
           <Body>{displayName(rarity)}</Body>
-          <Body style={styles.oddsValue}>{percentage.format(banner.rarityOdds[rarity])}</Body>
+          <Body style={{ color: colors.rarity[rarity] }}>{percentage.format(banner.rarityOdds[rarity])}</Body>
         </View>)}</View>
         <Body muted>Non-Mythic streak {banner.c} · Next pull {banner.n} · Guarantee in {banner.pullsToGuarantee}</Body>
         {!offline && <Body><CurrencyText>{banner.localizedPrice}</CurrencyText> per pull</Body>}
@@ -269,8 +269,11 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
       <Button compact label={showItemOdds ? 'Hide individual odds' : 'Individual companion odds'} variant="secondary"
         onPress={() => setShowItemOdds(value => !value)} />
       {showItemOdds && <View style={styles.oddsLedger}>{banner.itemOdds.map(item => <View key={item.petId} style={styles.itemOdds}>
-        <Body style={styles.itemName}>{petName(item.petId)}{item.petId === chosen ? ' · Target' : ''}</Body>
-        <Body style={styles.oddsValue}>{percentage.format(item.probability)}</Body>
+        <View style={styles.itemName}>
+          <Body>{petName(item.petId)}{item.petId === chosen ? ' · Target' : ''}</Body>
+          <Body muted>{displayName(item.rarity)}</Body>
+        </View>
+        <Body style={{ color: colors.rarity[item.rarity] }}>{percentage.format(item.probability)}</Body>
       </View>)}<Body muted>Odds table {banner.probTableVersion} · {banner.rosterVersion} roster · {displayedRoster.length} companions</Body></View>}
       <Button compact label={showRules ? 'Hide funding, pity and overflow' : 'Funding, pity and overflow'} variant="quiet"
         onPress={() => setShowRules(value => !value)} />
@@ -328,7 +331,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12 },
   oddsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   rarity: { flexGrow: 1, minWidth: '21%', alignItems: 'center' },
-  oddsValue: { color: colors.cyan },
   itemName: { flex: 1 },
   itemOdds: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 },
   cost: { flex: 1, gap: 6, justifyContent: 'space-between' },

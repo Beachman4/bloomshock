@@ -18,7 +18,7 @@ function color(argb: number, alpha = 1) {
   return Float32Array.of((argb >>> 16 & 255) / 255, (argb >>> 8 & 255) / 255, (argb & 255) / 255, (argb >>> 24) / 255 * alpha);
 }
 
-function pathCommands({ verbs, coords }: PathDescriptor): PathCommand[] {
+export function pathCommands({ verbs, coords }: PathDescriptor): PathCommand[] {
   let i = 0;
   return Array.from(verbs, verb => {
     switch (verb) {

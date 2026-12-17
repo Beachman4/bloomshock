@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { reconcileMissedAdRewards } from '../src/services/ads.js';
 import { periodicJobs } from '../src/worker.js';
-import { createHarness } from './support.js';
+import { createHarness, productionEnv } from './support.js';
 import type { Guest } from './support.js';
 
 type Harness = Awaited<ReturnType<typeof createHarness>>;
@@ -450,17 +450,22 @@ it.each(['memory', 'pglite'] as const)('%s accepts either verification method an
   } finally { await h.close(); }
 });
 
-it('fails closed in production with no verification or admin key configured', async () => {
-  const production = { NODE_ENV: 'production', DATABASE_URL: 'postgresql://localhost/bloomshock',
-    JWT_SECRET: 'j'.repeat(32), SERVER_SECRET: 's'.repeat(32), REVENUECAT_WEBHOOK_AUTH: 'revenuecat' };
+it('fails closed in production without valid rewarded ad bindings and signature verification', async () => {
+  const production = productionEnv;
+  for (const ADMOB_AD_UNIT_MAP of [undefined, '', '   ', '{"harvest_bonus":"100"}',
+    '{"harvest_bonus":"100","incubator_boost":"100","contract_fragment":"300","post_raid_shield":"400"}']) {
+    expect(() => loadConfig({ ...production, ADMOB_AD_UNIT_MAP })).toThrow('ADMOB_AD_UNIT_MAP');
+  }
+  for (const ADMOB_SSV_VERIFY_SIGNATURE of [undefined, '', 'false']) {
+    expect(() => loadConfig({ ...production, ADMOB_SSV_VERIFY_SIGNATURE })).toThrow('ADMOB_SSV_VERIFY_SIGNATURE');
+  }
+  expect(loadConfig({ ADMOB_AD_UNIT_MAP: '   ' }).admobAdUnitMap).toBeUndefined();
+  expect(loadConfig(production).admobAdUnitMap?.size).toBe(4);
   expect(() => loadConfig({ ...production, ADMIN_API_KEY: 'short' })).toThrow('requires at least 32');
   expect(() => loadConfig({ ...production, ADMIN_API_KEY: production.JWT_SECRET })).toThrow('must be distinct');
   expect(() => loadConfig({ ...production, ADMIN_API_KEY: 'a'.repeat(32), ADMOB_SSV_SECRET: 'a'.repeat(32) })).toThrow('must be distinct');
   const h = await createHarness({ store: 'pglite', overrides: { config: loadConfig(production) } });
   try {
-    const response = await h.app.inject({ method: 'GET', url: webhook });
-    expect(response.statusCode).toBe(503);
-    expect(response.json()).toMatchObject({ error: { code: 'ADMOB_VERIFICATION_UNCONFIGURED' } });
     expect((await h.app.inject({ method: 'GET', url: '/v1/admin/ad-rewards/unknown', headers: {
       'X-Admin-Api-Key': 'arbitrary',
     } })).statusCode).toBe(401);

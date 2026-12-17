@@ -4,8 +4,9 @@ import { array, integer, member, object, text } from '../net/decode-fields';
 import type { StringStorage } from '../platform/storage';
 
 export interface RewardedAdAdapter {
-  readonly testUnits: boolean;
-  present(options: { userId: string; customData: string }, callbacks: {
+  testUnits(placement: AdPlacement): boolean;
+  unavailableReason(placement: AdPlacement): string | undefined;
+  present(placement: AdPlacement, options: { userId: string; customData: string }, callbacks: {
     shown(): void;
     earned(): void;
   }): Promise<void>;
@@ -92,6 +93,7 @@ export function createRewardedAds(api: ApiClient, storage: StringStorage, nextId
 
   return {
     testUnits: adapter.testUnits,
+    unavailableReason: adapter.unavailableReason,
     snapshot: () => state,
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -113,6 +115,8 @@ export function createRewardedAds(api: ApiClient, storage: StringStorage, nextId
       latestEarned = undefined;
       const account = activeAccount();
       if (!account) { publish('error', 'Connect to watch a rewarded ad.'); return; }
+      const unavailable = adapter.unavailableReason(placement);
+      if (unavailable) { publish('error', unavailable); return; }
       if (placement === 'incubator_boost' && !plantId) { publish('error', 'Choose a growing plant.'); return; }
       playing = true;
       let earnedId: string | undefined;
@@ -131,7 +135,7 @@ export function createRewardedAds(api: ApiClient, storage: StringStorage, nextId
         if (account !== activeAccount()) throw new Error('Sign back in to watch an ad.');
         if (attempt.expiresAt <= api.clock.now()) throw new Error('This ad attempt expired. Try again.');
         let completion: Promise<void> | undefined;
-        await adapter.present({ userId: account, customData: attempt.customData }, {
+        await adapter.present(placement, { userId: account, customData: attempt.customData }, {
           shown: () => publish('showing'),
           earned: () => {
             if (earnedId) return;

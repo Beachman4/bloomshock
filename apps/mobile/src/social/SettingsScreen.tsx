@@ -97,7 +97,7 @@ export default function SettingsRoute() {
     });
   }
 
-  return <Screen compact gutter={16} onBack={() => router.canGoBack() ? router.back() : router.replace('/')}>
+  return <Screen compact gutter={16} scrollFade onBack={() => router.canGoBack() ? router.back() : router.replace('/')}>
     <Title>Settings</Title>
     {message ? <Notice>{message}</Notice> : null}
     <Panel heading="Local Quiet Hours">

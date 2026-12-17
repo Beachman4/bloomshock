@@ -5,14 +5,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { PixelRatio } from 'react-native';
 import { loadArtPaths } from '../platform/art';
 import { drawArchitecture } from './architecture';
+import { ArtCache } from './artwork';
 import type { BoardScene } from './scene';
 
 const artModule: number = require('../../../../packages/art-pipeline/generated/art.bin');
 export const conservatoryFallback: number = require('./conservatory-fallback.png');
-const cacheDirectory = () => new Directory(Paths.cache, 'bloomshock-architecture-v1');
+const cacheDirectory = () => new Directory(Paths.cache, 'bloomshock-architecture-v2');
 
-export function rasterBoard(width: number, height: number, draw: (canvas: SkCanvas) => void): SkImage {
-  const scale = Math.min(PixelRatio.get(), 1440 / Math.max(width, height));
+export function rasterBoard(width: number, height: number, draw: (canvas: SkCanvas) => void, maxEdge = 1440): SkImage {
+  const scale = Math.min(PixelRatio.get(), maxEdge / Math.max(width, height));
   const pixelWidth = Math.max(1, Math.round(width * scale));
   const pixelHeight = Math.max(1, Math.round(height * scale));
   const surface = Skia.Surface.Make(pixelWidth, pixelHeight);
@@ -26,6 +27,49 @@ export function rasterBoard(width: number, height: number, draw: (canvas: SkCanv
   } finally {
     surface.dispose();
   }
+}
+
+const stageImages = new ArtCache<SkImage>(4);
+
+export function useStageArchitecture(width: number, height: number, layout: BoardScene, ready: boolean) {
+  const key = [width, height, ...layout.active].join(':');
+  const [last, setLast] = useState<{ key: string; image: SkImage }>();
+  const cached = ready ? stageImages.get(key) : undefined;
+  useEffect(() => {
+    if (!ready || width <= 0 || height <= 0) return;
+    if (cached) {
+      setLast({ key, image: cached });
+      return;
+    }
+    let mounted = true;
+    void loadArtPaths().then(paths => {
+      if (!mounted) return;
+      const image = stageImages.get(key) ?? stageImages.set(key,
+        rasterBoard(width, height, canvas => drawArchitecture(canvas, width, height, layout, paths), 1120));
+      setLast({ key, image });
+    }).catch(error => console.warn('Glasshouse art could not be drawn.', error));
+    return () => { mounted = false; };
+  }, [cached, height, key, layout, ready, width]);
+  return { image: cached ?? last?.image, current: !!cached || last?.key === key };
+}
+
+export function useSkiaArchitecture(uri: string | undefined) {
+  const [loaded, setLoaded] = useState<{ uri: string; image: SkImage }>();
+  useEffect(() => {
+    setLoaded(undefined);
+    if (!uri) return;
+    let mounted = true;
+    let image: SkImage | null = null;
+    void Skia.Data.fromURI(uri).then(data => {
+      try {
+        if (!mounted) return;
+        image = Skia.Image.MakeImageFromEncoded(data);
+        if (image) setLoaded({ uri, image });
+      } finally { data.dispose(); }
+    }).catch(() => undefined);
+    return () => { mounted = false; image?.dispose(); };
+  }, [uri]);
+  return loaded?.uri === uri ? loaded?.image : undefined;
 }
 
 function architectureFile(board: string, width: number, height: number, layout: BoardScene) {
@@ -65,36 +109,34 @@ export function useArchitectureImage(board: string, width: number, height: numbe
   useEffect(() => {
     if (!ready || image || width <= 0 || height <= 0) return;
     let mounted = true;
-    const timer = setTimeout(() => {
-      void loadArtPaths().then(paths => {
-        if (!mounted) return;
-        if (file && file.uri !== failedUri && file.exists) {
-          setResult({ layout, uri: file.uri });
-          return;
+    void loadArtPaths().then(paths => {
+      if (!mounted) return;
+      if (file && file.uri !== failedUri && file.exists) {
+        setResult({ layout, uri: file.uri });
+        return;
+      }
+      const started = performance.now();
+      const raster = rasterBoard(width, height, canvas => drawArchitecture(canvas, width, height, layout, paths));
+      const rasterized = performance.now();
+      try {
+        if (file && file.uri !== failedUri) {
+          try {
+            if (!file.exists) persistArchitecture(file, raster);
+            setResult({ layout, uri: file.uri });
+            return;
+          } catch { /* Keep displaying the image if the disk cache is unavailable. */ }
         }
-        const started = performance.now();
-        const raster = rasterBoard(width, height, canvas => drawArchitecture(canvas, width, height, layout, paths));
-        const rasterized = performance.now();
-        try {
-          if (file && file.uri !== failedUri) {
-            try {
-              if (!file.exists) persistArchitecture(file, raster);
-              setResult({ layout, uri: file.uri });
-              return;
-            } catch { /* Keep displaying the image if the disk cache is unavailable. */ }
-          }
-          setResult({ layout, uri: 'data:image/png;base64,' + raster.encodeToBase64(ImageFormat.PNG) });
-        } finally {
-          raster.dispose();
-          if (process.env.EXPO_PUBLIC_PROFILE_CANVAS === '1') {
-            console.info('Bloomshock architecture ' + board + ' ' + width + '×' + height +
-              ' raster ' + Math.round(rasterized - started) + ' ms, encode/cache ' +
-              Math.round(performance.now() - rasterized) + ' ms');
-          }
+        setResult({ layout, uri: 'data:image/png;base64,' + raster.encodeToBase64(ImageFormat.PNG) });
+      } finally {
+        raster.dispose();
+        if (process.env.EXPO_PUBLIC_PROFILE_CANVAS === '1') {
+          console.info('Bloomshock architecture ' + board + ' ' + width + '×' + height +
+            ' raster ' + Math.round(rasterized - started) + ' ms, encode/cache ' +
+            Math.round(performance.now() - rasterized) + ' ms');
         }
-      }).catch(() => undefined);
-    }, 36);
-    return () => { mounted = false; clearTimeout(timer); };
+      }
+    }).catch(() => undefined);
+    return () => { mounted = false; };
   }, [file, failedUri, height, image, layout, ready, width]);
 
   const rejectImage = () => {

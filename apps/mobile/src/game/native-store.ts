@@ -16,6 +16,7 @@ export const gardenStore = createGardenStore({
   storage,
   guestKey: secureGuestKey,
   api,
+  enqueueTelemetry: (event, once) => telemetry.enqueue(event, 'server', once),
   openEvents: (onEvent, lastEventId) => connectEvents({ api, fetchStream: expoFetch, random: Math.random, onEvent, lastEventId }),
 });
 

@@ -6,6 +6,7 @@ import type { ExhibitionLoadout, RankedLoadoutContext } from '@bloomshock/engine
 import { expect, it } from 'vitest';
 import { applyPostings, walletAccount } from '../src/services/wallet.js';
 import { createHarness } from './support.js';
+import { seedSeason, testDay } from './raid-fixture.js';
 
 it('keeps free and max-spend account outcomes identical in all three ranked contexts', async () => {
   const h = await createHarness();
@@ -78,6 +79,43 @@ it('keeps free and max-spend account outcomes identical in all three ranked cont
       return JSON.stringify([state.board, state.storms, state.result.score, state.phase]);
     };
     expect(await outcome(free)).toBe(await outcome(paid));
+
+    await seedSeason(h.deps, 0);
+    await h.store.transaction(async tx => {
+      for (const [player, guildId] of [[free, 'parity-free'], [paid, 'parity-paid']] as const) {
+        await tx.insert('guilds', { id: guildId, created_at: now });
+        await tx.update('accounts', player.accountId, { created_at: now - 4 * testDay, guild_id: guildId });
+        await tx.insert('guild_members', { guild_id: guildId, account_id: player.accountId, joined_at: now });
+      }
+      await tx.insert('guild_storm_slot_reservations', {
+        id: 'paid-active-storm', guild_id: 'parity-paid', sponsor_id: paid.accountId, sku_id: 'bs_totem_1999',
+        slot_at: now, created_at: now, expires_at: now + 600_000, status: 'active', active_until: now + 600_000,
+      });
+    });
+
+    for (const [mode, endpoint, poolKey] of [
+      ['championship', 'attempt', 'pool'], ['guild-cup', 'contribute', 'virtualInventory'],
+    ] as const) {
+      const runs = [];
+      for (const player of [free, paid]) {
+        const statusResponse = await h.authed(player, { method: 'GET', url: '/v1/' + mode + '/status' });
+        expect(statusResponse.statusCode, statusResponse.body).toBe(200);
+        const status = statusResponse.json();
+        expect(status.next).toMatchObject({ attemptNumber: 1 });
+        const response = await h.authed(player, {
+          method: 'POST', url: '/v1/' + mode + '/' + endpoint, headers: { 'idempotency-key': mode + '-parity' },
+          payload: { day: status.day, attemptNumber: 1, placements, decisions: [[{ cell: 0, choice: 'hold' }]] },
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        const result = response.json();
+        runs.push(JSON.stringify({
+          eligibility: { pool: status[poolKey], remaining: status.remainingAttempts, next: status.next },
+          score: result.score, points: result.points, board: result.board, storms: result.storms,
+          realizedAppraisal: result.realizedAppraisal, remaining: result.remainingAttempts,
+        }));
+      }
+      expect(runs[0]).toBe(runs[1]);
+    }
 
     const inventory = dailyStormTray().map(piece => ({ virtualId: piece.id, kind: piece.kind }));
     const contexts = [

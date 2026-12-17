@@ -5,7 +5,8 @@ import { ApiProtocolError } from '../src/net/api';
 import { canShowOffer, catalog, catalogGroups, selectableProductIds } from '../src/shop/catalog';
 import { decodeTotemReservation } from '../src/shop/commerce';
 import { exchangeKey, exchangePhase, matchesLiveQuote } from '../src/shop/exchange';
-import { bestValue, bundleBonus, dewdropPacks } from '../src/shop/merchandising';
+import { bestValue, bundleBonus, dewdropPacks, featuredPackId, prestigeFootnote, totemFootnote } from '../src/shop/merchandising';
+import { StoreOfferVisit } from '../src/shop/offer-visit';
 import { stackSeeds } from '../src/shop/stacks';
 import { starterOffer } from '../src/shop/starter-offer';
 import { memoryStorage } from '../src/platform/storage';
@@ -57,6 +58,17 @@ describe('Store catalog', () => {
       expect(bestValue.amount / bestValue.priceCents).toBeGreaterThanOrEqual(pack.amount / pack.priceCents);
       expect(bundleBonus(pack)).toBe(Math.floor((pack.amount / pack.priceCents / (base.amount / base.priceCents) - 1) * 100));
     }
+    expect(dewdropPacks.some(pack => pack.entry.id === featuredPackId && pack !== bestValue)).toBe(true);
+  });
+
+  it('keeps the shared catalog disclosures and exact purchased fallback amounts', () => {
+    expect(totemFootnote).toContain('same bounded cosmetic crafting reward');
+    expect(totemFootnote).toContain('in purchased Dewdrops');
+    for (const id of ['bs_totem_1999', 'bs_totem_4999', 'bs_totem_9999'] as const) {
+      const sku = SKU_REGISTRY[id];
+      expect(totemFootnote).toContain(`${sku.fulfillmentFailure.dewdrops.amount.toLocaleString()} for $${(sku.priceCents / 100).toFixed(2)}`);
+    }
+    expect(prestigeFootnote).toMatch(/permanent.*one purchase per item.*restorable/i);
   });
 
   it('offers Starter only after a confirmed harvest and respects an account-specific decline', () => {
@@ -103,5 +115,56 @@ describe('Store catalog', () => {
       sponsorshipOnly: true, status: 'reserved', weather: 'prismatic' };
     expect(decodeTotemReservation(data)).toEqual(data);
     expect(() => decodeTotemReservation({ ...data, weather: 'aurora' })).toThrow(ApiProtocolError);
+  });
+});
+
+describe('Store offer telemetry', () => {
+  it('records offers once when they reach the viewport', () => {
+    const emit = vi.fn();
+    const visit = new StoreOfferVisit('bs_starter_099', emit);
+    visit.card(['bs_dew_099', 'bs_dew_499'], { y: 200, height: 160 });
+    visit.viewport(220);
+    expect(emit).not.toHaveBeenCalled();
+    visit.viewport(220, 60);
+    visit.viewport(220, 180);
+    expect(emit.mock.calls).toEqual([
+      ['offer_impression', 'bs_dew_099'],
+      ['offer_impression', 'bs_dew_499'],
+    ]);
+    visit.closeStore();
+    expect(emit).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits until a sheet is presented and counts dismissal without duplicating the exit', () => {
+    const emit = vi.fn();
+    const visit = new StoreOfferVisit('bs_starter_099', emit);
+    visit.openSheet('bs_starter_099');
+    visit.card(['bs_dew_099'], { y: 80, height: 160 });
+    visit.viewport(260);
+    expect(emit).not.toHaveBeenCalled();
+    visit.showSheet();
+    visit.closeSheet();
+    visit.closeStore();
+    expect(emit.mock.calls).toEqual([
+      ['offer_impression', 'bs_starter_099'],
+      ['offer_dismissed', 'bs_starter_099'],
+      ['offer_impression', 'bs_dew_099'],
+    ]);
+  });
+
+  it.each([true, false])('waits for a pending payment on exit (purchased=%s)', purchased => {
+    const emit = vi.fn();
+    const visit = new StoreOfferVisit('bs_starter_099', emit);
+    visit.viewport(400);
+    visit.card(['bs_starter_099'], { y: 80, height: 120 });
+    visit.openSheet('bs_starter_099');
+    visit.showSheet();
+    visit.startPayment('bs_starter_099');
+    visit.closeSheet();
+    visit.closeStore();
+    expect(emit.mock.calls).toEqual([['offer_impression', 'bs_starter_099']]);
+    visit.finishPayment(purchased);
+    expect(emit).toHaveBeenCalledTimes(purchased ? 1 : 2);
+    if (!purchased) expect(emit).toHaveBeenLastCalledWith('offer_dismissed', 'bs_starter_099');
   });
 });

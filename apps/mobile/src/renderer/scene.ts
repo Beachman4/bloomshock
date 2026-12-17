@@ -25,12 +25,24 @@ export function pillarInset(width: number, archScale = 1) {
   return width * (archScale * 76 / 1080 - (archScale - 1) / 2);
 }
 
-export function boardScene(size: BoardSize, width: number, height: number, occupants: readonly ConservatoryOccupant[],
-  sources = spriteSources(occupants), unlocked?: readonly number[]) {
+function visibleGrid(size: BoardSize, unlocked?: readonly number[]) {
   const columns = size === '2x2' ? 2 : 4;
   const rows = Number(size[0]);
+  const active = Array.from({ length: rows * columns }, (_, cell) => unlocked === undefined || unlocked.includes(cell));
   const visibleRows = Array.from({ length: rows }, (_, row) => row)
-    .filter(row => !unlocked || unlocked.some(cell => Math.floor(cell / columns) === row));
+    .filter(row => active.slice(row * columns, (row + 1) * columns).some(Boolean));
+  return { columns, rows, active, visibleRows };
+}
+
+export function visibleGridLabel(size: BoardSize, unlocked?: readonly number[], occupied?: ReadonlySet<number>) {
+  const { visibleRows, columns, active } = visibleGrid(size, unlocked);
+  return { grid: `${visibleRows.length} × ${columns}`,
+    openBeds: active.filter((open, cell) => open && !occupied?.has(cell)).length };
+}
+
+export function boardScene(size: BoardSize, width: number, height: number, occupants: readonly ConservatoryOccupant[],
+  sources = spriteSources(occupants), unlocked?: readonly number[]) {
+  const { columns, rows, active, visibleRows } = visibleGrid(size, unlocked);
   const close = size === '2x2' && unlocked !== undefined && visibleRows.length === 1;
   const visibleCount = Math.max(1, visibleRows.length);
   const gap = columns === 2 ? 6 : 4;
@@ -56,7 +68,6 @@ export function boardScene(size: BoardSize, width: number, height: number, occup
   const trays = stages.flatMap(stage => Array.from({ length: columns }, (_, column) => ({
     x: stage.x + stage.step * column, y: stage.y, width: stage.s, height: stage.s,
   })));
-  const active = trays.map((_, cell) => unlocked === undefined || unlocked.includes(cell));
   const hitRects = trays.map(tray => ({ x: tray.x, y: tray.y + tray.height * 0.18,
     width: tray.width, height: tray.height * 0.72 }));
   const benches = stages.flatMap(stage => {
@@ -76,6 +87,7 @@ export function boardScene(size: BoardSize, width: number, height: number, occup
     stemAnchor: artRecipe(sources[index]!.artId)?.anchors?.stem_anchor ?? [0.5, 1],
   })));
   const recipes = new Map(sources.map(source => [source.id, artRecipe(source.artId)]));
+  const strikes = new Map(occupants.map(occupant => [occupant.id, occupant.strikes]));
   const placed = logical.occupants.map(occupant => {
     const recipe = recipes.get(occupant.id);
     const anchors = recipe?.anchors;
@@ -107,7 +119,7 @@ export function boardScene(size: BoardSize, width: number, height: number, occup
     crownTop: bottom - spriteSize + Math.min(...(recipe?.layers.map(layer => layer.bounds[1]) ?? [0])) * spriteSize,
     heart: anchors && { x: spriteX + anchors.crown_anchor[0] * spriteSize,
       y: bottom - (1 - anchors.crown_anchor[1]) * spriteSize },
-    depth: stages[occupant.sortRow]!.depth };
+    depth: stages[occupant.sortRow]!.depth, strikes: strikes.get(occupant.id) };
   });
   const byId = new Map(placed.map(occupant => [occupant.id, occupant]));
   return { ...logical, occupants: placed, cells: logical.cells.map(occupant => occupant && byId.get(occupant.id)),
@@ -115,6 +127,28 @@ export function boardScene(size: BoardSize, width: number, height: number, occup
 }
 
 export type BoardScene = ReturnType<typeof boardScene>;
+
+export function benchApron(bench: BoardScene['benches'][number], columns: number) {
+  return bench.size * (columns === 4 ? 0.15 : 0.10);
+}
+
+export function tierMounts(benches: BoardScene['benches']) {
+  return benches.flatMap((upper, index) => {
+    const lower = benches[index + 1];
+    const bottom = lower?.lip ?? upper.floor;
+    const gauge = Math.max(2, upper.size * 0.065);
+    return (['x', 'right'] as const).map(edge => {
+      const sign = edge === 'x' ? -1 : 1;
+      const x = upper[edge] - sign * gauge * 0.50;
+      const foot = lower ? lower[edge] - sign * gauge * 0.50 : x + sign * gauge * 0.65;
+      const y = upper.lip - gauge * 2.1;
+      const rail = `M${x - gauge} ${y}H${x + gauge}L${foot + gauge * 0.63} ${bottom}H${foot - gauge * 0.63}Z`;
+      const bracket = `M${x} ${upper.lip}l${-sign * gauge * 4.3} 0q${sign * gauge * 3.1} ${gauge * 0.55} ${sign * gauge * 4.3} ${gauge * 4.3}Z`;
+      const shoe = `M${foot - gauge * 1.55} ${bottom - gauge * 0.8}h${gauge * 3.1}v${gauge * 0.8}h-${gauge * 3.1}Z`;
+      return { x, y, bottom, foot, gauge, lip: upper.lip, rail, bracket, shoe };
+    });
+  });
+}
 
 export function boardCellAt(layout: BoardScene, x: number, y: number): number | undefined {
   const cell = layout.hitRects.findIndex((rect, index) => layout.active[index] &&

@@ -11,6 +11,13 @@ import { MemoryStore, PostgresStore, tables } from '../src/store/index.js';
 import type { ClientSource, Store } from '../src/store/index.js';
 import { migrate } from '../src/store/migrate.js';
 
+export const productionEnv = {
+  NODE_ENV: 'production', DATABASE_URL: 'postgresql://localhost/bloomshock',
+  JWT_SECRET: 'j'.repeat(32), SERVER_SECRET: 's'.repeat(32), REVENUECAT_WEBHOOK_AUTH: 'revenuecat',
+  ADMOB_SSV_VERIFY_SIGNATURE: 'true', PUBLIC_BASE_URL: 'https://bloomshock.test',
+  ADMOB_AD_UNIT_MAP: '{"harvest_bonus":"100","incubator_boost":"200","contract_fragment":"300","post_raid_shield":"400"}',
+} satisfies NodeJS.ProcessEnv;
+
 export class TestClock implements Clock {
   constructor(private time = 1_800_000_000_000) {}
   now = (): number => this.time;

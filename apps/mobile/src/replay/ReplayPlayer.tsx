@@ -1,4 +1,3 @@
-import { randomUUID } from 'expo-crypto';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, View } from 'react-native';
 import { ConservatoryCanvas } from '../renderer/ConservatoryCanvas';
@@ -6,7 +5,8 @@ import { useGpuBenchmark } from '../renderer/gpu';
 import { Button, Notice } from '../ui';
 import { occupantsFromBoard } from '../conservatory/occupants';
 import { authenticatedReplayWorker, exportStrikeReplay, type ReplayExportProgress } from './exporter';
-import { api, gardenStore, telemetry } from '../game/native-store';
+import { api } from '../game/native-store';
+import { track } from '../net/track';
 import { decodeStrikeLog } from './log';
 import { nativeReplayExporter } from './native';
 import { replayTimeline } from './timeline';
@@ -71,18 +71,19 @@ export const ReplayPlayer = memo(function ReplayPlayer({ encoded, width, height,
         onProgress: value => { if (!flight.signal.aborted) setProgress(value); },
       }).then(result => {
         if (flight.signal.aborted) return;
-        const state = gardenStore.getState();
-        if (state.mode === 'server' && account && account === api.authenticatedAccountId && account === state.server?.accountId &&
-            result.status !== 'unavailable') {
-          const event = result.status === 'ready' ? {
-            event: 'share_artifact_exported',
-            properties: { artifact_type: 'mp4', duration_ms: Math.max(0, api.clock.wallTime() - startedAt) },
-          } : { event: 'replay_render_failed', properties: { error_code: 'MP4_EXPORT_FAILED' } };
-          telemetry.enqueue({ ...event, account_id: account, cohort_id: 'mobile', config_version: '4.3',
-            ts_ms: api.clock.now(), tx_id: randomUUID(), balance_delta: [] }, state.mode);
+        if (account && account === api.authenticatedAccountId) {
+          if (result.status === 'ready') {
+            track('share_artifact_exported', { artifact_type: 'mp4', duration_ms: Math.max(0, api.clock.wallTime() - startedAt) });
+          } else if (result.status === 'failed') {
+            track('replay_render_failed', { error_code: 'MP4_EXPORT_FAILED' });
+          }
         }
         if (result.status === 'ready') return Linking.openURL(result.video.uri);
         setMessage(result.reason);
+      }, error => {
+        if (flight.signal.aborted) return;
+        if (account && account === api.authenticatedAccountId) track('replay_render_failed', { error_code: 'MP4_EXPORT_FAILED' });
+        throw error;
       }).catch(error => {
         if (!flight.signal.aborted) setMessage(error instanceof Error ? error.message : 'MP4 export failed.');
       }).finally(() => {

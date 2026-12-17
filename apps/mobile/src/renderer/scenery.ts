@@ -1,4 +1,5 @@
-import { PaintStyle, Skia, TileMode, type SkCanvas } from '@shopify/react-native-skia';
+import { BlurStyle, PaintStyle, Skia, TileMode, type SkCanvas } from '@shopify/react-native-skia';
+import { tierMounts, type BoardScene } from './scene';
 
 export function scenery(canvas: SkCanvas, draw: (ink: ReturnType<typeof painter>) => void) {
   const ink = painter(canvas);
@@ -16,7 +17,7 @@ function painter(canvas: SkCanvas) {
       paint.setStrokeWidth(stroke);
     }
   };
-  const path = (data: string, color: string, stroke = 0, gradient?: readonly [number, number, string[]]) => {
+  const path = (data: string, color: string, stroke = 0, gradient?: readonly [number, number, string[]], blur = 0) => {
     const shape = Skia.Path.MakeFromSVGString(data);
     if (!shape) return;
     setup(color, stroke);
@@ -26,6 +27,13 @@ function painter(canvas: SkCanvas) {
         colors.map(value => Skia.Color(value)), null, TileMode.Clamp);
       paint.setShader(shader);
       shader.dispose();
+    }
+    if (blur) {
+      const filter = Skia.MaskFilter.MakeBlur(BlurStyle.Normal, blur, true);
+      paint.setMaskFilter(filter);
+      // Skia 2.2.12 exposes disposal on web, but the native mask-filter host
+      // object releases its reference when collected. The paint retains its own.
+      filter.dispose?.();
     }
     canvas.drawPath(shape, paint);
     shape.dispose();
@@ -62,6 +70,41 @@ export function drawIvy(canvas: SkCanvas, x: number, y: number, length: number, 
           '#fff', 0, [ly - 6, ly + 10, ['#526849', '#21392e']]);
         path(`M${lx} ${ly}L${tip} ${ly + 7}`, '#8d9a635e', 0.9);
       }
+    });
+  } finally { canvas.restore(); }
+}
+
+export function drawTierSupports(canvas: SkCanvas, benches: BoardScene['benches']) {
+  scenery(canvas, ({ oval, path }) => {
+    for (const { x, y, bottom, foot, gauge, lip, rail, bracket, shoe } of tierMounts(benches)) {
+      oval(foot, bottom, gauge * 2.8, gauge * 0.72, ['#000000ca', '#00000000']);
+      path(rail, '#fff', 0, [y, bottom, ['#b2834e', '#72624c', '#504437', '#a17b51']]);
+      path(`M${x - gauge * 0.48} ${y + 1}L${foot - gauge * 0.22} ${bottom - 1}`, '#dbb17d9e', 0.8);
+      path(bracket, '#fff', 0, [lip, lip + gauge * 4.3, ['#ca9861', '#594333', '#252524']]);
+      path(shoe, '#a58355');
+    }
+  });
+}
+
+export function drawClosedBed(canvas: SkCanvas, x: number, y: number, width: number, height: number) {
+  canvas.save();
+  canvas.translate(x, y);
+  canvas.scale(width / 100, height / 100);
+  try {
+    scenery(canvas, ({ path }) => {
+      const gasket = 'M19 32Q20 29 25 28L76 24Q80 24 82 28L91 60Q93 64 89 67L83 71Q81 73 76 73L19 77Q15 77 12 73L8 67Q6 64 8 60Z';
+      const lid = 'M18 30Q20 26 25 25L75 21Q80 21 81 25L90 57Q92 62 88 64L82 68Q80 70 76 70L19 74Q16 74 13 70L9 64Q8 62 10 57Z';
+      path(gasket, '#07110f');
+      path(lid, '#fff', 0, [21, 74, ['#506d65', '#213b38', '#102520', '#0a1414']]);
+      path(lid, '#879584', 0.9);
+      path('M13 56L22 31L77 26L80 34L18 49ZM16 64L84 43L87 52L19 69Z', '#b5d7bb17');
+      path('M22 31L75 27Q77 27 78 30L86 58L79 65L20 70L13 62Z', '#749d876d', 0.7);
+      path('M19 73L77 69Q82 69 87 65M25 26L75 22M12 60L19 36', '#d0cba8a0', 1.2);
+      path('M41 65L58 64L57 78L42 79Z', '#0d1515');
+      path('M44 63L55 62Q57 62 57 65L56 74Q56 76 54 76L45 77Q43 77 43 75L42 66Q42 64 44 63Z',
+        '#fff', 0, [62, 77, ['#ddbd7b', '#a06e41', '#6e472d']]);
+      path('M45 64L54 63M45 76L54 75', '#ead196a0', 0.8);
+      path('M49.7 66.2a1.6 1.6 0 1 0 1.1 2.8l1 3.5-3.3 0.2 0.7-3.6a1.6 1.6 0 0 0 0.5-2.9Z', '#212120');
     });
   } finally { canvas.restore(); }
 }

@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { loadConfig } from '../src/config.js';
 import { describe, expect, it } from 'vitest';
 import { addBed } from '../src/services/accounts.js';
 import { processReplayExports } from '../src/services/replay-exports.js';
@@ -183,6 +185,7 @@ describe.each(['memory', 'pglite'] as const)('launch endpoints (%s)', store => {
     let available = false;
     let renders = 0;
     const h = await createHarness({ store, overrides: {
+      config: loadConfig({ NODE_ENV: 'test', REPLAY_STORAGE_DIR: tmpdir() }),
       replayFfmpegProbe: () => available,
       replayRenderer: async () => ++renders === 1 ? 'http://unsafe.test/video' : 'https://media.test/replay.mp4',
     } });

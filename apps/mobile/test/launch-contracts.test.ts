@@ -134,22 +134,23 @@ describe('rewarded ads', () => {
   it('uses exact SSV data, ignores double taps, and never completes a dismissal', async () => {
     const post = vi.fn<HttpFetch>(async () => Response.json(attempt));
     const api = makeApi(post);
-    const present = vi.fn<RewardedAdAdapter['present']>(async (_, callbacks) => callbacks.shown());
-    const ads = createRewardedAds(api, memoryStorage(), () => 'key', { testUnits: true, present }, () => 'account', vi.fn());
+    const present = vi.fn<RewardedAdAdapter['present']>(async (_placement, _options, callbacks) => callbacks.shown());
+    const ads = createRewardedAds(api, memoryStorage(), () => 'key',
+      { testUnits: () => true, unavailableReason: () => undefined, present }, () => 'account', vi.fn());
     await Promise.all([ads.show('harvest_bonus', 'omit-me'), ads.show('harvest_bonus')]);
     expect(post).toHaveBeenCalledTimes(1);
     const [url, init] = post.mock.calls[0]!;
     expect(pathOf(url)).toBe('/v1/ads/start');
     expect(JSON.parse(String(init.body))).toEqual({ placement: 'harvest_bonus' });
     expect(new Headers(init.headers).get('Idempotency-Key')).toBe('key');
-    expect(present.mock.calls[0]?.[0]).toEqual({ userId: 'account', customData: attempt.ssv_custom_data });
+    expect(present.mock.calls[0]?.slice(0, 2)).toEqual(['harvest_bonus', { userId: 'account', customData: attempt.ssv_custom_data }]);
     expect(ads.snapshot().status).toBe('dismissed');
   });
 
   it('persists an earned reward across a restart and retries the exact attempt when signed in', async () => {
     const storage = memoryStorage();
-    const present: RewardedAdAdapter['present'] = async (_, callbacks) => { callbacks.earned(); callbacks.earned(); };
-    const adapter = { testUnits: true, present };
+    const present: RewardedAdAdapter['present'] = async (_placement, _options, callbacks) => { callbacks.earned(); callbacks.earned(); };
+    const adapter = { testUnits: () => true, unavailableReason: () => undefined, present };
     let online = false;
     const refresh = vi.fn();
     const complete = vi.fn();
@@ -188,7 +189,8 @@ describe('rewarded ads', () => {
     });
     const present = vi.fn(async () => { throw new Error('No rewarded ad is available right now.'); });
     let id = 0;
-    const ads = createRewardedAds(api, memoryStorage(), () => String(++id), { testUnits: true, present }, () => account, vi.fn());
+    const ads = createRewardedAds(api, memoryStorage(), () => String(++id),
+      { testUnits: () => true, unavailableReason: () => undefined, present }, () => account, vi.fn());
     await ads.show('harvest_bonus');
     expect(calls).toBe(0);
     account = 'account';
@@ -204,7 +206,7 @@ describe('rewarded ads', () => {
 
   it('only acknowledges displayed compensation, in chunks, without replaying the toast after failed ack', async () => {
     const storage = memoryStorage();
-    const adapter = { testUnits: true, present: vi.fn() };
+    const adapter = { testUnits: () => true, unavailableReason: () => undefined, present: vi.fn() };
     const calls: string[][] = [];
     const ids = Array.from({ length: 105 }, (_, index) => 'attempt-' + index);
     const api = makeApi(async (url, init) => {

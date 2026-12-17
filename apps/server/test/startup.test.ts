@@ -7,7 +7,7 @@ import { openAsnResolver } from '../src/asn.js';
 import { loadConfig, seasonDurationMs } from '../src/config.js';
 import { bootstrapSeasonOne, requireSeason } from '../src/services/seasons.js';
 import { MemoryStore } from '../src/store/index.js';
-import { createHarness } from './support.js';
+import { createHarness, productionEnv } from './support.js';
 
 it('keeps the original S1 dates and Treasury across boots and closes the season at reset', async () => {
   const store = new MemoryStore();
@@ -51,3 +51,16 @@ it('mounts the Swarm ASN directory and keeps API routes available with a missing
     expect((await h.authed(guest, { method: 'GET', url: '/v1/me' })).statusCode).toBe(200);
   } finally { await h.close(); }
 }, 30_000);
+
+it('requires production replay and AdMob startup configuration', async () => {
+  expect(() => loadConfig({ ...productionEnv, PUBLIC_BASE_URL: undefined })).toThrow('PUBLIC_BASE_URL');
+  for (const origin of ['http://bloomshock.test', 'https://bloomshock.test/path', 'https://secret@bloomshock.test']) {
+    expect(() => loadConfig({ ...productionEnv, PUBLIC_BASE_URL: origin })).toThrow('PUBLIC_BASE_URL');
+  }
+  expect(loadConfig(productionEnv)).toMatchObject({
+    replayStorageDir: '/data/replays', admobSsvVerifySignature: true, publicBaseUrl: 'https://bloomshock.test',
+  });
+  const stack = await readFile(new URL('../../../docker-stack.yml', import.meta.url), 'utf8');
+  expect(stack).toContain('ADMOB_AD_UNIT_MAP: ${ADMOB_AD_UNIT_MAP:?ADMOB_AD_UNIT_MAP is required}');
+  expect(stack).toContain('replay_data:/data/replays');
+});

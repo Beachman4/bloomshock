@@ -30,7 +30,7 @@ Authority order: `GAME_DESIGN_DOCUMENT.md` v4.3, `docs/ENGINE_CONTRACT.md`, `pac
 - **B-06 Push payload.** Signature is Ed25519 (server S-11) with the public key from `EXPO_PUBLIC_PUSH_PUBLIC_KEY`. An unsigned, malformed or badly signed payload never opens a purchase or raid sheet; it goes to the home screen. Price in a payload is a hint; the server quote wins.
 - **B-07 MP4 export.** The app uses `NativeReplayExporter` when available and falls back to the server worker. The worker returns a job ID and status. The app polls queued jobs and opens the HTTPS video only when ready.
 - **B-08 Raid tells.** The client receives vine tells before a cut and the actual outcome for that cut in its receipt. Resolved raids can disclose their cut outcomes in the defender replay. The client generates the FTUE raid locally.
-- **B-09 FTUE clock.** Beats advance on the player's action, with the GDD times as targets and gentle prompts; the 0:10 siren and 20 s raid are real countdowns. Siren timeout = Hold (first storm is protected).
+- **B-09 FTUE clock.** Beats advance on the player's action, with the GDD times as targets and gentle prompts. The 0:10 siren counts down immediately and defaults to Hold (first storm is protected). The tutorial raid's engine-defined countdown starts with the first cut. The player may run before cutting. Saved raids with an existing deadline keep that deadline.
 
 ## 4. Look
 Use the theme tokens for obsidian surfaces, brass hairlines and restrained bioluminescent accents. IM Fell Double Pica for titles, Barlow Semi Condensed for UI, tabular figures for every number. Touch targets at least 44 pt, text scales, motion respects the system setting, and state uses labels alongside colour. Never `$` for `✦` or `☀`.
@@ -39,14 +39,18 @@ Use the theme tokens for obsidian surfaces, brass hairlines and restrained biolu
 
 - Guest sign-in sends the device's current `utcOffsetMinutes` independently of notification permission.
 - The sync snapshot exposes `bottledStorm`, `ownedTrophies` and `pendingAdCompensations`. Use `selectBottledStorm` and `selectOwnedTrophies` across server and demo play. Move actions take numbered beds in both modes. Server moves resolve the destination bed ID and journal the mutation.
-- `telemetry.enqueue(event, mode)` validates events for server play. The layout flushes on foreground, background, 20 queued events or 15 seconds. `POST /v1/telemetry` accepts `{ events }` with up to 100 entries and returns `{ accepted, rejected }`. Both counts resolve the batch. Transport failures back off, and the server deduplicates retries by canonical event content.
+- `track(event, properties, { once?, txId? })` validates client telemetry, supplies its authenticated account and server-adjusted timestamp, and persists optional once keys per account. The queue holds at most 200 pending events. At capacity it evicts only the sending account's oldest pending event, or declines the new event if that account has no evictable entries.
+- The layout flushes on foreground, background, 20 queued events or 15 seconds. `POST /v1/telemetry` receives up to 100 entries for the active account. Both `accepted` and `rejected` counts resolve that request. HTTP 400, 413 and 422 are isolated by splitting the batch. Other transport failures back off, and the server deduplicates retries by canonical event content.
+- Tutorial checkpoints are stored locally before sign-in and transferred after the bound guest's FTUE claim succeeds. The server owns `tutorial_completed`, `first_mutation`, `first_harvest`, `daily_storm_completed` and `daily_storm_shared`. It drops the client copies at ingestion.
 - Season Pass offers require the current season window, the free-track tier and the server's `offerEligibility.seasonPass` flag.
 
 ### Rewarded ads
 
 `useRewardedAd(placement, plantId?)` exposes availability, status, errors, test unit status and `show()`. Supply the plant ID for an Incubator boost. The adapter starts the SDK lazily and requests non-personalized ads. It forwards the server's SSV data verbatim and persists earned completions before submitting them. The server grants rewards after verification. Compensation acknowledgements are queued after the toast appears.
 
-Set `ADMOB_ANDROID_APP_ID` or `EXPO_PUBLIC_ADMOB_ANDROID_APP_ID`, and `EXPO_PUBLIC_ADMOB_IOS_APP_ID` for the config plugin. Configure rewarded units with `EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_AD_UNIT_ID` and `EXPO_PUBLIC_ADMOB_IOS_REWARDED_AD_UNIT_ID`, or use `EXPO_PUBLIC_ADMOB_REWARDED_AD_UNIT_ID` as the shared fallback. Empty configuration uses Google's public sample app and rewarded unit IDs. Test units exercise ad display. Reward delivery requires a server-configured SSV callback and a matching AdMob unit.
+Set `ADMOB_ANDROID_APP_ID` or `EXPO_PUBLIC_ADMOB_ANDROID_APP_ID`, and `EXPO_PUBLIC_ADMOB_IOS_APP_ID` for the config plugin. Configure a separate rewarded unit per placement and platform using the variables in DEVELOPING.md. Each unit must have the format `ca-app-pub-<16 digits>/<10 digits>`. The server's `ADMOB_AD_UNIT_MAP` must list the same four units under their placements, using arrays when both platforms are configured.
+
+The hook reports `testUnits` for its requested placement. Developer builds and the official Android tester APK may use Google's official platform-specific sample unit for an unconfigured, invalid or duplicated slot. Store builds mark affected placements unavailable with a player-facing reason. Test units exercise ad display. Reward delivery requires a server-configured SSV callback and a matching AdMob unit.
 
 ### Replay worker
 

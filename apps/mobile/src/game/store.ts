@@ -1,8 +1,10 @@
 import { isFlora, pieceCell, utcDay, WEATHER, type BottleState, type ReactionId, type StrikeWeather } from '@bloomshock/engine';
 import { createStore } from 'zustand/vanilla';
+import { bindTutorialTelemetry, noteTutorialClaim, recordTutorialStep, transferTutorialTelemetry } from '../ftue/telemetry';
 import { ApiClient, ApiError, ApiUnavailableError, record } from '../net/api';
 import { definitiveStatus, IntentJournal } from '../net/intents';
 import type { ServerEvent } from '../net/sse';
+import { createTracker } from '../net/tracker';
 import type { StringStorage } from '../platform/storage';
 import { unlockedCells } from './beds';
 import { publicInviter } from '../links/routes';
@@ -59,6 +61,7 @@ export interface StoreOptions {
   readonly api: ApiClient;
   readonly guestKey?: () => Promise<string>;
   readonly openEvents?: (onEvent: (event: ServerEvent) => void, lastEventId: string) => () => void;
+  readonly enqueueTelemetry?: Parameters<typeof createTracker>[0]['enqueue'];
 }
 
 function deviceKey(storage: StringStorage, id: GardenDeps['id']): string {
@@ -115,7 +118,9 @@ function syncBottle(events: ServerSnapshot['events'], previous: BottleState | un
   return state;
 }
 
-export function createGardenStore({ deps, storage, api, openEvents, guestKey = async () => deviceKey(storage, deps.id) }: StoreOptions) {
+export function createGardenStore({
+  deps, storage, api, openEvents, enqueueTelemetry, guestKey = async () => deviceKey(storage, deps.id),
+}: StoreOptions) {
   const initial = loadDemo(storage) ?? createLocalGarden(deps);
   saveDemo(storage, initial);
   let activeSince: number | null = null;
@@ -153,14 +158,30 @@ export function createGardenStore({ deps, storage, api, openEvents, guestKey = a
         reportedOffset = utcOffset;
         referralNotice = storage.getString(`ftue.referral-notice:${session.accountId}`) ?? null;
       }
+      if (enqueueTelemetry && api.authenticatedAccountId === session.accountId) {
+        bindTutorialTelemetry(storage, get().demo.userId, session.accountId);
+      }
       let profile = await api.request('/v1/me', decodeMe);
-      const tutorial = get().demo.ftue;
+      const demo = get().demo;
+      const tutorial = demo.ftue;
+      const account = session.accountId;
+      const track = enqueueTelemetry && createTracker({
+        account: () => api.authenticatedAccountId === account && profile.id === account ? {
+          account_id: account, cohort_id: profile.cohortId, config_version: profile.configVersion,
+        } : undefined,
+        now: () => api.clock.now(),
+        nextId: deps.id,
+        enqueue: enqueueTelemetry,
+      });
       if (!profile.ftueClaimed && tutorial.step !== 'complete') {
         set({ connection: 'online', error: null });
         return;
       }
       const welcomeBeds = tutorial.welcomeBeds;
       if (!profile.ftueClaimed || (welcomeBeds && !ftueReceipt)) {
+        if (track && !profile.ftueClaimed && api.authenticatedAccountId === account) {
+          noteTutorialClaim(storage, demo.userId, account);
+        }
         const claim = (inviterCode?: string) => api.request('/v1/ftue/claim', decodeFtueReceipt, {
           method: 'POST', body: { choice: tutorial.choice ?? 'hold', ...(inviterCode ? { inviterCode } : {}) },
           idempotencyKey: inviterCode ? 'ftue-with-invite-v1' : 'ftue-v1',
@@ -178,6 +199,10 @@ export function createGardenStore({ deps, storage, api, openEvents, guestKey = a
           ftueReceipt = await claim();
         }
         profile = await api.request('/v1/me', decodeMe);
+      }
+      if (track && tutorial.step === 'complete' && profile.ftueClaimed && api.authenticatedAccountId === account) {
+        recordTutorialStep(storage, demo.userId, 'complete', demo.updatedAtMs, demo.createdAtMs);
+        transferTutorialTelemetry(storage, demo.userId, account, track, api.clock.clock_offset_ms);
       }
       await api.reconcileIntents();
       const prior = get().server;
@@ -205,6 +230,23 @@ export function createGardenStore({ deps, storage, api, openEvents, guestKey = a
         events.push(...snapshot.events);
       }
       snapshot = { ...snapshot, events };
+      if (track) {
+        // Intent reconciliation can complete a first harvest after the profile was read.
+        const firstHarvestPossible = profile.harvests === 0 || profile.harvests === 1;
+        for (const event of events) {
+          const payload = record(event.payload);
+          const plant = payload?.plantId;
+          if (typeof plant !== 'string') continue;
+          const at = typeof event.createdAtMs === 'number' ? event.createdAtMs : undefined;
+          if (event.topic === 'garden.strike' && payload?.outcome === 'accepted' && typeof payload.reaction === 'string') {
+            track('first_mutation', { plant_id: plant, reaction: payload.reaction },
+              { once: 'first_mutation' }, at);
+          }
+          if (event.topic === 'garden.terminal' && firstHarvestPossible && payload?.terminal === 'harvest' && record(payload.trophy)) {
+            track('first_harvest', { plant_id: plant }, { once: 'first_harvest' }, at);
+          }
+        }
+      }
       let bottle = syncBottle(events, prior?.accountId === session.accountId ? prior.bottle : undefined);
       if (snapshot.hasBottledStorm) {
         const jar = snapshot.bottledStorm;
@@ -324,7 +366,10 @@ export function createGardenStore({ deps, storage, api, openEvents, guestKey = a
           get().tick();
           const garden = applyLocalAction(get().demo, action, deps);
           updateDemo(garden, true);
-          if (action.type === 'ftue' && action.action.kind === 'complete') void get().sync();
+          if (action.type === 'ftue' && action.action.kind === 'complete') {
+            if (enqueueTelemetry) recordTutorialStep(storage, garden.userId, 'complete', garden.updatedAtMs, garden.createdAtMs);
+            void get().sync();
+          }
           return undefined;
         }
         if (!state.server) throw new ApiError(409, 'SYNC_PENDING', 'Wait for the garden to sync.');

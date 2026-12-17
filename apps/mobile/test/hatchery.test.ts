@@ -1,7 +1,7 @@
 import { artRecipes } from '@bloomshock/art-pipeline';
 import { GACHA, hatchDisclosure, hatchRoster, HATCH_PROB_TABLE_VERSION, resolveHatch, type HatchState } from '@bloomshock/engine';
 import { describe, expect, it } from 'vitest';
-import { decodeBanner, decodeHatchReceipt, petArt, petName, practiceBanner, previewFunding, refundLabel } from '../src/hatchery/hatchery';
+import { decodeBanner, decodeHatchReceipt, petArt, petName, practiceBanner, previewFunding, rarities, refundLabel } from '../src/hatchery/hatchery';
 import { ApiProtocolError } from '../src/net/api';
 
 const balances = { tickets: 2, promo: 350, purchased: 450, dust: 0, essence: 0 };
@@ -33,6 +33,11 @@ describe('Hatchery disclosures', () => {
     expect(server.itemOdds.length).toBe(hatchRoster('launch').length);
     expect(server.itemOdds.reduce((sum, row) => sum + row.probability, 0)).toBeCloseTo(1);
     expect(local.rarityOdds).toEqual(server.rarityOdds);
+    for (const rarity of rarities) {
+      const items = server.itemOdds.filter(item => item.rarity === rarity);
+      expect(items.length).toBeGreaterThan(0);
+      expect(items.reduce((total, item) => total + item.probability, 0)).toBeCloseTo(server.rarityOdds[rarity]);
+    }
   });
 
   it('decodes a locked banner and rejects inconsistent tables', () => {

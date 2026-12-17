@@ -1,6 +1,5 @@
 import { randomUUID } from 'expo-crypto';
 import { useCallback, useSyncExternalStore } from 'react';
-import { Platform } from 'react-native';
 import type { AdPlacement } from '@bloomshock/telemetry';
 import { api, gardenStore, useGarden } from '../game/native-store';
 import { storage } from '../platform/native-storage';
@@ -23,12 +22,13 @@ export function useRewardedAd(placement: AdPlacement, plantId?: string) {
   const state = useSyncExternalStore(rewardedAds.subscribe, rewardedAds.snapshot);
   const show = useCallback(() => rewardedAds.show(placement, plantId), [placement, plantId]);
   const ownRequest = state.request === rewardedAdRequest(placement, plantId);
+  const unavailableReason = rewardedAds.unavailableReason(placement);
   return {
-    available: online && api.authenticated && (Platform.OS === 'android' || Platform.OS === 'ios') &&
+    available: online && api.authenticated && !unavailableReason &&
       (placement !== 'incubator_boost' || !!plantId),
-    testUnits: rewardedAds.testUnits,
+    testUnits: rewardedAds.testUnits(placement),
     status: ownRequest || state.status === 'loading' || state.status === 'showing' ? state.status : 'idle' as const,
-    error: ownRequest ? state.error : null,
+    error: unavailableReason ?? (ownRequest ? state.error : null),
     show,
   };
 }

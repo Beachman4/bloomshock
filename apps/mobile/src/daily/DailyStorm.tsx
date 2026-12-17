@@ -6,21 +6,27 @@ import {
   decideDailyStorm, isFlora, pieceCell,
   type DailyStormAttempt, type StormDecision, type TrayPlacement, type Wind,
 } from '@bloomshock/engine';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, Pressable, Share, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Alert, AppState, Platform, Pressable, Share, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { api, gardenStore, serverClock, useGarden } from '../game/native-store';
 import { ApiError, record, type ApiPath } from '../net/api';
+import { track } from '../net/track';
 import { dailyEntryAfterTutorialKey } from '../links/routes';
 import { storage } from '../platform/native-storage';
 import type { CanvasDropPoint } from '../renderer/ConservatoryCanvas';
 import { windTravelIcon } from '../renderer/storm-geometry';
 import { HarvestHold } from '../conservatory/HarvestHold';
+import type { CompetitionResult, CompetitionRound } from '../competition/client';
+import {
+  advanceCompetitionPlan, chooseCompetitionDecision, competitionRequest, createCompetitionPlan,
+  type CompetitionRequest,
+} from '../competition/controller';
 import { colors, fonts, space } from '../theme';
 import { Body, Button, CurrencyGlyph, formatCountdown, Icon, Label, Notice, Screen, Surface, Title } from '../ui';
 import { surfaceFills } from '../ui/surface';
 import { prepareStormImages, StormBoard, StormTray, useStormArtWarmup, weatherNames, windNames } from './Board';
 import {
-  beginPracticePlacement, chooseArchive, decodeArchived, decodeRankedStorm, effectiveThreats, forecastThreatSteps, placePractice, placementsFromBoard,
+  beginPracticePlacement, chooseArchive, confirmedDailyShare, decodeArchived, decodeRankedStorm, effectiveThreats, forecastThreatSteps, placePractice, placementsFromBoard,
   nextTrayPiece, putPiece, restorePractice, revealPractice, rankedPhase, runOutcome, scorePractice, skipEmptyPractice, stormOutcome, stormTiming, tray,
   type ArchivedStorm, type RankedStormView, type StormResult,
 } from './controller';
@@ -57,7 +63,19 @@ function cachedArchives(): readonly ArchivedStorm[] {
   } catch { return []; }
 }
 
-export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
+interface CompetitionPractice {
+  title: string;
+  storageKey: string;
+  returnLabel: string;
+  overview: (start: (round?: CompetitionRound) => void, starting: boolean) => ReactNode;
+  submit: (request: CompetitionRequest) => Promise<CompetitionResult>;
+}
+
+export default function DailyStorm({ sharedDay, navigation, competition }: {
+  sharedDay?: number;
+  navigation?: ReactNode;
+  competition?: CompetitionPractice;
+}) {
   const router = useRouter();
   const params = useLocalSearchParams<{ entryTicket?: string; fromArchive?: string }>();
   const mode = useGarden(state => state.mode);
@@ -67,14 +85,19 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
   const boardWidth = Math.min(520, Math.floor(width - 24));
   const targetBoardHeight = Math.floor(height * (height < 710 || fontScale > 1.15 ? 0.37 : 0.54));
   const [boardFrame, setBoardFrame] = useState<{ width: number; target: number; available: number }>();
-  const boardHeight = boardFrame?.target === targetBoardHeight && boardFrame.width === boardWidth
+  const [scrollBoard, setScrollBoard] = useState(false);
+  const boardHeight = !scrollBoard && boardFrame?.target === targetBoardHeight && boardFrame.width === boardWidth
     ? Math.min(targetBoardHeight, boardFrame.available) : targetBoardHeight;
   const [now, setNow] = useState(Date.now);
+  const localKey = competition?.storageKey ?? practiceKey;
   const [practice, setPractice] = useState(() => {
-    const restored = restorePractice(storage.getString(practiceKey), Date.now());
+    const restored = restorePractice(storage.getString(localKey), Date.now());
     return sharedDay === undefined || restored?.day === chooseArchive(cachedArchives(), sharedDay)?.day ? restored : undefined;
   });
   const [practiceWaitingForBoard, setPracticeWaitingForBoard] = useState(false);
+  const [plan, setPlan] = useState<CompetitionRound>();
+  const [submitBlocked, setSubmitBlocked] = useState(false);
+  const [competitionResult, setCompetitionResult] = useState<CompetitionResult>();
   const [ranked, setRanked] = useState<RankedStormView>();
   const [result, setResult] = useState<StormResult>();
   const [archives, setArchives] = useState(cachedArchives);
@@ -117,9 +140,9 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
 
   const savePractice = useCallback((next: DailyStormAttempt) => {
     latestPractice.current = next;
-    storage.set(practiceKey, JSON.stringify(next));
+    if (!plan) storage.set(localKey, JSON.stringify(next));
     setPractice(next);
-  }, []);
+  }, [localKey, plan]);
   const startPracticeClock = useCallback(() => {
     const pending = latestPractice.current;
     if (!pending || !practiceWaitingForBoard) return;
@@ -136,11 +159,11 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
   const active = ranked ? { ...ranked, phase: rankedPhase(ranked, liveNow) }
     : practice && dailyStormPhase(practice, liveNow) === 'placement'
       ? { ...practice, phase: 'placement' as const, threats: [] }
-      : practice ? dailyStormClientView(practice, liveNow) : undefined;
+      : practice ? dailyStormClientView(plan ? advanceCompetitionPlan(practice, liveNow) : practice, liveNow) : undefined;
   const revealedAt = ranked?.revealedAtMs ?? practice?.revealedAtMs;
   const timing = revealedAt === undefined ? undefined : stormTiming(revealedAt, liveNow);
   const phase = active?.phase;
-  const archived = chooseArchive(archives, sharedDay);
+  const archived = competition ? undefined : chooseArchive(archives, sharedDay);
   const practiceDay = practice && archives.find(item => item.day === practice.day && item.seed === practice.seed)?.dayNumber;
   const placements = useMemo(() => ranked && phase === 'placement' ? placementsFromBoard(ranked.board) : practicePlacements,
     [ranked?.board, phase, practicePlacements]);
@@ -192,7 +215,7 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
   }, [!!active, archived?.day, archived?.seed, startingPractice]);
 
   useEffect(() => {
-    if (phase !== 'placement' || !practice || practiceWaitingForBoard) return;
+    if (plan || phase !== 'placement' || !practice || practiceWaitingForBoard) return;
     const forecast = practice.forecast;
     if (preparedPar.current?.forecast === forecast) return;
     const timer = setTimeout(() => {
@@ -201,7 +224,7 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
       console.info('Bloomshock Daily Storm par ' + Math.round(performance.now() - mark) + ' ms');
     }, 250);
     return () => clearTimeout(timer);
-  }, [phase, practice?.forecast, practiceWaitingForBoard]);
+  }, [phase, practice?.forecast, practiceWaitingForBoard, plan]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 200);
@@ -212,6 +235,7 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
   }, []);
 
   useEffect(() => {
+    if (competition) return;
     if (mode !== 'server' && sharedDay === undefined && params.fromArchive !== '1') return;
     const abort = new AbortController();
     void api.request('/v1/daily-storm/yesterday', decodeArchived, { signal: abort.signal }).then(latest => {
@@ -221,19 +245,20 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
       setArchives(next);
     }).catch(() => undefined);
     return () => abort.abort();
-  }, [mode, params.fromArchive, sharedDay]);
+  }, [!!competition, mode, params.fromArchive, sharedDay]);
 
   useEffect(() => {
     const current = latestPractice.current;
     if (!current || practiceWaitingForBoard || current.finishedAtMs !== undefined) return;
-    const next = advanceDailyStorm(current, Math.max(now, current.updatedAtMs));
+    const advance = plan ? advanceCompetitionPlan : advanceDailyStorm;
+    const next = advance(current, Math.max(now, current.updatedAtMs));
     if (current.submittedAtMs !== next.submittedAtMs || current.storms.length !== next.storms.length || next.finishedAtMs !== undefined) {
       savePractice(next);
     }
-  }, [now, practiceWaitingForBoard, savePractice]);
+  }, [now, practiceWaitingForBoard, savePractice, plan]);
 
   useEffect(() => {
-    if (practice?.finishedAtMs === undefined) return;
+    if (plan || practice?.finishedAtMs === undefined) return;
     // Paint the finished board and score placeholder before entering the engine.
     const timer = setTimeout(() => {
       const mark = performance.now();
@@ -241,7 +266,7 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
       console.info('Bloomshock Daily Storm practice scoring ' + Math.round(performance.now() - mark) + ' ms');
     }, 80);
     return () => clearTimeout(timer);
-  }, [practice]);
+  }, [practice, plan]);
 
   const rankedRequest = async (action: 'placement' | 'submit' | 'decide' | 'attempt', body: Record<string, unknown> = {}) => {
     const poll = action === 'attempt';
@@ -275,7 +300,7 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
   };
 
   useEffect(() => {
-    if (mode !== 'server' || sharedDay !== undefined || practice || ranked || restored.current) return;
+    if (competition || mode !== 'server' || sharedDay !== undefined || practice || ranked || restored.current) return;
     restored.current = true;
     const accountKey = `${rankedKey}:${profile?.id}`;
     const saved = storage.getString(accountKey);
@@ -301,7 +326,7 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
     return () => { active = false; };
     // This is a process-recovery path. Polling supplies every subsequent authoritative board.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, practice, sharedDay, profile?.id]);
+  }, [!!competition, mode, practice, sharedDay, profile?.id]);
 
   useEffect(() => {
     if (!ranked || ranked.result) return;
@@ -311,7 +336,15 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ranked?.attemptId, ranked?.result]);
 
-  const startPractice = () => {
+  useEffect(() => {
+    if (mode !== 'server' || !ranked?.result || competition) return;
+    const { day, attemptId, result } = ranked;
+    track('daily_storm_completed', { day, score: result.score, medal: result.medal }, {
+      once: `daily_storm_completed:${attemptId}`, txId: attemptId,
+    });
+  }, [mode, ranked?.attemptId, ranked?.day, ranked?.result, !!competition]);
+
+  const startPractice = (round?: CompetitionRound) => {
     if (op.current) return;
     op.current = true;
     startMark.current = performance.now();
@@ -323,14 +356,18 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
       try {
         setRanked(undefined);
         setResult(undefined);
+        setCompetitionResult(undefined);
+        setSubmitBlocked(false);
+        setPlan(round);
         setPlacements([]);
         setBoardFrame(undefined);
+        setScrollBoard(false);
         setSelected(undefined);
         setSelectedCell(undefined);
         setCopied(false);
         setForecastIndex(0);
         const mark = performance.now();
-        const pending = prepared
+        const pending = round ? createCompetitionPlan(round.day, round.forecast, Date.now()) : prepared
           ? beginPracticePlacement(prepared, Date.now())
           : revealPractice(archived?.day ?? 0, archived?.seed ?? randomUUID(), Date.now());
         console.info('Bloomshock Daily Storm start engine ' + Math.round(performance.now() - mark) + ' ms');
@@ -379,6 +416,7 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
       setPractice(undefined);
       setPlacements([]);
       setBoardFrame(undefined);
+      setScrollBoard(false);
       setSelected(undefined);
       setCopied(false);
       setSelectedCell(undefined);
@@ -435,38 +473,74 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
     if (decisionCell === undefined) return;
     if (ranked) void rankedRequest('decide', { cell: decisionCell, choice });
     else if (practice) {
-      try { savePractice(decideDailyStorm(practice, decisionCell, choice, Math.max(Date.now(), practice.updatedAtMs))); }
+      try {
+        const decide = plan ? chooseCompetitionDecision : decideDailyStorm;
+        savePractice(decide(practice, decisionCell, choice, Math.max(Date.now(), practice.updatedAtMs)));
+      }
       catch (failure) { setError(explain(failure)); }
     }
   };
 
   const copy = async (share: string, external: boolean) => {
     try {
-      if (ranked) void api.request('/v1/daily-storm/share', record, { method: 'POST', body: { attemptId: ranked.attemptId } }).catch(() => undefined);
-      if (external) await Share.share({ message: share });
-      else { await Clipboard.setStringAsync(share); setCopied(true); }
+      if (!external) {
+        await Clipboard.setStringAsync(share);
+        setCopied(true);
+        return;
+      }
+      const { action } = await Share.share({ message: share });
+      const shareCode = ranked?.result?.shareCode;
+      if (ranked && shareCode && confirmedDailyShare(Platform.OS, action)) {
+        track('daily_storm_shared', { day: ranked.day, share_code: shareCode });
+        // The server records this event through the share endpoint, outside its client-ingestion allowlist.
+        void api.request('/v1/daily-storm/share', record, { method: 'POST', body: { attemptId: ranked.attemptId } }).catch(() => undefined);
+      }
     } catch (failure) { setError(explain(failure)); }
   };
 
   const replay = () => {
-    storage.delete(practiceKey);
+    storage.delete(localKey);
     latestPractice.current = undefined;
     setPractice(undefined); setRanked(undefined); setResult(undefined); setError('');
+    setPlan(undefined); setCompetitionResult(undefined); setSubmitBlocked(false);
+  };
+  const submitPlan = async () => {
+    const attempt = latestPractice.current;
+    if (!plan || !competition || !attempt || op.current) return;
+    op.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const finished = advanceCompetitionPlan(attempt, Math.max(Date.now(), attempt.updatedAtMs));
+      const receipt = await competition.submit(competitionRequest(finished, plan.attemptNumber, placements));
+      setCompetitionResult(receipt);
+      setResult(receipt);
+    } catch (failure) {
+      setError(explain(failure));
+      if (failure instanceof ApiError && ['CHAMPIONSHIP_LOCKED', 'GUILD_REQUIRED', 'ATTEMPT_LIMIT',
+        'STALE_ATTEMPT', 'SEASON_UNAVAILABLE'].includes(failure.code)) setSubmitBlocked(true);
+    } finally {
+      op.current = false;
+      setBusy(false);
+    }
   };
   const overview = !active;
   useLayoutEffect(() => { chooseCellRef.current = chooseCell; });
 
   const timed = !!active && phase !== 'complete';
-  const runLabel = ranked ? 'Daily Storm' : 'Practice';
+  const scroll = !timed || scrollBoard;
+  const runLabel = ranked ? 'Daily Storm' : plan ? 'Ranked' : 'Practice';
   const countdown = timing && formatCountdown(phase === 'placement' || phase === 'submitted' ? timing.placementEnds
     : phase === 'decision' ? timing.decisionEnds : timing.resolutionEnds, liveNow);
   const removedSpecimens = active?.storms.some(result => result.harvested.length ||
     result.events.some(event => event.kind === 'resolution' && event.result.outcome === 'shattered'));
   const emptyBoardCopy = removedSpecimens ? 'All specimens harvested or shattered' : 'No specimens planted';
   const resolution = currentResult && stormOutcome(currentResult);
-  const totals = phase === 'complete' && active ? runOutcome(active.storms) : undefined;
+  const totals = phase === 'complete' && active ? plan ? competitionResult : runOutcome(active.storms) : undefined;
   const parFill = result && result.par > 0 ? Math.max(0, Math.min(100, result.score / result.par * 100)) : 0;
-  return <Screen gutter={12} compact={!!active} scroll={!timed}>
+  return <Screen gutter={overview ? space.md : 12} compact scroll={scroll} scrollFade={scroll}>
+    {overview && navigation}
+    {(!overview || !competition) && (
     <View style={styles.heading} onLayout={phase === 'placement' ? () => {
       if (startMark.current !== undefined) console.info('Bloomshock Daily Storm tap to placement layout ' +
         Math.round(performance.now() - startMark.current) + ' ms');
@@ -474,18 +548,18 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
       {timed && timing ? <View style={styles.row}>
         <Title numberOfLines={1} adjustsFontSizeToFit style={styles.runTitle}>{phase === 'placement' ? runLabel + ' · Place'
           : phase === 'submitted' ? runLabel + ' · Locked'
-          : 'Storm ' + (timing.index + 1) + '/' + DAILY_STORM.stormCount + (phase === 'decision' ? ' · Decide' : ' · Resolve')}</Title>
+          : 'Storm ' + (timing.index + 1) + '/' + DAILY_STORM.stormCount + (phase === 'decision' ? ' · Decide' : ' · Strike')}</Title>
         <Label accessibilityLabel={'Time remaining, ' + countdown} style={styles.timer}>{countdown}</Label>
       </View> : <>
-        <Label>{ranked ? 'Ranked · UTC' : active ? 'Practice · Unranked' : 'Daily challenge'}</Label>
-        <Title>{overview ? 'Daily Storm' : ranked || practiceDay
+        <Label>{ranked || plan ? 'Ranked · UTC' : active ? 'Practice · Unranked' : 'Daily challenge'}</Label>
+        <Title>{overview ? 'Daily Storm' : competition ? competition.title : ranked || practiceDay
           ? 'Daily Storm' + ((ranked?.dayNumber ?? practiceDay) ? ' #' + (ranked?.dayNumber ?? practiceDay) : '') : 'Training storm'}</Title>
       </>}
-    </View>
+    </View>)}
     {error ? timed
       ? <Body accessibilityLiveRegion="polite" numberOfLines={2} style={styles.error}>{error}</Body>
       : <Notice tone="danger">{error}</Notice> : null}
-    {overview && <>
+    {overview && (competition ? competition.overview(startPractice, startingPractice) : <>
       <Surface tone="raised" style={styles.preview}>
         <Label>Today’s ranked storm</Label>
         <View style={styles.forecast} accessible accessibilityLabel="Five storms hidden until reveal">
@@ -521,10 +595,10 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
         <Label>{archived ? 'Archived practice' : 'Training storm'}</Label>
         <Body muted>{archived ? 'Unlimited unranked runs on the archived seed.' : 'No archived seed is available. Training is unranked.'}</Body>
         <Button variant="secondary" label={startingPractice ? 'Starting storm…' : archived ? 'Practice archived storm' : 'Start training storm'}
-          disabled={startingPractice || busy} onPress={startPractice} />
+          disabled={startingPractice || busy} onPress={() => startPractice()} />
       </View>
       <Button variant="quiet" label="Raid targets and practice" onPress={() => router.push('/raid/targets')} />
-    </>}
+    </>)}
     {active && phase !== 'complete' && <>
       {phase === 'decision' && storm && <Body>{weatherNames[storm.weather]} from {windNames[storm.wind]}</Body>}
       {forecast && <View style={styles.forecast}>
@@ -552,8 +626,10 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
           </Pressable>;
         })}
       </View>}
-      <View style={styles.boardFrame} onLayout={event => {
+      <View style={[styles.boardFrame, scrollBoard && { flex: 0, minHeight: targetBoardHeight }]} onLayout={scrollBoard ? undefined : event => {
         const available = Math.max(1, Math.floor(event.nativeEvent.layout.height));
+        // Keep the rows far enough apart for the canvas's 44-point touch targets.
+        if (available < 172) setScrollBoard(true);
         setBoardFrame(prior => prior?.width === boardWidth && prior.target === targetBoardHeight && prior.available === available
           ? prior : { width: boardWidth, target: targetBoardHeight, available });
       }}>
@@ -584,7 +660,7 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
       {phase === 'submitted' && <Notice>Your current board is locked. Storm 1 starts when placement closes.</Notice>}
       {phase === 'decision' && <>
         <Body muted>{decisionCell === undefined ? emptyBoardCopy
-          : 'Bed ' + (decisionCell + 1) + ' selected · Unanswered beds Hold'}</Body>
+          : 'Bed ' + (decisionCell + 1) + ' selected · Unanswered beds hold'}</Body>
         {decisionCell !== undefined && <HarvestHold bed={decisionCell + 1} harvestDisabled={busy} holdDisabled={busy}
           onHarvest={() => choose('harvest')} onHold={() => choose('hold')} />}
       </>}
@@ -592,16 +668,23 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
         ? <Surface style={styles.resolved}>
           <StormMark label={resolution.mark} />
           <Body style={styles.resolvedCopy} accessibilityLiveRegion="polite">
-            {weatherNames[storm?.weather ?? 'clear']} resolved · {resolution.shattered} shattered · {resolution.survived} survived
+            {plan ? 'Forecast preview · Your choices are set' :
+              `${weatherNames[storm?.weather ?? 'clear']} passed · ${resolution.shattered} shattered · ${resolution.survived} survived`}
           </Body>
-        </Surface> : <Notice>Resolving the strike…</Notice>)}
-      {!ranked && practice && (phase === 'decision' || phase === 'resolution') && liveBeds.length === 0 &&
+        </Surface> : <Notice>The storm is passing…</Notice>)}
+      {!ranked && !plan && practice && (phase === 'decision' || phase === 'resolution') && liveBeds.length === 0 &&
         <Button label="Skip to result" compact variant="secondary" onPress={() => {
           if (latestPractice.current) savePractice(skipEmptyPractice(latestPractice.current, Date.now()));
         }} />}
     </>}
     {phase === 'complete' && <>
-      {!result && <Notice>Calculating your Decision Score…</Notice>}
+      {!result && (plan ? <>
+        {!submitBlocked && <>
+          <Notice>{placements.length ? 'Submit your plan to get your official result.' : 'Place at least one piece to enter a ranked attempt.'}</Notice>
+          <Button label={busy ? 'Submitting…' : error ? 'Retry submission' : 'Submit ranked attempt'}
+            disabled={busy || placements.length === 0} onPress={() => { void submitPlan(); }} />
+        </>}
+      </> : <Notice>Tallying your Strategy Score…</Notice>)}
       {result && <View style={styles.section}>
         <Surface tone="raised" style={styles.scoreHero}>
           <View style={styles.medallion}>
@@ -611,7 +694,8 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
             </View>
           </View>
           <Title style={styles.medal}>{result.medal}</Title>
-          <Label style={styles.scoreLabel}>Roll-blind Decision Score</Label>
+          <Label style={styles.scoreLabel}>Strategy Score</Label>
+          <Body muted style={styles.scoreLabel}>Scored on your choices, not your luck.</Body>
           <Body numberOfLines={1} adjustsFontSizeToFit style={styles.score}
             accessibilityLabel={Math.floor(result.score).toLocaleString() + ' ' + CURRENCIES.appraisal.name}>
             <CurrencyGlyph kind="appraisal" /> {Math.floor(result.score).toLocaleString()}
@@ -622,10 +706,10 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
               <View style={[surfaceFills.primary, styles.parFill, { width: `${parFill}%` }]} />
             </View>
           </View>
-          <Body muted>Realized {result.realizedAppraisal.toLocaleString()} <CurrencyGlyph kind="appraisal" /></Body>
+          <Body muted>Harvest value {result.realizedAppraisal.toLocaleString()} <CurrencyGlyph kind="appraisal" /></Body>
         </Surface>
         <View style={styles.forecast}>{forecast?.map((item, index) => {
-          const { mark } = stormOutcome(active?.storms[index]);
+          const mark = competitionResult?.marks[index] ?? stormOutcome(active?.storms[index]).mark;
           return <View key={index} style={styles.scoreStorm} accessible
             accessibilityLabel={`Storm ${index + 1}, ${weatherNames[item.weather]}, ${mark}`}>
             <Icon name={item.weather} size={24} />
@@ -637,14 +721,15 @@ export default function DailyStorm({ sharedDay }: { sharedDay?: number }) {
           <Body style={styles.total}>{totals.shattered} shattered</Body>
         </View>}
         {ranked && <Body>{ranked.streak} day ranked streak{result.percentile === null ? '' : ' · ' + result.percentile + '% percentile'}</Body>}
-        {!ranked && <Button label={startingPractice ? 'Starting storm…' : 'Play another storm'}
-          disabled={startingPractice} onPress={startPractice} />}
+        {competitionResult?.points !== undefined && <Body>{competitionResult.points.toLocaleString()} points contributed to your guild</Body>}
+        {!ranked && !plan && <Button label={startingPractice ? 'Starting storm…' : 'Play another storm'}
+          disabled={startingPractice} onPress={() => startPractice()} />}
         {result.share && <View style={styles.actions}>
           <View style={styles.action}><Button label={copied ? 'Copied' : 'Copy result'} variant="secondary" onPress={() => { void copy(result.share!, false); }} /></View>
           <View style={styles.action}><Button label="Share result" onPress={() => { void copy(result.share!, true); }} /></View>
         </View>}
       </View>}
-      <Button label="Back to Daily Storm" variant="quiet" onPress={replay} />
+      <Button label={competition?.returnLabel ?? 'Back to Daily Storm'} variant="quiet" disabled={busy} onPress={replay} />
     </>}
   </Screen>;
 }

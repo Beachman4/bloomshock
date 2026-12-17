@@ -51,9 +51,24 @@ All local balances, plants, trophies and shop stock are demo data. Use `src/ui`'
 
 - `ApiClient.request(path, decoder, options?)` validates successes through the supplied decoder. `ApiError` exposes HTTP status and server code, `ApiUnavailableError` is a transport failure before HTTP headers, and `ApiProtocolError` indicates invalid response data. `EXPO_PUBLIC_API_URL` overrides the production host.
 - `ServerClock.now()` provides server-adjusted time and `clock_offset_ms` exposes its median offset. `connectEvents` handles stream framing, cursors and reconnection. Use `queryClient` for screen-owned requests.
-- `telemetry.enqueue(event, mode)` validates server-mode telemetry and `telemetry.flush(send)` hands a batch to the screen or application transport. The current server exposes no client event ingestion route.
+- Use `track(event, properties, { once?, txId? })` from `src/net/track.ts` for authenticated client telemetry. On servers where `/v1/me` omits telemetry metadata, the mobile envelope uses cohort `organic` and the server's default config version `m3-v1`. Set `EXPO_PUBLIC_TELEMETRY_CONFIG_VERSION` to the deployed server's `CONFIG_VERSION` if it differs. Ingestion replaces the cohort with the account's server cohort.
 - Call `requestPushAfterFtue()` only from the accepted pre-prompt. Channel setup does not request Android runtime permission.
 - Call `loadArtPaths()` for the bundled, decoded path descriptors. The renderer can pair these with `artRecipes` and the atlas manifest from `@bloomshock/art-pipeline`.
+
+## Rewarded ads
+
+Use distinct production rewarded units for the four placements on each platform.
+
+| Placement | Android | iOS |
+| --- | --- | --- |
+| `harvest_bonus` | `EXPO_PUBLIC_ADMOB_ANDROID_HARVEST_BONUS_AD_UNIT_ID` | `EXPO_PUBLIC_ADMOB_IOS_HARVEST_BONUS_AD_UNIT_ID` |
+| `incubator_boost` | `EXPO_PUBLIC_ADMOB_ANDROID_INCUBATOR_BOOST_AD_UNIT_ID` | `EXPO_PUBLIC_ADMOB_IOS_INCUBATOR_BOOST_AD_UNIT_ID` |
+| `contract_fragment` | `EXPO_PUBLIC_ADMOB_ANDROID_CONTRACT_FRAGMENT_AD_UNIT_ID` | `EXPO_PUBLIC_ADMOB_IOS_CONTRACT_FRAGMENT_AD_UNIT_ID` |
+| `post_raid_shield` | `EXPO_PUBLIC_ADMOB_ANDROID_POST_RAID_SHIELD_AD_UNIT_ID` | `EXPO_PUBLIC_ADMOB_IOS_POST_RAID_SHIELD_AD_UNIT_ID` |
+
+List the same units under their placement keys in the server's `ADMOB_AD_UNIT_MAP`. When publishing both platforms, put the Android and iOS units in an array under each key.
+
+For `scripts/build-android.cjs --debug`, `BLOOMSHOCK_TESTER_SIGNING=1` sets `extra.bloomshockTesterBuild` in the embedded Expo config. The Expo Constants Gradle task evaluates `app.config.ts` on every build, including when native prebuild is skipped. The adapter reads it through `Constants.expoConfig`. The store build script clears the flag. Development bundles and tester APKs can use Google's Android sample unit `ca-app-pub-3940256099942544/5224354917` or iOS sample unit `ca-app-pub-3940256099942544/1712485313` for placements without a usable production unit. Each platform has one shared sample unit and the hook reports whether the requested placement uses it.
 
 ## MP4 replay worker
 

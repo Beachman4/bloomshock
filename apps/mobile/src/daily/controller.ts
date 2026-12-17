@@ -39,6 +39,11 @@ export interface StormResult {
   realizedAppraisal: number;
   percentile: number | null;
   share: string | null;
+  shareCode?: string | null;
+}
+
+export function confirmedDailyShare(platform: string, action: string) {
+  return platform === 'ios' && action === 'sharedAction';
 }
 
 export interface RankedStormView extends StormView {

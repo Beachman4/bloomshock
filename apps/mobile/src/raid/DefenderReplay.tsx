@@ -42,5 +42,5 @@ const styles = StyleSheet.create({
   vines: { flexDirection: 'row', gap: 6 },
   vine: { flex: 1, height: 46, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.panel },
   track: { height: 2, backgroundColor: colors.trace },
-  progress: { backgroundColor: colors.cyan, height: 2 },
+  progress: { backgroundColor: colors.gold, height: 2 },
 });

@@ -9,12 +9,13 @@ import type { AppDeps } from '../runtime.js';
 import { StoreError } from '../store/index.js';
 import type { ReplayExportsRow } from '../store/index.js';
 import { isBlocked, matchesSecret } from './moderation.js';
+import { replayMediaPath, replayStorageWritable } from './replay-renderer.js';
+import { replayFps, replayTimeline } from './replay-timeline.js';
 
 const settings = provisional.replayExport;
-export const replayFormat = { format: 'mp4', width: 720, height: 1280, fps: 30, dailyLimit: 3 } as const;
+export const replayFormat = { format: 'mp4', width: 720, height: 1280, fps: replayFps, dailyLimit: 3 } as const;
 export const replayPeakBytes = 16 * 1024 ** 2;
-export const replayMaxLogBytes = 4096;
-const probeCache = new WeakMap<AppDeps, { expiresAt: number; result: Promise<boolean> }>();
+const probeCache = new WeakMap<AppDeps, { expiresAt: number; result: Promise<string | undefined> }>();
 
 function probeFfmpeg() {
   return new Promise<boolean>(resolve => {
@@ -27,24 +28,26 @@ async function unavailableReason(deps: AppDeps) {
   const now = deps.clock.now();
   let probe = probeCache.get(deps);
   if (!probe || probe.expiresAt <= now) {
-    const result = Promise.resolve().then(deps.replayFfmpegProbe ?? probeFfmpeg).catch(() => false);
+    const result = (async () => {
+      const ffmpeg = await Promise.resolve().then(deps.replayFfmpegProbe ?? probeFfmpeg).catch(() => false);
+      if (!ffmpeg) return 'FFmpeg is unavailable.';
+      if (!await replayStorageWritable(deps.config.replayStorageDir).catch(() => false)) {
+        return 'Replay storage is unavailable.';
+      }
+    })();
     probe = { expiresAt: now + settings.probeCacheMs, result };
     probeCache.set(deps, probe);
   }
-  return await probe.result ? undefined : 'FFmpeg is unavailable.';
+  return probe.result;
 }
 
 export function validateReplayLog(log: string, frames?: number) {
-  const invalid = () => new HttpError(400, 'INVALID_REPLAY_LOG', 'The strike log does not match the replay envelope.');
-  if (!log.length || log.length > replayMaxLogBytes || /[^\x20-\x7e]/.test(log)) throw invalid();
-  let parsed: unknown;
-  try { parsed = JSON.parse(log); } catch { throw invalid(); }
-  if (!Array.isArray(parsed) || parsed.length !== 7 || parsed[0] !== 1) throw invalid();
-  const [, rows, columns, , , pieces, steps] = parsed;
-  if (!((rows === 2 && columns === 2) || ((rows === 3 || rows === 4) && columns === 4)) ||
-      !Array.isArray(pieces) || pieces.length > rows * columns ||
-      !Array.isArray(steps) || steps.length < 1 || steps.length > 8 ||
-      (frames !== undefined && frames !== (steps.length > 3 ? 8 : 6) * replayFormat.fps)) throw invalid();
+  try {
+    const timeline = replayTimeline(log);
+    if (frames !== undefined && frames !== timeline.frames) throw new Error('Invalid frame count');
+  } catch {
+    throw new HttpError(400, 'INVALID_REPLAY_LOG', 'The strike log does not match the replay envelope.');
+  }
 }
 
 export async function replayCapabilities(deps: AppDeps, accountId: string) {
@@ -60,6 +63,12 @@ function replayView(row: ReplayExportsRow, owner: boolean) {
       width: replayFormat.width, height: replayFormat.height, fps: replayFormat.fps } : {}),
     ...(row.status === 'failed' ? { error: row.error } : {}),
   };
+}
+
+function exportShareCode(secret: string, jobId: string, counter: number) {
+  const mac = createHmac('sha256', secret).update('mp4-export\0').update(jobId);
+  if (counter) mac.update('\0' + counter);
+  return mac.digest('base64url').slice(0, 12);
 }
 
 export async function requestReplayExport(deps: AppDeps, accountId: string, log: string) {
@@ -84,10 +93,15 @@ export async function requestReplayExport(deps: AppDeps, accountId: string, log:
       status: 'queued', available_at: now, attempts: 0, error: null,
     }), true);
     const id = deps.ids.next();
-    const share_code = createHmac('sha256', deps.config.serverSecret).update('mp4-export\0').update(id).digest('base64url');
-    return replayView(await tx.insert('replay_exports', {
-      id, account_id: accountId, replay_id, share_code, strike_log: log, created_at: now, available_at: now,
-    }), true);
+    for (let counter = 0; counter < 64; counter++) {
+      const share_code = exportShareCode(deps.config.serverSecret, id, counter);
+      if (await tx.get('share_replays', share_code)) continue;
+      const queued = await tx.insertIfAbsent('replay_exports', {
+        id, account_id: accountId, replay_id, share_code, strike_log: log, created_at: now, available_at: now,
+      });
+      if (queued) return replayView(queued, true);
+    }
+    throw new Error('Unable to allocate a replay share code');
   });
 }
 
@@ -128,6 +142,7 @@ export async function processReplayExports(deps: AppDeps) {
   });
   if (!claimed) return;
   let url: string | null = null;
+  let timeline: ReturnType<typeof replayTimeline> | undefined;
   const controller = new AbortController();
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_resolve, reject) => {
@@ -137,7 +152,8 @@ export async function processReplayExports(deps: AppDeps) {
     }, settings.renderTimeoutMs);
   });
   try {
-    const rendered = await Promise.race([render(claimed.strike_log, controller.signal), deadline]);
+    timeline = replayTimeline(claimed.strike_log);
+    const rendered = await Promise.race([render(claimed.strike_log, claimed.share_code, controller.signal), deadline]);
     const parsed = new URL(rendered);
     if (!controller.signal.aborted && parsed.protocol === 'https:' && /^https:\/\//i.test(rendered)) url = rendered;
   } catch {
@@ -148,6 +164,29 @@ export async function processReplayExports(deps: AppDeps) {
   await deps.store.transaction(async tx => {
     const row = await tx.get('replay_exports', claimed.id, { forUpdate: true });
     if (row?.lease_token !== claimed.lease_token) return;
+    if (url !== null && timeline) {
+      const localMedia = replayMediaPath + row.share_code + '.mp4';
+      const share = {
+        kind: timeline.kind, event_log: timeline.eventLog,
+        media_url: url === deps.config.publicBaseUrl + localMedia ? localMedia : url,
+      };
+      // A share from another source can claim the code between allocation and publication.
+      const published = await tx.insertIfAbsent('share_replays', {
+        ...share, code: row.share_code, account_id: row.account_id, created_at: deps.clock.now(),
+      });
+      if (!published) {
+        for (let counter = 0; counter < 64; counter++) {
+          const code = exportShareCode(deps.config.serverSecret, row.id, counter);
+          const [exportOwner] = await tx.find('replay_exports', { share_code: code }, { limit: 1 });
+          if (exportOwner || await tx.get('share_replays', code)) continue;
+          await tx.update('replay_exports', row.id, {
+            share_code: code, available_at: deps.clock.now(), lease_token: null, attempts: 0,
+          });
+          return;
+        }
+        url = null;
+      }
+    }
     await tx.update('replay_exports', claimed.id, url === null
       ? { status: 'failed', error: controller.signal.aborted ? 'REPLAY_RENDER_TIMEOUT' : 'REPLAY_RENDER_FAILED', lease_token: null }
       : { status: 'ready', download_url: url, lease_token: null });

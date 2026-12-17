@@ -1,6 +1,6 @@
 import { CURRENCIES, type Currency as CurrencyKind } from '@bloomshock/engine';
 import { createContext, memo, useContext, useMemo, type PropsWithChildren, type ReactElement, type ReactNode } from 'react';
-import { Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type TextProps } from 'react-native';
+import { Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewProps, type TextProps } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useGarden } from '../game/native-store';
 import { selectOffline } from '../game/store';
@@ -9,9 +9,11 @@ import { colors, fonts, space, useGlyphFont } from '../theme';
 
 import { Icon, type IconName } from './icons';
 import { Surface, SurfaceBackdrop, surfaceFills } from './surface';
+import { ScrollFade, useScrollEdges } from './scroll-fade';
 
 export { Icon, type IconName } from './icons';
 export { Surface, SurfaceBackdrop } from './surface';
+export { ScrollFade, useScrollEdges } from './scroll-fade';
 
 export const TabSceneContext = createContext(false);
 
@@ -20,8 +22,10 @@ export function navigationBottomInset(bottom: number) {
   return Platform.OS === 'android' ? Math.max(bottom, 24) : bottom;
 }
 
-export const Screen = memo(function Screen({ children, scroll = true, gutter = space.lg, compact = false, onBack, onClose }: PropsWithChildren<{
+export const Screen = memo(function Screen({ children, scroll = true, gutter = space.lg, compact = false, onBack, onClose,
+  pinnedHeader, scrollFade = false, scrollProps }: PropsWithChildren<{
   scroll?: boolean; gutter?: number; compact?: boolean; onBack?: () => void; onClose?: () => void;
+  pinnedHeader?: ReactNode; scrollFade?: boolean; scrollProps?: Pick<ScrollViewProps, 'onLayout' | 'onScroll'>;
 }>) {
   const glyphsReady = useGlyphFont();
   const { bottom } = useSafeAreaInsets();
@@ -30,7 +34,8 @@ export const Screen = memo(function Screen({ children, scroll = true, gutter = s
   const padding = compact ? space.sm : space.lg;
   // The in-flow tab navigator already subtracts the tab bar and its safe inset.
   const contentStyle = [{
-    paddingHorizontal: gutter, paddingTop: padding, paddingBottom: padding + (inTabs ? 0 : navigationBottomInset(bottom)),
+    paddingHorizontal: gutter, paddingTop: padding,
+    paddingBottom: padding + (scrollFade ? space.lg : 0) + (inTabs || pinnedHeader ? 0 : navigationBottomInset(bottom)),
     gap: compact ? space.sm : space.md,
   }];
   const content = <>
@@ -40,12 +45,30 @@ export const Screen = memo(function Screen({ children, scroll = true, gutter = s
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']} onLayout={showFirstFrame}>
       <SurfaceBackdrop tone="screen" />
+      {pinnedHeader != null && <View style={[styles.pinnedHeader, { paddingHorizontal: gutter }]}>{pinnedHeader}</View>}
       {scroll
-        ? <ScrollView contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled">{content}</ScrollView>
+        ? scrollFade || pinnedHeader != null || scrollProps
+          ? <ScreenScroll fade={scrollFade} contentContainerStyle={contentStyle} {...scrollProps}>{content}</ScreenScroll>
+          : <ScrollView contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled">{content}</ScrollView>
         : <View style={[contentStyle, styles.fixedContent]}>{content}</View>}
+      {pinnedHeader != null && <View pointerEvents="none" style={[styles.navigationScrim, { height: navigationBottomInset(bottom) }]} />}
     </SafeAreaView>
   );
 });
+
+function ScreenScroll({ children, fade, contentContainerStyle, onScroll, onLayout }: PropsWithChildren<
+  Pick<ScrollViewProps, 'onLayout' | 'onScroll' | 'contentContainerStyle'> & { fade: boolean }
+>) {
+  const { edges, scrollProps } = useScrollEdges();
+  return <View style={styles.fixedContent}>
+    <ScrollView {...scrollProps} contentContainerStyle={contentContainerStyle} keyboardShouldPersistTaps="handled"
+      onLayout={event => { scrollProps.onLayout?.(event); onLayout?.(event); }}
+      onScroll={event => { if (fade) scrollProps.onScroll?.(event); onScroll?.(event); }}>
+      {children}
+    </ScrollView>
+    {fade && <ScrollFade {...edges} />}
+  </View>;
+}
 
 const ScreenHeader = memo(function ScreenHeader({ compact, onBack, onClose }: {
   compact: boolean; onBack: (() => void) | undefined; onClose: (() => void) | undefined;
@@ -72,6 +95,10 @@ export function Title({ style, ...props }: TextProps) {
 
 export function Body({ style, muted = false, ...props }: TextProps & { muted?: boolean }) {
   return <Text {...props} style={[styles.body, muted && styles.muted, style]} />;
+}
+
+export function Footnote({ style, ...props }: TextProps) {
+  return <Body muted {...props} style={[styles.footnote, style]} />;
 }
 
 export function Label({ style, ...props }: TextProps) {
@@ -110,8 +137,8 @@ export const Panel = memo(function Panel({ children, heading }: PropsWithChildre
 
 type BadgeTone = keyof typeof colors.rarity | 'neutral' | 'brass' | 'gold' | 'emerald' | 'success' | 'danger' | 'amber' | 'risk';
 const badgeColors: Record<BadgeTone, string> = {
-  ...colors.rarity, neutral: colors.muted, brass: colors.brass, gold: colors.gold, emerald: colors.cyan,
-  success: colors.cyan, danger: colors.crimson, amber: colors.amber, risk: colors.amber,
+  ...colors.rarity, neutral: colors.muted, brass: colors.brass, gold: colors.gold, emerald: colors.success,
+  success: colors.success, danger: colors.crimson, amber: colors.amber, risk: colors.amber,
 };
 
 export function Badge({ label, tone = 'brass' }: { label: string; tone?: BadgeTone }) {
@@ -174,9 +201,11 @@ export const OddsRow = memo(function OddsRow({ label, value, detail }: { label: 
   );
 });
 
-export function Sheet({ visible, title, onClose, children, footer }: PropsWithChildren<{
-  visible: boolean; title: string; onClose: () => void; footer?: ReactNode;
+export function Sheet({ visible, title, onClose, onShow, children, footer, scrollCue = false }: PropsWithChildren<{
+  visible: boolean; title: string; onClose: () => void; onShow?: () => void; footer?: ReactNode; scrollCue?: boolean;
 }>) {
+  const { edges, scrollProps } = useScrollEdges(scrollCue);
+  const { bottom, left, right } = useSafeAreaInsets();
   const swipe = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, { dx, dy }) => dy > 8 && dy > Math.abs(dx),
     onPanResponderRelease: (_, { dy, vy }) => {
@@ -184,9 +213,10 @@ export function Sheet({ visible, title, onClose, children, footer }: PropsWithCh
     },
   }), [onClose]);
   return (
-    <Modal visible={visible} transparent onRequestClose={onClose} animationType="none">
+    <Modal visible={visible} transparent onRequestClose={onClose} onShow={onShow} animationType="none">
       <View style={styles.scrim}>
-        <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sheet} accessibilityViewIsModal>
+        <View style={[styles.sheet, { paddingBottom: navigationBottomInset(bottom), paddingLeft: left, paddingRight: right }]}
+          accessibilityViewIsModal>
           <SurfaceBackdrop tone="raised" />
           <View {...swipe.panHandlers} style={styles.sheetHeader}>
             <View style={styles.handle} />
@@ -195,11 +225,19 @@ export function Sheet({ visible, title, onClose, children, footer }: PropsWithCh
               <IconButton name="close" label="Close" onPress={onClose} />
             </View>
           </View>
-          <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
-            {children}
-          </ScrollView>
+          <View style={styles.sheetScroll}>
+            <ScrollView {...scrollProps} style={styles.sheetScroll} keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.sheetContent}>
+              {children}
+            </ScrollView>
+            <ScrollFade {...edges} color={colors.panel} />
+          </View>
+          {scrollCue && <View style={styles.sheetScrollCue} pointerEvents="none"
+            importantForAccessibility={edges.bottom ? 'auto' : 'no-hide-descendants'}>
+            <Footnote style={!edges.bottom && styles.hiddenCue}>Scroll for more ↓</Footnote>
+          </View>}
           {footer != null && <View style={styles.sheetFooter}>{footer}</View>}
-        </SafeAreaView>
+        </View>
       </View>
     </Modal>
   );
@@ -245,6 +283,10 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.obsidian },
   fixedContent: { flex: 1 },
   screenHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  pinnedHeader: { paddingVertical: space.sm, backgroundColor: colors.slate, borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.trace },
+  navigationScrim: { backgroundColor: colors.obsidian,
+    experimental_backgroundImage: `linear-gradient(180deg, ${colors.deep}, ${colors.obsidian})` },
   screenStatus: { flexShrink: 1 },
   screenClose: { marginLeft: 'auto' },
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
@@ -252,6 +294,7 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontFamily: fonts.title, fontSize: 41, fontVariant: ['tabular-nums'] },
   body: { color: colors.text, fontFamily: fonts.body, fontSize: 18, fontVariant: ['tabular-nums'] },
   muted: { color: colors.muted },
+  footnote: { fontSize: 15 },
   label: { color: colors.brass, fontFamily: fonts.label, fontSize: 15, fontVariant: ['tabular-nums'],
     letterSpacing: 1.8, textTransform: 'uppercase' },
   button: { minHeight: 48, minWidth: 44, justifyContent: 'center', alignItems: 'center', flexDirection: 'row',
@@ -261,7 +304,7 @@ const styles = StyleSheet.create({
   secondary: { backgroundColor: colors.panel, borderColor: colors.trace, borderTopColor: colors.brass },
   danger: { backgroundColor: colors.crimson, borderColor: colors.crimson },
   risk: { backgroundColor: colors.deep, borderColor: colors.crimson, borderTopColor: colors.amber },
-  emerald: { backgroundColor: colors.emerald, borderColor: colors.emerald, borderTopColor: colors.cyan },
+  emerald: { backgroundColor: colors.emerald, borderColor: colors.emerald, borderTopColor: colors.success },
   quiet: { backgroundColor: 'transparent', borderColor: colors.trace },
   pressed: { opacity: 0.75 },
   disabled: { opacity: 0.5 },
@@ -272,7 +315,7 @@ const styles = StyleSheet.create({
   stackedButton: { flexDirection: 'column', gap: space.xs },
   stackedLabel: { flexShrink: 0 },
   panel: { padding: space.md, gap: space.sm },
-  timer: { color: colors.cyan, fontFamily: fonts.label, fontSize: 27 },
+  timer: { color: colors.gold, fontFamily: fonts.label, fontSize: 27 },
   odds: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44,
     paddingHorizontal: space.sm, paddingVertical: space.xs, overflow: 'hidden', borderRadius: 4 },
   oddsLabel: { flex: 1 },
@@ -286,11 +329,13 @@ const styles = StyleSheet.create({
   sheetTitle: { flex: 1, fontSize: 32 },
   sheetScroll: { flexGrow: 0, flexShrink: 1 },
   sheetContent: { gap: space.md, padding: space.md },
+  sheetScrollCue: { alignItems: 'center', paddingVertical: 3 },
+  hiddenCue: { opacity: 0 },
   sheetFooter: { padding: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.brass,
     backgroundColor: colors.deep },
   notice: { padding: space.md, borderRadius: 5, overflow: 'hidden' },
   currency: { color: colors.brass, fontFamily: fonts.label },
-  dropGlyph: { color: colors.cyan, fontFamily: fonts.glyphs },
+  dropGlyph: { color: colors.water, fontFamily: fonts.glyphs },
   offline: { color: colors.muted, alignSelf: 'flex-start', borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.trace, paddingBottom: space.xs },
   compactOffline: { fontSize: 12, letterSpacing: 1.1, paddingBottom: 2 },

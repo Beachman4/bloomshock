@@ -44,6 +44,8 @@ COPY --chown=node:node --from=builder /app/apps/server/package.json ./apps/serve
 COPY --chown=node:node --from=builder /app/apps/server/dist ./apps/server/dist
 COPY --chown=node:node --from=builder /app/apps/server/migrations ./apps/server/migrations
 
+RUN apk add --no-cache ffmpeg fontconfig ttf-dejavu && mkdir -p /data/replays && chown node:node /data/replays
+
 USER node
 EXPOSE 4000
 

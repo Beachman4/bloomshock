@@ -18,6 +18,8 @@ export const provisional = {
     expansion: [{ day: 2, beds: 9 }, { day: 4, beds: 12 }, { day: 8, beds: 16 }],
     unlockDay: { titan: 1, fertilizer: 2, bottle: 2, graft: 4, lantern: 8 },
   },
+  championship: { unlockDay: 4, dailyScores: 5 },
+  guildCup: { attemptsPerUtcDay: 3, milestones: [25, 50, 100] },
   dailyRaidCharges: RAID.rewardedRaidsPerDay,
   dailyContracts: { windowsPerDay: 3, windowMs: 8 * 3_600_000, harvests: 4, dailySuncoins: 1_750 },
   replayExport: {

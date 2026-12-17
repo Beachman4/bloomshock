@@ -15,6 +15,7 @@ import { raidRoutes } from './routes/raid.js';
 import { auctionRoutes } from './routes/auction.js';
 import { guildRoutes } from './routes/guild.js';
 import { dailyStormRoutes } from './routes/daily-storm.js';
+import { competitiveModeRoutes } from './routes/competitive-modes.js';
 import { gachaRoutes } from './routes/gacha.js';
 import { webhooksRoutes } from './routes/webhooks.js';
 import { moderationRoutes } from './routes/moderation.js';
@@ -45,7 +46,8 @@ export function buildApp(deps: AppDeps) {
     frameworkErrors(error, request, reply) {
       let status = error.statusCode ?? 400;
       let body;
-      if (request.method === 'GET' && /^\/v1\/replays\/export\/[^/?#]+(?:[?#]|$)/.test(request.url)) {
+      if ((request.method === 'GET' || request.method === 'HEAD') &&
+        /^(?:\/v1\/replays\/(?:export|media)|\/media\/replays)\/[^/?#]+(?:[?#]|$)/.test(request.url)) {
         const replayError = replayNotFound();
         status = replayError.status;
         body = JSON.stringify({ error: { code: replayError.code, message: replayError.message } });
@@ -117,7 +119,7 @@ export function buildApp(deps: AppDeps) {
   });
   for (const plugin of [
     accountRoutes, gardenRoutes, shopRoutes, weatherRoutes, eventsRoutes, raidRoutes, auctionRoutes, guildRoutes,
-    dailyStormRoutes, gachaRoutes, webhooksRoutes, moderationRoutes, publicRoutes, pushRoutes, adsRoutes, replayExportRoutes,
+    dailyStormRoutes, competitiveModeRoutes, gachaRoutes, webhooksRoutes, moderationRoutes, publicRoutes, pushRoutes, adsRoutes, replayExportRoutes,
   ]) app.register(plugin, { deps });
   return app;
 }

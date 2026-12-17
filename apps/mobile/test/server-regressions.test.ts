@@ -4,11 +4,13 @@ import { addFruit, enableRaidAccount, raidClock, seedSeason } from '../../server
 import { createHarness } from '../../server/test/support';
 import { applyPostings, walletAccount } from '../../server/src/services/wallet';
 import { chooseArchive, decodeArchived, decodeRankedStorm, placementsFromBoard, revealPractice } from '../src/daily/controller';
+import { recordTutorialStep } from '../src/ftue/telemetry';
 import { createLocalGarden, type GardenAction } from '../src/game/local-garden';
 import { saveDemo } from '../src/game/persistence';
 import { createGardenStore, selectForecast, selectPrompt, selectSeeds, selectSuncoins } from '../src/game/store';
 import { ApiClient, record, type HttpFetch } from '../src/net/api';
 import { ServerClock } from '../src/net/clock';
+import { createTelemetryDelivery, createTelemetryQueue } from '../src/net/telemetry';
 import { memoryStorage, storageWithFallback } from '../src/platform/storage';
 import { decodeBanner, decodeHatchReceipt } from '../src/hatchery/hatchery';
 import { authenticatedReplayWorker } from '../src/replay/exporter';
@@ -60,12 +62,16 @@ async function fixture() {
     native.set(key, value);
   } }));
   const client = () => new ApiClient(new ServerClock(deps.now), loopback ?? 'http://bloomshock.test', fetcher);
-  const restart = (api = client()) => ({ api, store: createGardenStore({ api, deps, storage }) });
+  const restart = (api = client(), queue?: ReturnType<typeof createTelemetryQueue>) => ({
+    api, store: createGardenStore({
+      api, deps, storage, ...(queue ? { enqueueTelemetry: (event, once) => queue.enqueue(event, 'server', once) } : {}),
+    }),
+  });
   const finishDemo = (inviterCode?: string) => {
     const demo = createLocalGarden(deps);
     saveDemo(storage, { ...demo, ftue: { ...demo.ftue, step: 'complete', choice: 'hold', ...(inviterCode ? { inviterCode } : {}) } });
   };
-  return { h, calls, client, deps, finishDemo, restart, setOffset: (value: number) => { offset = value; },
+  return { h, calls, client, deps, finishDemo, restart, storage, setOffset: (value: number) => { offset = value; },
     setOffline: (value: boolean) => { offline = value; }, jumpWall: (ms: number) => { wall += ms; },
     lose: (path: string) => { losePath = path; }, fail: (path: string, status: number) => { fail = { path, status }; },
     failStorage: () => { failWrites = true; } };
@@ -142,7 +148,10 @@ describe('mobile against the Fastify memory server', () => {
     const f = await fixture();
     try {
       f.setOffline(true);
-      const { store } = f.restart();
+      const queue = createTelemetryQueue(f.storage);
+      const { store } = f.restart(f.client(), queue);
+      const demo = store.getState().demo;
+      recordTutorialStep(f.storage, demo.userId, 'plant', demo.createdAtMs, demo.createdAtMs);
       const dispatch = (action: GardenAction) => store.getState().dispatch(action);
       await dispatch({ type: 'ftue', action: { kind: 'plant' } });
       await dispatch({ type: 'ftue', action: { kind: 'first_storm' } });
@@ -153,15 +162,18 @@ describe('mobile against the Fastify memory server', () => {
       await dispatch({ type: 'ftue', action: { kind: 'harvest' } });
       await dispatch({ type: 'ftue', action: { kind: 'north_wing' } });
       await dispatch({ type: 'ftue', action: { kind: 'start_raid' } });
-      f.jumpWall(24_000);
+      await dispatch({ type: 'ftue', action: { kind: 'leave_raid' } });
+      f.jumpWall(4_000);
       await dispatch({ type: 'ftue', action: { kind: 'claim_consignment' } });
       for (const seed of selectSeeds(store.getState()) ?? []) await dispatch({ type: 'plant', seedId: seed.id, bed: seed.growthOverrideMs ? 4 : 3 });
       await dispatch({ type: 'ftue', action: { kind: 'complete' } });
       await store.getState().sync();
+      expect(queue.snapshot()).toEqual([]);
       f.setOffline(false);
       f.lose('/v1/garden/plant');
       await store.getState().sync();
-      const restarted = f.restart().store;
+      const restoredQueue = createTelemetryQueue(f.storage);
+      const { api, store: restarted } = f.restart(f.client(), restoredQueue);
       await restarted.getState().sync();
       expect(selectSuncoins(restarted.getState())).toBe(600);
       expect(selectSeeds(restarted.getState())).toEqual([]);
@@ -173,6 +185,18 @@ describe('mobile against the Fastify memory server', () => {
       const plants = f.calls.filter(x => x.path === '/v1/garden/plant');
       expect(plants).toHaveLength(3);
       expect(plants[0]).toEqual(plants[1]);
+      const account = api.authenticatedAccountId;
+      expect(restoredQueue.snapshot(account)).toMatchObject([
+        { event: 'tutorial_step', account_id: account, properties: { step: 0 } },
+        { event: 'tutorial_step', account_id: account, properties: { step: 14 } },
+        { event: 'tutorial_completed', account_id: account, properties: { duration_ms: 4_000 } },
+      ]);
+      const delivery = createTelemetryDelivery(restoredQueue, api, () => api.authenticatedAccountId, f.deps.now);
+      await delivery.flush(true);
+      expect(restoredQueue.snapshot()).toEqual([]);
+      const emitted = await f.h.store.read(reader => reader.find('telemetry_events', { account_id: account! }));
+      expect(emitted.filter(event => event.event === 'tutorial_step')).toHaveLength(2);
+      expect(emitted.filter(event => event.event === 'tutorial_completed')).toHaveLength(1);
     } finally { await f.h.close(); }
   });
 

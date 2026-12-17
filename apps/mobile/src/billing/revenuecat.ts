@@ -1,5 +1,7 @@
 import { NativeModules, Platform } from 'react-native';
 import type { PurchasesStoreProduct } from 'react-native-purchases';
+import { api } from '../game/native-store';
+import { track } from '../net/track';
 import { loadBilling } from './adapter';
 
 const subscriptionId = 'bs_gh_pass_999';
@@ -41,6 +43,7 @@ export function revenueCatBilling(accountId: string | undefined) {
       purchase: productId => withIdentity(async () => {
         const product = cache.get(productId);
         if (!product) throw new Error('This product is unavailable in your store.');
+        if (api.authenticatedAccountId === appUserID) track('purchase_started', { sku_id: productId });
         const { transaction } = await Purchases.purchaseStoreProduct(product);
         return { transactionId: transaction.transactionIdentifier };
       }),

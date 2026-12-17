@@ -1,13 +1,16 @@
 import { GPU_TIER_CONFIGS, BIOLUM_PULSE_SKSL, WEATHER_COMPOSITE_SKSL, WeatherType } from '@bloomshock/art-pipeline';
 import { Atlas, Canvas, ColorMatrix, Fill, FilterMode, Group, Image as SkiaImage, MipmapMode, Paint, Picture, RoundedRect,
-  RuntimeShader, Skia, useImage, type SkImage, type SkPicture, type SkRuntimeEffect } from '@shopify/react-native-skia';
+  RuntimeShader, Skia, type SkImage, type SkPicture, type SkRuntimeEffect } from '@shopify/react-native-skia';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { cancelAnimation, Easing, makeMutable, useAnimatedReaction, useDerivedValue, useFrameCallback, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { AppraisalPop } from './AppraisalPop';
-import { AuroraVeil, ElectricArc, Impact, LightningGlass, StormAtmosphere, ThreatEdge } from './storm';
+import { appraisalPopLayout } from './appraisal-layout';
+import { ResolveBurst, ResolveStamp } from './ResolveFeedback';
+import { resolveMarks, stampPositions } from './resolve-feedback';
+import { AtmosphereBoundary, ElectricArc, Impact, LightningGlass, StormAtmosphere, ThreatEdge } from './storm';
 import { bedPoint, conduction, strikeCoordinates, strikePoint } from './storm-geometry';
-import { conservatoryFallback, rasterBoard, useArchitectureImage } from './board-image';
+import { conservatoryFallback, rasterBoard, useArchitectureImage, useSkiaArchitecture, useStageArchitecture } from './board-image';
 import { dailyBedImage, dailySpecimenImages } from './daily-art';
 import { useBoardEffects } from './board-effects';
 import { ArtCache, drawSpecimen, recordPicture, useCachedPicture } from './artwork';
@@ -19,6 +22,7 @@ import { useBenchmarkCanvas, useGpuBenchmark } from './gpu';
 import { boardCellAt, boardScene, displayBatch, spriteSources, spriteTransform, type SpriteSource } from './scene';
 import { useAppForeground, useCanvasFocused } from './useCanvasActive';
 import type { AtlasFrame, CanvasStrike, ConservatoryCanvasProps } from './types';
+import { glassWeatherMask } from './glass-mask';
 
 export type { CanvasDropPoint, CanvasPop, CanvasStrike, ConservatoryCanvasProps, ConservatoryOccupant } from './types';
 export { TrophyCloche } from './TrophyCloche';
@@ -102,21 +106,24 @@ function StrikeFlash({ strike, layout, wind, width, height, reducedMotion, clock
 export const ConservatoryCanvas = memo(function ConservatoryCanvas({
   boardSize, occupants, warmAtlas, onBoardPaint, weather = 'clear', wind = 'N', strikeEvents, selectedCell, unlockedCells, cellLabels, threat, arc, pops,
   onCellPress, onCellDrop, dropPoint, width, height, reducedMotion = false, bundledBoardArt = false, staticSpecimens = false,
+  memoryArchitecture = false, paused = false,
 }: ConservatoryCanvasProps) {
   if (process.env.EXPO_PUBLIC_PROFILE_CANVAS === '1') console.info('Bloomshock canvas render ' + boardSize);
   const focused = useCanvasFocused();
   const foreground = useAppForeground();
-  const active = foreground && focused;
+  const active = foreground && focused && !paused;
   const tier = useGpuBenchmark(value => value.tier);
   const clock = useSharedValue(0);
   const lastFrame = useSharedValue(0);
   const [frame, setFrame] = useState<AtlasFrame>();
   const [flash, setFlash] = useState<CanvasStrike>();
+  const feedbackTime = useSharedValue(0);
   const view = useRef<View>(null);
   const handledDrop = useRef<ConservatoryCanvasProps['dropPoint']>(undefined);
   const sources = useMemo(() => spriteSources(occupants), [occupants]);
   const layout = useMemo(() => boardScene(boardSize, width, height, occupants, sources, unlockedCells), [boardSize, width, height, occupants, sources, unlockedCells]);
   const architectureLayout = useMemo(() => boardScene(boardSize, width, height, [], [], unlockedCells), [boardSize, width, height, unlockedCells]);
+  const [artPaths, setArtPaths] = useState<Awaited<ReturnType<typeof loadArtPaths>>>();
   const baker = useMemo(() => new AtlasBaker<SkImage>({ bake: bakeComposite, copy: copyAtlas,
     publish: (image, slots) => {
       if (image) startupCheckpoint('first specimen atlas published');
@@ -126,7 +133,10 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
   }), []);
 
   const [backdropLoaded, setBackdropLoaded] = useState(false);
-  const { image: architecture, cacheHit, rejectImage } = useArchitectureImage(boardSize, width, height, architectureLayout, active && backdropLoaded);
+  const [paintedArchitecture, setPaintedArchitecture] = useState<string>();
+  const { image: architecture, cacheHit, rejectImage } = useArchitectureImage(boardSize, width, height, architectureLayout,
+    active && !memoryArchitecture);
+  const stageArchitecture = useStageArchitecture(width, height, architectureLayout, active && memoryArchitecture);
   const hasBundledPlants = bundledBoardArt && sources.every(source => dailySpecimenImages[source.artId] && !source.reactions.length);
   const plantKey = sources.length && !hasBundledPlants ? 'board:' + JSON.stringify([width, height,
     layout.occupants.map(plant => [plant.id, plant.spriteRect, plant.depth]), sources.map(source => source.key)]) : '';
@@ -160,31 +170,51 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
     return [...slots.values()].every(slot => slot?.hasBaked) ? slots : undefined;
   }, [sources, warmAtlas]);
   const plantsReady = hasBundledPlants || !sources.length || !!vectorPlants || !!frame?.image || !!warmSlots;
-  const { stage, ambient, glow, shaders } = useBoardEffects(active && backdropLoaded && plantsReady, reducedMotion,
-    bundledBoardArt ? undefined : onBoardPaint);
+  const { stage, ambient, glow, shaders } = useBoardEffects(active && backdropLoaded && plantsReady, reducedMotion);
   const live = stage >= 3 && tier === 1 && !reducedMotion ? liveEffects() : null;
   // Additive weather and strikes need the backdrop inside the same canvas.
-  const skiaBackdrop = useImage(stage >= 1 ? architecture : undefined);
+  const diskBackdrop = useSkiaArchitecture(stage >= 1 ? architecture : undefined);
+  const skiaBackdrop = stageArchitecture.image ?? diskBackdrop;
+  const ambientWeather = threat?.weather ?? weather;
+  const hasWeather = ambientWeather !== 'clear' || weather !== 'clear';
+  useEffect(() => {
+    if (!hasWeather || !stage || artPaths) return;
+    let mounted = true;
+    void loadArtPaths().then(paths => { if (mounted) setArtPaths(paths); }).catch(() => undefined);
+    return () => { mounted = false; };
+  }, [artPaths, hasWeather, stage > 0]);
+  const glass = useMemo(() => {
+    if (!hasWeather || !artPaths || width <= 0 || height <= 0) return undefined;
+    try {
+      return glassWeatherMask(architectureLayout, width, height, artPaths);
+    } catch (error) {
+      console.warn('Storm glass mask could not be drawn.', error);
+      return undefined;
+    }
+  }, [architectureLayout, artPaths, hasWeather, height, width]);
   useEffect(() => () => frame?.image?.dispose(), [frame?.image]);
   useEffect(() => () => baker.suspend(), [baker]);
   useEffect(() => {
-    if (foreground) baker.resume();
+    if (foreground && !paused) baker.resume();
     else baker.suspend();
-  }, [baker, foreground]);
+  }, [baker, foreground, paused]);
   useEffect(() => {
-    if (stage < 1 && plantsReady) return;
+    if (paused || (memoryArchitecture && !stageArchitecture.current) || (stage < 1 && plantsReady)) return;
     const start = requestAnimationFrame(() => baker.update(warmSlots || (hasBundledPlants && staticSpecimens) ? [] : sources));
     return () => cancelAnimationFrame(start);
-  }, [baker, sources, warmSlots, stage > 0, plantsReady, hasBundledPlants, staticSpecimens]);
+  }, [baker, sources, warmSlots, stage > 0, plantsReady, hasBundledPlants, staticSpecimens, memoryArchitecture, stageArchitecture.current, paused]);
 
   const latestStrike = strikeEvents?.at(-1);
   useEffect(() => {
     if (!latestStrike || (!latestStrike.events.length && latestStrike.targetCell === undefined) ||
         !active || Date.now() - latestStrike.atMs > 1800) return;
     setFlash(latestStrike);
-    const end = setTimeout(() => setFlash(undefined), 720);
-    return () => { clearTimeout(end); setFlash(undefined); };
-  }, [latestStrike, active]);
+    const duration = reducedMotion ? 1500 : 880;
+    feedbackTime.value = 0;
+    if (!reducedMotion) feedbackTime.value = withTiming(1, { duration, easing: Easing.linear });
+    const end = setTimeout(() => setFlash(undefined), duration);
+    return () => { clearTimeout(end); cancelAnimation(feedbackTime); setFlash(undefined); };
+  }, [latestStrike, active, feedbackTime, reducedMotion]);
 
   const motion = useFrameCallback(({ timestamp, timeSincePreviousFrame }) => {
     if (timeSincePreviousFrame === null) {
@@ -223,6 +253,11 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
   const batch = useMemo(() => slots ? displayBatch(layout, slots) : [], [slots, layout]);
   const showBundledPlants = hasBundledPlants && layout.occupants.length > 0 &&
     (staticSpecimens || batch.length < layout.occupants.length);
+  const architectureReady = memoryArchitecture ? stageArchitecture.current : !!architecture && paintedArchitecture === architecture;
+  const weatherReady = showBundledPlants ? architectureReady : !!skiaBackdrop && (memoryArchitecture ? architectureReady : true);
+  // The other weather types use wind-aligned vector geometry and the same glass clip on every tier.
+  const compositeWeather = live && skiaBackdrop && !showBundledPlants && (weather === 'lightning' || weather === 'blood_moon')
+    ? live.weather : undefined;
   const batchesByDepth = useMemo(() => Array.from({ length: layout.rows }, (_, depth) =>
     batch.filter(sprite => sprite.depth === depth)).reverse(), [batch, layout.rows]);
   const selected = selectedCell == null || !layout.active[selectedCell] ? null
@@ -239,12 +274,37 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
       Math.min(layout.cells[conducted.fromCell]?.crownTop ?? from.y, layout.cells[conducted.toCell]?.crownTop ?? to.y) + 35)),
     trayFrom: trayPoint(conducted.fromCell), trayTo: trayPoint(conducted.toCell),
   };
+  const popByCell = new Map(pops?.map(pop => [pop.cell, pop]));
+  const positionedPops = [...popByCell.values()].flatMap(pop => {
+    const bed = bedPoint(layout, pop.cell);
+    if (!bed) return [];
+    const plant = layout.cells[pop.cell];
+    const bridgeOffset = layout.columns === 2 && conducted && (pop.cell === conducted.fromCell || pop.cell === conducted.toCell)
+      ? (pop.cell === conducted.fromCell ? -1 : 1) * Math.sign((to?.x ?? 1) - (from?.x ?? 0)) * 54 : 0;
+    const anchor = { x: (plant?.heart?.x ?? bed.x) + bridgeOffset, y: plant?.crownTop ?? bed.y };
+    const column = layout.columns === 4 ? layout.trays[pop.cell] : undefined;
+    return [{ pop, anchor, column }];
+  });
+  const obstacles = positionedPops.map(({ pop, anchor, column }) => {
+    const pill = appraisalPopLayout(pop.text, anchor, width, height, column);
+    const scalePad = column ? 0 : pill.width * 0.085;
+    return { left: pill.left - scalePad, top: pill.top - 4, width: pill.width + scalePad * 2, height: pill.height + 14 };
+  });
+  const marks = flash ? resolveMarks(flash, layout, [...popByCell.values()]) : [];
+  const featured = layout.close && conducted && marks.length > 1
+    ? marks.find(mark => mark.cell === conducted.fromCell && mark.reaction) ?? marks.find(mark => mark.reaction) ?? marks[0]
+    : undefined;
+  const stamps = stampPositions(featured ? [featured] : marks, layout, width, height, obstacles);
   const imageStyle = [StyleSheet.absoluteFill, { width, height }];
+  const boardPainted = bundledBoardArt ? backdropLoaded : architectureReady && plantsReady;
   useEffect(() => {
-    if (!bundledBoardArt || !backdropLoaded || !onBoardPaint) return;
-    const frame = requestAnimationFrame(onBoardPaint);
+    if (!boardPainted || !onBoardPaint) return;
+    const frame = requestAnimationFrame(() => {
+      if (memoryArchitecture) startupCheckpoint('tutorial board ready');
+      onBoardPaint();
+    });
     return () => cancelAnimationFrame(frame);
-  }, [backdropLoaded, bundledBoardArt, onBoardPaint]);
+  }, [boardPainted, memoryArchitecture, onBoardPaint]);
   return (
     <View ref={view} collapsable={false} style={{ width, height, backgroundColor: '#0a1012' }}>
       <Image source={conservatoryFallback} style={imageStyle} resizeMode="stretch" fadeDuration={0}
@@ -253,9 +313,12 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
         <Image key={cell} source={dailyBedImage} resizeMode="stretch" fadeDuration={0} accessible={false}
           style={{ position: 'absolute', left: tray.x, top: tray.y - tray.height * 0.13 * 0.69,
             width: tray.width, height: tray.height * 1.13 }} />)}
-      {architecture && <Image key={architecture} source={{ uri: architecture }} style={imageStyle}
-        resizeMode="stretch" fadeDuration={0} onError={rejectImage} accessible={false}
-        onLoad={() => startupCheckpoint(cacheHit ? 'cached architecture loaded' : 'fresh architecture loaded')} />}
+      {[...new Set([paintedArchitecture, architecture])].map(uri => uri && <Image key={uri} source={{ uri }} style={imageStyle}
+        resizeMode="stretch" fadeDuration={0} onError={uri === architecture ? rejectImage : undefined} accessible={false}
+        onLoad={uri === architecture ? () => {
+          setPaintedArchitecture(uri);
+          startupCheckpoint(cacheHit ? 'cached architecture loaded' : 'fresh architecture loaded');
+        } : undefined} />)}
       {showBundledPlants && [...layout.occupants].reverse().map(plant => {
         const { x, y, width, height } = plant.spriteRect;
         const source = sources.find(item => item.id === plant.id);
@@ -263,18 +326,21 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
           accessible={false} style={{ position: 'absolute', left: x, top: y, width, height, opacity: 1 - plant.depth * 0.105 }} />;
       })}
       <Canvas style={StyleSheet.absoluteFill} pointerEvents="none" colorSpace="srgb">
-        <Group layer={live && skiaBackdrop && weather !== 'clear' ? <Paint>
-          <RuntimeShader source={live.weather} uniforms={weatherUniform} />
-        </Paint> : undefined}>
+        <Group>
           {skiaBackdrop && !showBundledPlants && <SkiaImage image={skiaBackdrop}
             x={0} y={0} width={width} height={height} fit="fill" sampling={sampling} />}
-          {!bundledBoardArt && !architecture && layout.trays.map((tray, cell) => layout.active[cell] &&
-            <RoundedRect key={cell} x={tray.x + tray.width * 0.06} y={tray.y + tray.height * 0.35}
-              width={tray.width * 0.88} height={tray.height * 0.47} r={5}
-              color="#735d43" style="stroke" strokeWidth={1} />)}
-          {stage >= 1 && (threat?.weather ?? weather) === 'lightning' && <Group opacity={ambient}>
-            <LightningGlass width={width} height={height} clock={clock} reducedMotion={reducedMotion} />
-          </Group>}
+          {glass && compositeWeather && skiaBackdrop && <AtmosphereBoundary key={weather}>
+            <Group clip={glass}>
+              <Group layer={<Paint><RuntimeShader source={compositeWeather} uniforms={weatherUniform} /></Paint>}>
+                <SkiaImage image={skiaBackdrop} x={0} y={0} width={width} height={height} fit="fill" sampling={sampling} />
+              </Group>
+            </Group>
+          </AtmosphereBoundary>}
+          {glass && weatherReady && stage >= 1 && ambientWeather === 'lightning' && <AtmosphereBoundary>
+            <Group clip={glass} opacity={ambient}>
+              <LightningGlass width={width} height={height} clock={clock} reducedMotion={reducedMotion} />
+            </Group>
+          </AtmosphereBoundary>}
           {vectorPlants && batch.length < layout.occupants.length && <Picture picture={vectorPlants} />}
           {!!batch.length && !showBundledPlants && (!vectorPlants || batch.length === layout.occupants.length) && image && <Group layer={live ? <Paint>
             <RuntimeShader source={live.pulse} uniforms={pulse} />
@@ -283,34 +349,33 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
               <SpriteAtlas key={index} image={image} batch={sprites} wind={wind} clock={clock} reducedMotion={reducedMotion} />)}
           </Group>}
         </Group>
-        {stage >= 1 && <>
-          {(!live || !skiaBackdrop) && weather !== 'clear' && <Fill color={bakedTint[weather]} opacity={ambient} />}
-          <Group opacity={ambient}>
-            <StormAtmosphere layout={layout} weather={threat?.weather ?? weather} wind={threat?.wind ?? wind}
-              width={width} height={height} clock={clock} reducedMotion={reducedMotion} />
-          </Group>
+        {glass && weatherReady && stage >= 1 && <>
+          {!compositeWeather && weather !== 'clear' && <Group clip={glass} opacity={ambient}>
+            <Fill color={bakedTint[weather]} />
+          </Group>}
+          <AtmosphereBoundary key={ambientWeather}>
+            <Group opacity={ambient} clip={glass}>
+              <StormAtmosphere layout={architectureLayout} weather={ambientWeather} wind={threat?.wind ?? wind}
+                width={width} height={height} clock={clock} reducedMotion={reducedMotion} />
+            </Group>
+          </AtmosphereBoundary>
         </>}
         {selected && <RoundedRect rect={Skia.RRectXY(Skia.XYWHRect(selected.x + 2, selected.y + 2,
           Math.max(1, selected.width - 4), Math.max(1, selected.height - 4)), 5, 5)} color="#f4ce8e" style="stroke" strokeWidth={1.5} />}
         {stage >= 2 && <Group opacity={glow}>
-          {(threat?.weather ?? weather) === 'aurora' && <AuroraVeil width={width} height={height}
-            clock={clock} reducedMotion={reducedMotion} />}
-          {threat && <ThreatEdge layout={layout} weather={threat.weather} wind={threat.wind} width={width} height={height} />}
+          {threat && <AtmosphereBoundary key={threat.weather}>
+            <ThreatEdge layout={architectureLayout} weather={threat.weather} wind={threat.wind} />
+          </AtmosphereBoundary>}
           {flash && <StrikeFlash key={flash.atMs} strike={flash} layout={layout} wind={wind} width={width} height={height}
             clock={clock} reducedMotion={reducedMotion} persistent={!!from && !!to} />}
           {from && to && <ElectricArc from={from} to={to} clock={clock} reducedMotion={reducedMotion} bridge={bridge || undefined} />}
         </Group>}
+        {!reducedMotion && stamps.map(stamp => <ResolveBurst key={stamp.cell} stamp={stamp} time={feedbackTime}
+          width={width} height={height} />)}
       </Canvas>
-      {pops?.map(pop => {
-        const bed = bedPoint(layout, pop.cell);
-        const plant = layout.cells[pop.cell];
-        const heartX = plant?.heart?.x ?? bed?.x;
-        const bridgeOffset = layout.columns === 2 && conducted && (pop.cell === conducted.fromCell || pop.cell === conducted.toCell)
-          ? (pop.cell === conducted.fromCell ? -1 : 1) * Math.sign((to?.x ?? 1) - (from?.x ?? 0)) * 54 : 0;
-        const anchor = bed && heartX !== undefined && { x: heartX + bridgeOffset, y: plant?.crownTop ?? bed.y };
-        return anchor && <AppraisalPop key={pop.id} pop={pop} anchor={anchor} width={width} height={height}
-          column={layout.columns === 4 ? layout.trays[pop.cell] : undefined} reducedMotion={reducedMotion} />;
-      })}
+      {positionedPops.map(({ pop, anchor, column }) => <AppraisalPop key={pop.id} pop={pop} anchor={anchor}
+        width={width} height={height} column={column} reducedMotion={reducedMotion} />)}
+      {stamps.map(stamp => <ResolveStamp key={stamp.cell} stamp={stamp} time={feedbackTime} />)}
       {onCellPress && Array.from({ length: layout.rows * layout.columns }, (_, cell) => {
         if (!layout.active[cell]) return null;
         const occupant = layout.cells[cell];
