@@ -4,8 +4,8 @@ import { HttpError } from '../errors.js';
 import type { AppDeps } from '../runtime.js';
 import type { FirstFrontRow, Transaction } from '../store/index.js';
 
-export type JarInput = { jarIndex: number; wind: Wind; handRevision: number };
-export type FirstFrontInput = JarInput & { discard?: boolean };
+export type JarInput = { jarIndex: number; wind: Wind; handRevision: number; discard?: boolean };
+export type FirstFrontInput = JarInput;
 
 /** Called once from the locked FTUE claim, alongside the original entitlements. */
 export async function grantFirstFront(tx: Transaction, deps: AppDeps, accountId: string, now: number) {

@@ -238,7 +238,7 @@ describe.each(['memory', 'pglite'] as const)('Wave 1A on %s', store => {
       expect((await sync()).garden.stormRacks).toEqual(racks);
       expect(returned.events.some((e: { topic: string }) => e.topic === 'garden.strike')).toBe(false);
       const fire = (handRevision: number, jarIndex: number, key = h.deps.ids.next()) =>
-        post('garden/storm-rack/fire', { day, rackNumber: 1, handRevision, jarIndex, wind: 'N' }, key);
+        post('garden/storm-rack/fire', { day, rackNumber: 1, handRevision, jarIndex, wind: 'N', discard: true }, key);
       const first = await fire(0, 1, 'bolt');
       expect(first.statusCode, first.body).toBe(200);
       expect(first.json()).toMatchObject({ storm: { source: 'jar', weather: 'lightning' },
@@ -258,6 +258,36 @@ describe.each(['memory', 'pglite'] as const)('Wave 1A on %s', store => {
       expect(later.garden.stormRacks).toHaveLength(1);
       expect(later.garden.stormRacks[0].jars).toHaveLength(5);
       expect((await fire(3, 0)).statusCode).toBe(409);
+    } finally { await h.close(); }
+  }, 30_000);
+
+  it('keeps every jar and the hand revision on an empty returning board unless explicitly discarded', async () => {
+    const h = await createHarness({ store, clock: raidClock() });
+    try {
+      const who = await h.guest();
+      const { post, sync } = client(h, who);
+      await epoch(h, h.clock.now(), 'clear');
+      await post('ftue/claim');
+      const { garden } = await sync();
+      expect((await post('garden/harvest', { plantId: garden.plants[0].plantId })).statusCode).toBe(200);
+      await h.store.transaction(tx => tx.update('first_front', who.accountId, {
+        hand: [], draw_index: FIRST_FRONT.deck.length, hand_revision: FIRST_FRONT.deck.length, completed_at: h.clock.now(),
+      }));
+      for (const weather of ['clear', 'aurora', 'lightning', 'frost'] as const) {
+        h.clock.advance(weatherEpochMs);
+        await epoch(h, h.clock.now(), weather);
+      }
+      const day = utcDay(h.clock.now());
+      const rack = { day, rackNumber: 1, jars: ['aurora', 'lightning', 'frost'], handRevision: 0 };
+      expect((await sync()).garden).toMatchObject({ plants: [], stormRacks: [rack] });
+      const input = { day, rackNumber: 1, handRevision: 0, jarIndex: 0, wind: 'N' };
+      const rejected = await post('garden/storm-rack/fire', input);
+      expect(rejected.statusCode, rejected.body).toBe(409);
+      expect(rejected.json()).toMatchObject({ error: { code: 'NO_ELIGIBLE_STRIKES' } });
+      expect((await sync()).garden.stormRacks).toEqual([rack]);
+      const discarded = await post('garden/storm-rack/fire', { ...input, discard: true });
+      expect(discarded.statusCode, discarded.body).toBe(200);
+      expect(discarded.json()).toMatchObject({ storm: { beats: [] }, stormRack: { handRevision: 1, jars: ['lightning', 'frost'] } });
     } finally { await h.close(); }
   }, 30_000);
   it('keeps all seven phases together when fern rain conducts lightning to a wet neighbor', async () => {

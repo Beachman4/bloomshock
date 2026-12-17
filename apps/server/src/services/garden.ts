@@ -378,12 +378,15 @@ async function fireJar(tx: Transaction, deps: AppDeps, garden: Garden,
   const seed = createHmac('sha256', deps.config.serverSecret).update('garden-jar\0')
     .update(JSON.stringify([id, ...identity])).digest('hex');
   const storm = { weather, wind: action.input.wind };
-  const discard = action.kind === 'first-front' && action.input.discard === true;
+  const discard = action.input.discard === true;
   const result = discard ? { board: garden.board, events: [] } : unleashJar(garden.board, storm, {
     ...liveStormOptions({ seed }, id, now), provenance, strikeGate: guardQueued(garden), openGardenArt: gardenArt(garden.plants),
   });
-  if (action.kind === 'first-front' && !discard && !result.events.some(event => event.kind === 'resolution')) {
-    throw new HttpError(409, 'NO_ELIGIBLE_STRIKES', 'Plant a Sprint Seed in the free bed, wait until it is ready, or choose another jar or wind.');
+  if (!discard && !result.events.some(event => event.kind === 'resolution')) {
+    const message = action.kind === 'first-front'
+      ? 'Plant a Sprint Seed in the free bed, wait until it is ready, or choose another jar or wind.'
+      : 'Wait for a plant to be ready, or choose another jar or wind.';
+    throw new HttpError(409, 'NO_ELIGIBLE_STRIKES', message);
   }
   const payload = await persistStorm(tx, deps, garden.account, garden.plants, result, now, {
     ...storm, source: 'jar', identity,

@@ -189,6 +189,10 @@ const scenes = [
     plants: [{ ...plant(8, 'ferric_lantern'), weightBucket: 'kg10' }, { ...plant(5, 'pearlstorm'), weightBucket: 'kg250' }],
     breakage: [{ cell: 8, bucket: 'kg10', mended: false }, { cell: 9, bucket: 'kg50', mended: false }, { cell: 10, bucket: 'kg50', mended: true },
       { cell: 5, bucket: 'kg250', mended: false }, { cell: 2, bucket: 'kg250', mended: true }] },
+  { name: 'breakage-bands-4x4', size: '4x4', width: 390, height: 520,
+    plants: [plant(1, 'pearlstorm'), plant(2, 'red_maw')],
+    breakage: [{ cell: 13, bucket: 'kg50', mended: false }, { cell: 9, bucket: 'kg250', mended: false },
+      { cell: 6, bucket: 'kg250', mended: true }] },
 ];
 
 for (const { name, size, width, height, weather, unlocked, plants = [], resolve, reducedMotion, breakage } of scenes) {

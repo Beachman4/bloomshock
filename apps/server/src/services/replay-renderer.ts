@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Config } from '../config.js';
 import { artHeight, artWidth, replayFrames } from './replay-art.js';
-import { appraisalTransitionFrames, interpolateAppraisal, replayFps, replayTimeline, type ReplayTimeline } from './replay-timeline.js';
+import { appraisalTransitionFrames, exportReplayTimeline, interpolateAppraisal, replayFps, type ReplayTimeline } from './replay-timeline.js';
 
 export const replayFilePattern = /^[A-Za-z0-9_-]{1,64}\.mp4(?![\s\S])/;
 export const replayMediaPath = '/v1/replays/media/';
@@ -46,17 +46,23 @@ async function videoFilters(directory: string, timeline: ReplayTimeline, waterma
     const start = timeline.cues[index - 1]?.frame ?? 0;
     const end = (timeline.cues[index]?.frame ?? timeline.frames) - 1;
     const visible = 'between(n,' + start + ',' + end + ')';
-    const weight = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(state.weightGrams / 1000);
     const heading = state.shattered ? 'Shattered' : state.latest?.outcome === 'intercepted' ? 'Shell saved it' : '';
-    await text(heading ? heading + '  /  ' + weight + ' kg' : weight + ' kg', 26, '0xd4b47e', 799, visible);
-    const previous = timeline.states[index - 1]?.appraisal ?? state.appraisal;
-    const transition = previous === state.appraisal ? 0 : appraisalTransitionFrames;
-    for (let frame = 0; frame < transition; frame++) {
-      const value = interpolateAppraisal(previous, state.appraisal, frame);
-      await text(value.toLocaleString('en-US') + ' \u2726', 59, '0xf0e5ce', 839, 'eq(n,' + (start + frame) + ')');
+    const weight = state.weightGrams === undefined ? '' :
+      new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(state.weightGrams / 1000) + ' kg';
+    if (heading || weight) await text([heading, weight].filter(Boolean).join('  /  '), 26, '0xd4b47e', 799, visible);
+    if (state.appraisal !== undefined) {
+      const previous = timeline.states[index - 1]?.appraisal ?? state.appraisal;
+      const transition = previous === state.appraisal ? 0 : appraisalTransitionFrames;
+      for (let frame = 0; frame < transition; frame++) {
+        const value = interpolateAppraisal(previous, state.appraisal, frame);
+        await text(value.toLocaleString('en-US') + ' \u2726', 59, '0xf0e5ce', 839, 'eq(n,' + (start + frame) + ')');
+      }
+      await text(state.appraisal.toLocaleString('en-US') + ' \u2726', 59, '0xf0e5ce', 839,
+        'between(n,' + (start + transition) + ',' + end + ')');
+    } else if (state.revealedGain !== undefined) {
+      const gain = state.revealedGain.toLocaleString('en-US', { signDisplay: 'always' });
+      await text(gain + ' \u2726', 59, '0xf0e5ce', 839, visible);
     }
-    await text(state.appraisal.toLocaleString('en-US') + ' \u2726', 59, '0xf0e5ce', 839,
-      'between(n,' + (start + transition) + ',' + end + ')');
     for (const [badge, reaction] of state.reactions.slice(-4).entries()) {
       const y = 922 + badge * 52;
       const color = reaction === state.latest?.reaction && state.latest.reactionClass === 'bad' ? '0x542d40' : '0x233e34';
@@ -111,7 +117,7 @@ export function createReplayRenderer(config: Config) {
     const filename = shareCode + '.mp4';
     if (!replayFilePattern.test(filename)) throw new Error('Invalid replay share code');
     signal.throwIfAborted();
-    const timeline = replayTimeline(strikeLog);
+    const timeline = exportReplayTimeline(strikeLog);
     const directory = await mkdtemp(join(storage, '.render-'));
     const temporary = join(storage, '.' + randomUUID() + '.mp4');
     try {

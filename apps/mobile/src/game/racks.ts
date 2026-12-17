@@ -110,11 +110,13 @@ function release(garden: LocalGarden, weather: StrikeWeather, wind: Wind, proven
       return 'apply';
     },
   });
-  if (provenance === 'first_front' && !result.events.some(event => event.kind === 'resolution')) {
-    throw new EngineError('NO_ELIGIBLE_STRIKES', 'This jar has no targets. Grow a Sprint Seed or turn the wind.');
+  if (!result.events.some(event => event.kind === 'resolution')) {
+    throw new EngineError('NO_ELIGIBLE_STRIKES', provenance === 'first_front'
+      ? 'This jar has no targets. Grow a Sprint Seed or turn the wind.'
+      : 'This jar has no targets. Grow a plant or turn the wind.');
   }
   // The replay log has no provenance, so a First Front jar would replay against the wrong plants.
-  const replayLog = provenance === 'ordinary' && result.events.some(event => event.kind === 'resolution')
+  const replayLog = provenance === 'ordinary'
     ? recordStrike(garden, { kind: 'bottle', atMs: now, weather, wind, seed }) : undefined;
   return applyStormLog({ ...garden, offline: { ...garden.offline, board: result.board }, ...(replayLog ? { replayLog } : {}) },
     { atMs: now, weather, wind, events: result.events });

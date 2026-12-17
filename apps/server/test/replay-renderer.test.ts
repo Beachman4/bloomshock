@@ -4,7 +4,7 @@ import { copyFile, mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import type { StrikeWeather } from '@bloomshock/engine';
+import type { GardenStormPayload, StrikeWeather } from '@bloomshock/engine';
 import type { ReplayStep, StrikeEventLog } from '../src/services/replay-log.js';
 import { loadConfig } from '../src/config.js';
 import { cleanReplayStorage, processReplayExports, requestReplayExport } from '../src/services/replay-exports.js';
@@ -258,6 +258,48 @@ it('keeps capabilities unavailable when storage is missing even with FFmpeg', as
     await rm(parent, { recursive: true });
   }
 });
+
+it.skipIf(!ffmpegAvailable)('exports the account-owned storm outcome as an MP4 without a strike log', async () => {
+  const storage = await mkdtemp(join(tmpdir(), 'replay-online-'));
+  const config = loadConfig({ NODE_ENV: 'test', REPLAY_STORAGE_DIR: storage });
+  const h = await createHarness({ store: 'pglite', overrides: { config, replayRenderer: createReplayRenderer(config) } });
+  try {
+    const who = await h.guest();
+    const other = await h.guest();
+    const specimen = { plantId: 'orchid', cells: [0], artId: 'stormvein_orchid', strikes: ['aurora', 'rain', 'frost'] } as const;
+    const storm: GardenStormPayload = {
+      version: 2, stormId: 'a'.repeat(64), resolvedAtMs: h.clock.now(), weather: 'lightning', wind: 'N', source: 'jar',
+      rows: 2, columns: 2, preShatterSnapshots: [specimen], preStormSnapshots: [specimen], settlements: [],
+      beats: [{ phase: 7, kind: 'resolution', cell: 0, weather: 'lightning', depth: 4, reaction: 'conducted',
+        reactionClass: 'bad', shatterProbability: 0.6, outcome: 'shattered' }],
+    };
+    await h.store.transaction(tx => tx.insert('garden_replays', { account_id: who.accountId, replay: storm }));
+    const root = '/v1/replays/export';
+    const payload = { stormId: storm.stormId };
+    const post = (guest = who, body: object = payload) => h.authed(guest, { method: 'POST', url: root, payload: body });
+    expect((await h.app.inject({ method: 'POST', url: root, payload })).statusCode).toBe(401);
+    expect((await post(other)).statusCode).toBe(404);
+    expect((await post(who, { ...payload, strikeLog })).statusCode).toBe(400);
+    expect((await post(who, { strikeLog: JSON.stringify({ gardenStorm: storm }) })).statusCode).toBe(400);
+    const request = await post();
+    expect(request.statusCode, request.body).toBe(200);
+    const { jobId, shareCode } = request.json();
+    await h.store.transaction(tx => tx.update('garden_replays', who.accountId, { replay: { ...storm, stormId: 'b'.repeat(64) } }));
+    expect((await post()).json()).toMatchObject({ jobId, shareCode, status: 'queued' });
+    await processReplayExports(h.deps);
+    const status = await h.authed(who, { method: 'GET', url: root + '/' + jobId });
+    expect(status.json()).toMatchObject({ status: 'ready', downloadUrl: config.publicBaseUrl + '/v1/replays/media/' + shareCode + '.mp4' });
+    const view = (await h.app.inject('/v1/replays/' + shareCode)).json();
+    expect(view).toMatchObject({ outcome: 'shatter', speciesId: 'stormvein_orchid', strikes: ['lightning'], reactions: ['conducted'] });
+    expect(view).not.toHaveProperty('weightGrams');
+    const mp4 = await h.app.inject({ url: '/v1/replays/media/' + shareCode + '.mp4', headers: { range: 'bytes=4-7' } });
+    expect(mp4.statusCode).toBe(206);
+    expect(mp4.rawPayload.toString('ascii')).toBe('ftyp');
+  } finally {
+    await h.close();
+    await rm(storage, { recursive: true, force: true });
+  }
+}, 30_000);
 
 it.skipIf(!ffmpegAvailable)(ffmpegAvailable ? 'renders and serves a real FFmpeg export' : 'renders and serves a real export (FFmpeg is not on PATH)', async () => {
   const storage = await mkdtemp(join(tmpdir(), 'replay-integration-'));

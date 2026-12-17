@@ -37,7 +37,7 @@ export function AppraisalPop({ pop, anchor, width, height, column, reducedMotion
 /** Running total for the cascade. It only counts gains the weight reveal already allows. */
 export function CascadeTotal({ total }: { total: number }) {
   const amount = total.toLocaleString();
-  return <Animated.Text pointerEvents="none" accessible accessibilityLabel={`Storm total, plus ${amount} Trophy Appraisal`}
+  return <Animated.Text pointerEvents="none" accessible accessibilityLabel={`Storm total, plus ${amount} Trophy value`}
     maxFontSizeMultiplier={1.3} numberOfLines={1} style={styles.total}>{'✦ +' + amount}</Animated.Text>;
 }
 

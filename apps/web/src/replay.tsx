@@ -138,8 +138,8 @@ export function Replay({ code }: { code: string }) {
       <h1>{data.speciesName}</h1>
       {data.ownerName && <p>Grown by {data.ownerName}</p>}
       <dl className="measurements">
-        <div><dt>Trophy value</dt><dd>{CURRENCIES.appraisal.glyph} {data.appraisal.toLocaleString('en-US')}</dd></div>
-        <div><dt>Weight</dt><dd>{(data.weightGrams / 1_000).toLocaleString('en-US', { maximumFractionDigits: 3 })} kg</dd></div>
+        {data.appraisal !== undefined && <div><dt>Trophy value</dt><dd>{CURRENCIES.appraisal.glyph} {data.appraisal.toLocaleString('en-US')}</dd></div>}
+        {data.weightGrams !== undefined && <div><dt>Weight</dt><dd>{(data.weightGrams / 1_000).toLocaleString('en-US', { maximumFractionDigits: 3 })} kg</dd></div>}
         <div><dt>Rank</dt><dd>{data.rank ? '#' + data.rank.position + ' of ' + data.rank.entrants.toLocaleString('en-US') : 'Not ranked'}</dd>
           {data.rank && <small>{data.rank.scope}</small>}</div>
       </dl>

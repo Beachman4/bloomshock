@@ -1,6 +1,7 @@
 import { DAILY_STORM } from '@bloomshock/engine';
 import type { StormDecision, TrayPlacement } from '@bloomshock/engine';
 import { requireAuth } from '../auth.js';
+import { forwardAttestation, type AttestationEvidence } from '../services/attestation.js';
 import { rankedDevice, revealStorm, shareStorm, stormAttempt, stormLeaderboard, yesterdayStorm } from '../services/daily-storm.js';
 import type { RoutePlugin } from './types.js';
 
@@ -11,6 +12,26 @@ const day = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
 const queryDay = { type: 'string', pattern: '^(0|[1-9][0-9]{0,9})$' };
 
 export const dailyStormRoutes: RoutePlugin = async (app, { deps }) => {
+  for (const url of ['/v1/attestation/challenge', '/v1/daily-storm/attestation/challenge']) {
+    app.post(url, async (request, reply) => {
+      requireAuth(request);
+      reply.header('Cache-Control', 'private, no-store');
+      return { challenge: await forwardAttestation(deps, request.headers.authorization!) };
+    });
+  }
+  for (const url of ['/v1/attestation/exchange', '/v1/daily-storm/attestation']) {
+    app.post<{ Body: AttestationEvidence }>(url, {
+      schema: { body: { type: 'object', additionalProperties: false, required: ['platform', 'challenge', 'integrityToken'],
+        properties: { platform: { const: 'android' }, challenge: { type: 'string', minLength: 1, maxLength: 512 },
+          integrityToken: { type: 'string', minLength: 1, maxLength: 32_768 } } } },
+    }, async (request, reply) => {
+      const account = requireAuth(request);
+      const attestation = await forwardAttestation(deps, request.headers.authorization!, request.body);
+      await rankedDevice(deps, account.id, attestation);
+      reply.header('Cache-Control', 'private, no-store');
+      return { attestation };
+    });
+  }
   app.post<{ Body: { mode?: 'ranked' | 'practice'; day?: number; attestation?: string; entryTicket?: string } }>('/v1/daily-storm/reveal', {
     preValidation: async request => { if (request.body === undefined) request.body = {}; },
     schema: { body: { type: 'object', additionalProperties: false, properties: { mode: { enum: ['ranked', 'practice'] }, day,

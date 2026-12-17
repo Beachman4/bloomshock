@@ -85,7 +85,8 @@ export function boardScene(size: BoardSize, width: number, height: number, occup
     const lip = stage.y + stage.s * 0.91;
     const floor = stage.depth === 0 ? height * (close ? 0.94 : 0.98)
       : Math.min(height * 0.95, lip + stage.s * 0.55);
-    return [{ cells, x, right, lip, floor, size: stage.s, depth: stage.depth }];
+    const apron = stage.s * (columns === 4 ? 0.15 : 0.10);
+    return [{ cells, x, right, lip, floor, apron, size: stage.s, depth: stage.depth }];
   });
   const logical = createBoardLayout(size, { cellSize, gap }, occupants.map((occupant, index) => ({
     id: occupant.id, cellId: occupant.cellId, footprint: occupant.footprint ?? (occupant.kind === 'titan' ? 2 : 1),
@@ -134,10 +135,6 @@ export function boardScene(size: BoardSize, width: number, height: number, occup
 }
 
 export type BoardScene = ReturnType<typeof boardScene>;
-
-export function benchApron(bench: BoardScene['benches'][number], columns: number) {
-  return bench.size * (columns === 4 ? 0.15 : 0.10);
-}
 
 export function tierMounts(benches: BoardScene['benches']) {
   return benches.flatMap((upper, index) => {

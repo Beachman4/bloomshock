@@ -8,9 +8,13 @@ process.env.EXPO_NO_METRO_WORKSPACE_ROOT = '1';
 const backgroundColor = '#0A0D10';
 const host = new URL(process.env.EXPO_PUBLIC_WEB_BASE_URL?.trim() || 'https://bloomshock.the9grounds.com').hostname;
 const identifier = 'com.the9grounds.bloomshock';
-const testerBuild = process.env.BLOOMSHOCK_TESTER_SIGNING === '1';
-const storeBuild = process.env.APP_ENV === 'production' || process.env.EAS_BUILD_PROFILE === 'production' ||
-  (process.env.NODE_ENV === 'production' && !testerBuild);
+const debugSigning = process.env.BLOOMSHOCK_TESTER_SIGNING === '1';
+const testerBuild = process.env.BLOOMSHOCK_TESTER_BUILD === undefined
+  ? debugSigning : process.env.BLOOMSHOCK_TESTER_BUILD === '1';
+const testerMarker = testerBuild && (process.env.EXPO_PUBLIC_TESTER_MARKER?.trim() || process.env.BLOOMSHOCK_TESTER_BUILD_MARKER?.trim());
+const testerApiUrl = testerMarker && process.env.EXPO_PUBLIC_API_URL?.trim();
+const storeBuild = !testerBuild && !debugSigning && (process.env.APP_ENV === 'production' ||
+  process.env.EAS_BUILD_PROFILE === 'production' || process.env.NODE_ENV === 'production');
 const androidAppId = (process.env.ADMOB_ANDROID_APP_ID || process.env.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID)?.trim();
 const iosAppId = (process.env.ADMOB_IOS_APP_ID || process.env.EXPO_PUBLIC_ADMOB_IOS_APP_ID)?.trim();
 
@@ -49,8 +53,9 @@ const config: ExpoConfig = {
   icon: './assets/icon.png',
   // expo-constants serializes fresh public config during each Android Gradle build.
   extra: {
-    bloomshockTesterBuild: testerBuild && !storeBuild,
-    ...(testerBuild && !storeBuild ? { bloomshockTesterMarker: process.env.BLOOMSHOCK_TESTER_BUILD_MARKER?.trim() } : {}),
+    bloomshockTesterBuild: testerBuild,
+    ...(testerMarker ? { bloomshockTesterMarker: testerMarker } : {}),
+    ...(testerApiUrl ? { bloomshockTesterApiUrl: testerApiUrl } : {}),
   },
   ios: {
     bundleIdentifier: identifier,

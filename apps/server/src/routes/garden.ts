@@ -50,7 +50,7 @@ export const gardenRoutes: RoutePlugin = async (app, { deps }) => {
   });
   app.post<{ Body: WithKey & RackInput }>('/v1/garden/storm-rack/fire', {
     schema: economicalBody({
-      ...jar, jarIndex: { ...natural, maximum: STORM_RACK.maxJars - 1 }, day: natural,
+      ...jar, jarIndex: { ...natural, maximum: STORM_RACK.maxJars - 1 }, day: natural, discard: { type: 'boolean' },
       rackNumber: { type: 'integer', minimum: 1, maximum: STORM_RACK.racksPerUtcDay },
     }, [...Object.keys(jar), 'day', 'rackNumber']),
   }, async (request, reply) => {

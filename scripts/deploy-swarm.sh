@@ -176,7 +176,8 @@ echo "[bloomshock] Building bloomshock-api:${IMAGE_TAG}..."
 docker build -f Dockerfile.api -t "bloomshock-api:${IMAGE_TAG}" -t "bloomshock-api:latest" .
 
 echo "[bloomshock] Building bloomshock-web:${IMAGE_TAG}..."
-docker build -f Dockerfile.web --build-arg VITE_ONELINK_URL -t "bloomshock-web:${IMAGE_TAG}" -t "bloomshock-web:latest" .
+docker build -f Dockerfile.web --build-arg VITE_ONELINK_URL --build-arg VITE_PLAY_STORE_URL --build-arg VITE_APP_STORE_URL \
+  -t "bloomshock-web:${IMAGE_TAG}" -t "bloomshock-web:latest" .
 
 # 4. Deploy Swarm stack
 echo "[bloomshock] Deploying Docker Swarm stack '${STACK_NAME}' (IMAGE_TAG=${IMAGE_TAG})..."

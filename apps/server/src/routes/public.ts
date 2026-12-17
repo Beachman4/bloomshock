@@ -60,9 +60,9 @@ export const publicRoutes: RoutePlugin = async (app, { deps }) => {
     reply.header('Cache-Control', 'private, no-store');
     return publicReplay(deps, request.params.code, request.account?.id);
   });
-  app.post<{ Body: Record<string, unknown> }>('/v1/telemetry/web', {
+  for (const url of ['/v1/telemetry/web', '/v1/public/web-events']) app.post<{ Body: Record<string, unknown> }>(url, {
     schema: { body: { type: 'object', additionalProperties: false, required: ['anon_web_id', 'share_code', 'artifact_type', 'channel', 'event'],
-      properties: { anon_web_id: code, share_code: code, artifact_type: { enum: ['sos', 'replay', 'daily_storm'] },
+      properties: { anon_web_id: code, share_code: code, artifact_type: { enum: ['sos', 'replay', 'daily_storm', 'hold_dare', 'invite'] },
         channel: { const: 'web' }, event: { type: 'string', maxLength: 40 }, properties: { type: 'object' },
         ts_ms: { type: 'number' } } } },
   }, async (request, reply) => {

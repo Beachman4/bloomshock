@@ -57,9 +57,9 @@ All local balances, plants, trophies and shop stock are demo data. Use `src/ui`'
 
 ### Tester builds, install campaigns, and ranked proof
 
-- Set `BLOOMSHOCK_TESTER_BUILD_MARKER` to the API’s `TESTER_BUILD_TOKEN` for tester builds. The app uses a separate guest identity and requires the server to confirm `internalTest: true` before online play.
-- Players opt into install campaign reporting under **Settings → Display and privacy → Share install campaign**. The app sends the campaign and channel from an Android Play Install Referrer or a qualifying launch link. Verify acquisition with a Play-distributed clean install.
-- For Android ranked attestation, set `EXPO_PUBLIC_PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER` to the Cloud project linked in Play Console. Route authenticated `POST /v1/daily-storm/attestation/challenge` and `POST /v1/daily-storm/attestation` on the API origin to the verification gateway. The first response supplies `{ challenge }`. The second receives `{ platform: "android", challenge, integrityToken }` and returns `{ attestation }` after verifying the SHA-256 challenge digest from Play Integrity. Configure that gateway to sign assertions with the API’s `DAILY_STORM_ATTESTATION_SECRET` before requiring ranked proof.
+- For Firebase tester APKs, set `EXPO_PUBLIC_TESTER_MARKER` to the target API’s `TESTER_BUILD_TOKEN` and set `EXPO_PUBLIC_API_URL` to that API’s origin. The app uses a separate guest identity and requires the server to confirm `internalTest: true` before online play.
+- The app reports campaign and channel from Android Play Install Referrer by default. Players can turn it off under **Settings → Display and privacy → Share install campaign**. Qualifying launch links require an explicitly enabled setting. Set `EXPO_PUBLIC_INSTALL_ATTRIBUTION_POLICY=opt-in` where consent is required before reporting, or `disabled` to turn off reporting entirely. Verify acquisition with a Play-distributed clean install.
+- For Android ranked attestation, set `EXPO_PUBLIC_PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER` to the Cloud project linked in Play Console. The app sends authenticated requests to `POST /v1/attestation/challenge` and `POST /v1/attestation/exchange`. The first response supplies `{ challenge }`. The second receives `{ platform: "android", challenge, integrityToken }` and returns `{ attestation }` after verifying the SHA-256 challenge digest from Play Integrity. Configure the verifier and the API’s `DAILY_STORM_ATTESTATION_SECRET` before requiring ranked proof.
 
 ## Rewarded ads
 
@@ -76,13 +76,13 @@ Store builds require production app IDs and distinct rewarded unit IDs for the s
 
 List the same units under their placement keys in the server's `ADMOB_AD_UNIT_MAP`. When publishing both platforms, put the Android and iOS units in an array under each key.
 
-For `scripts/build-android.cjs --debug`, `BLOOMSHOCK_TESTER_SIGNING=1` sets `extra.bloomshockTesterBuild` in the embedded Expo config. The Expo Constants Gradle task evaluates `app.config.ts` on every build, including when native prebuild is skipped. The adapter reads it through `Constants.expoConfig`. The store build script clears the flag. Development bundles and tester APKs can use Google's Android sample unit `ca-app-pub-3940256099942544/5224354917` or iOS sample unit `ca-app-pub-3940256099942544/1712485313` for placements without a usable production unit. Each platform has one shared sample unit and the hook reports whether the requested placement uses it.
+The Android build script sets `BLOOMSHOCK_TESTER_BUILD` independently of the signing key. The Expo Constants Gradle task evaluates `app.config.ts` on every build, including when native prebuild is skipped. The adapter reads the embedded tester flag, marker and API origin through `Constants.expoConfig`. Development bundles and tester APKs can use Google's Android sample unit `ca-app-pub-3940256099942544/5224354917` or iOS sample unit `ca-app-pub-3940256099942544/1712485313` for placements without a usable production unit. Each platform has one shared sample unit and the hook reports whether the requested placement uses it.
 
 ## MP4 replay worker
 
-The authenticated adapter first sends `GET /v1/replays/export/capabilities`. A worker deployment should return `{ "available": true }` or `{ "available": false, "reason": "…" }`. The current server has no capability route, which the app displays as unavailable.
+The authenticated adapter first sends `GET /v1/replays/export/capabilities` to check whether the server can render a video.
 
-When enabled, the adapter posts `ReplayRenderRequest` to `POST /v1/replays/export` using the player's bearer session. The body contains `strikeLog`, `fps`, `width`, `height`, `frames`, `peakBytesExclusive`, `videoCodec` and `audioCodec`. The endpoint returns `{ "uri": "https://…", "width": 720, "height": 1280, "fps": 30 }` once the MP4 is ready. The client opens the returned HTTPS video URL.
+When enabled, the adapter posts `{ stormId }` for an online replay or a `ReplayRenderRequest` containing the encoded strike log and render parameters to `POST /v1/replays/export`. It polls queued jobs using the player's bearer session and opens the resulting 720×1280 MP4 URL.
 
 ## Screen handoff
 

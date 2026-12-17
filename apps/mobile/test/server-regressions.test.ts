@@ -11,7 +11,7 @@ import { createLocalGarden, type GardenAction } from '../src/game/local-garden';
 import { saveDemo } from '../src/game/persistence';
 import { createGardenStore, selectEpicSelector, selectFirstFront, selectForecast, selectPrompt, selectSeeds, selectSuncoins, type GardenStore } from '../src/game/store';
 import { ApiClient, record, type HttpFetch } from '../src/net/api';
-import { attributionConsentKey, createInstallAttribution } from '../src/net/attribution';
+import { createInstallAttribution } from '../src/net/attribution';
 import { createCosmeticsSync, decodeCosmetics } from '../src/net/cosmetics';
 import { ServerClock } from '../src/net/clock';
 import { createTelemetryDelivery, createTelemetryQueue } from '../src/net/telemetry';
@@ -93,11 +93,10 @@ async function fixture(testerBuildToken?: string) {
 }
 
 describe('mobile against the Fastify memory server', () => {
-  it('posts the consented install campaign after guest auth and before the first profile read', async () => {
+  it('posts the Play install campaign by default after guest auth and before the first profile read', async () => {
     const f = await fixture();
     try {
       f.finishDemo();
-      f.storage.set(attributionConsentKey, '1');
       const api = f.client();
       const install = createInstallAttribution({ api, storage: f.storage, provider: {
         readReferrer: async () => 'utm_campaign=Winter+Garden&utm_source=tiktok&utm_content=unshared',
@@ -117,7 +116,7 @@ describe('mobile against the Fastify memory server', () => {
     const f = await fixture(marker);
     try {
       const deviceKey = 'same-physical-device'.padEnd(32, 'a');
-      const tester = await f.client().guest(deviceKey, undefined, 0, { marker });
+      const tester = await f.client().guest(deviceKey, undefined, 0, { marker: ' ' + marker + ' ' });
       const production = await f.client().guest(deviceKey, undefined, 0);
       expect(tester.internalTest).toBe(true);
       expect(production.internalTest).toBe(false);

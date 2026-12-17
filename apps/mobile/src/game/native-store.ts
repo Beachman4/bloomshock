@@ -11,21 +11,24 @@ import { clearSecureGuestKey, secureGuestKey, storage } from '../platform/native
 import { nativeInstallAttribution, nativeRankedProof } from '../platform/device-proof';
 import { createGardenStore, type GardenStore } from './store';
 
+const extra = Constants.expoConfig?.extra;
+const testerBuild = extra?.bloomshockTesterBuild === true
+  ? { ...(typeof extra.bloomshockTesterMarker === 'string' ? { marker: extra.bloomshockTesterMarker } : {}) }
+  : undefined;
+const testerApiUrl = testerBuild && typeof extra?.bloomshockTesterApiUrl === 'string' ? extra.bloomshockTesterApiUrl : undefined;
 export const serverClock = new ServerClock(Date.now);
-export const api = new ApiClient(serverClock);
+export const api = new ApiClient(serverClock, testerApiUrl);
 export const cosmetics = createCosmeticsSync(storage, api);
 export const installAttribution = nativeInstallAttribution(api);
 export const rankedDeviceProof = nativeRankedProof(api);
 export const telemetry = createTelemetryQueue(storage);
-const extra = Constants.expoConfig?.extra;
-const testerMarker = typeof extra?.bloomshockTesterMarker === 'string' ? extra.bloomshockTesterMarker : undefined;
 export const gardenStore = createGardenStore({
   deps: { now: Date.now, random: Math.random, id: randomUUID, utcOffsetMinutes: atMs => -new Date(atMs).getTimezoneOffset() },
   storage,
   guestKey: secureGuestKey,
   clearGuestKey: clearSecureGuestKey,
   api,
-  ...(extra?.bloomshockTesterBuild === true ? { testerBuild: testerMarker ? { marker: testerMarker } : {} } : {}),
+  ...(testerBuild ? { testerBuild } : {}),
   syncInstallAttribution: account => installAttribution.sync(account),
   syncCosmetics: (account, profile) => { void cosmetics.sync(account, profile); },
   enqueueTelemetry: (event, once) => telemetry.enqueue(event, 'server', once),

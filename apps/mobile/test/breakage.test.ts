@@ -66,6 +66,40 @@ describe('breakage and gold seams', () => {
     expect([rain('kg250', true), rain('kg50', false)]).toEqual(['', '']);
   });
 
+  it.each([
+    ['2x2', 360, 590], ['3x4', 385, 464], ['4x4', 390, 520], ['4x4', 336, 238],
+  ] as const)('keeps every %s fracture within the apron or above the top tray', (size, width, height) => {
+    const layout = boardScene(size, width, height, []);
+    const points = (path: string) => Array.from(path.matchAll(/[ML]([\d.-]+) ([\d.-]+)/g),
+      match => ({ x: Number(match[1]), y: Number(match[2]) }));
+    const topTray = Math.min(...layout.trays.map(tray => tray.y));
+    for (const bench of layout.benches) {
+      for (const cell of bench.cells) {
+        const open = breakageArt({ cell, bucket: 'kg250', mended: false }, layout, width, height)!;
+        const mended = breakageArt({ cell, bucket: 'kg250', mended: true }, layout, width, height);
+        expect(mended).toEqual(open);
+        const slab = open.bench!;
+        expect(slab.bounds).toEqual({ x: bench.x, y: bench.lip, width: bench.right - bench.x, height: bench.apron });
+        for (const { x, y } of points(slab.gap + slab.cracks)) {
+          expect(x).toBeGreaterThan(bench.x);
+          expect(x).toBeLessThan(bench.right);
+          expect(y).toBeGreaterThan(bench.lip);
+          expect(y).toBeLessThan(bench.lip + bench.apron);
+        }
+        const roof = open.roof!;
+        expect(roof).toBeDefined();
+        expect(roof.opening.split('Z')).toHaveLength(3);
+        expect(roof.shards).toHaveLength(4);
+        for (const { x, y } of points(roof.opening + roof.edges + roof.seams + roof.shards.join(''))) {
+          expect(x).toBeGreaterThan(0);
+          expect(x).toBeLessThan(width);
+          expect(y).toBeGreaterThan(0);
+          expect(y).toBeLessThan(topTray);
+        }
+      }
+    }
+  });
+
   it('gives each state its own short cache key', () => {
     const item = { cell: 1, bucket: 'kg250', mended: false } as const;
     expect(breakageKey([])).toBe('');

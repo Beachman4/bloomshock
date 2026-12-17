@@ -1,16 +1,21 @@
-import { Skia, type SkCanvas } from '@shopify/react-native-skia';
+import { ClipOp, Skia, type SkCanvas } from '@shopify/react-native-skia';
 import { colors } from '../theme';
 import { loadArtPaths } from '../platform/art';
 import { drawRecipe } from './artwork';
 import { breakageArt } from './breakage';
 import { archTransform, archViewBox } from './glass-mask';
 import { drawClosedBed, drawIvy, drawShelf, drawTierSupports, scenery } from './scenery';
-import { benchApron, type BoardScene } from './scene';
+import type { BoardScene } from './scene';
 import { artRecipe } from './species';
 import { drawWing, drawWingTrim } from './wing-art';
 
 export function drawArchitecture(canvas: SkCanvas, width: number, height: number, layout: BoardScene,
   descriptors: Awaited<ReturnType<typeof loadArtPaths>>) {
+  const damage = layout.breakage.flatMap(item => {
+    const art = breakageArt(item, layout, width, height);
+    return art ? [{ art, cell: item.cell, mended: item.mended, scale: Math.max(1, layout.trays[item.cell]!.width * 0.013) }] : [];
+  }).sort((a, b) => Number(b.mended) - Number(a.mended));
+  const roofDamage = new Map(damage.filter(item => item.art.roof).map(item => [item.cell % layout.columns, item]));
   const drawAt = (id: string, tx: number, ty: number, sx: number, sy = sx) => {
     canvas.save();
     canvas.translate(tx, ty);
@@ -36,10 +41,41 @@ export function drawArchitecture(canvas: SkCanvas, width: number, height: number
     if (layout.wing) drawWing(canvas, width, height, layout.archScale, layout.wing);
     oval(width / 2, height * 0.73, width * 0.54, height * 0.43,
       [layout.close ? '#e5a45654' : '#bea36d28', '#b58c4c1b', '#b58c4c00']);
+    const mx = width / 2;
+    const lamp = height * 0.145;
     if (layout.close) {
-      const mx = width / 2;
-      const lamp = height * 0.145;
       oval(mx, lamp + 25, width * 0.46, height * 0.28, ['#eebc6869', '#b4803a22', '#b4803a00']);
+    }
+    for (const { art: { roof }, mended, scale } of roofDamage.values()) {
+      if (!roof) continue;
+      const { opening, edges, seams, shards, top, bottom, mouth } = roof;
+      if (mended) {
+        path(opening, '#91b8b71c', 0, [top, bottom, ['#779e9a2f', '#263a431b']]);
+        path(seams, '#49311f', scale * 1.55);
+        path(seams, '#c99852', scale * 0.85);
+        path(seams, '#ffdd9b9e', scale * 0.33);
+        continue;
+      }
+      path(opening, '#0b1622', 0, [top, bottom, ['#0b1622', '#1a2d3d']]);
+      const aperture = Skia.Path.MakeFromSVGString(opening)!;
+      canvas.save();
+      canvas.clipPath(aperture, ClipOp.Intersect, true);
+      const x = (mouth.left + mouth.right) / 2;
+      const y = top + (bottom - top) * 0.6;
+      oval(x, y, width * 0.17, (bottom - top) * 0.23, ['#769fbe72', '#4b75983d', '#4b759800']);
+      oval(x - width * 0.045, y - (bottom - top) * 0.12, width * 0.18, (bottom - top) * 0.10,
+        ['#0b1420d9', '#0b142073', '#0b142000']);
+      oval(x + width * 0.06, y + (bottom - top) * 0.17, width * 0.16, (bottom - top) * 0.12,
+        ['#101d2bb5', '#101d2b64', '#101d2b00']);
+      for (const shard of shards) {
+        path(shard, '#7ea4b754', 0, [top, bottom, ['#98bbcb8e', '#46667542', '#98bbcb38']]);
+        path(shard, '#a9d1e28f', scale * 0.55);
+      }
+      canvas.restore();
+      aperture.dispose();
+      path(edges, '#c2e3ee9c', scale * 0.68);
+    }
+    if (layout.close) {
       oval(mx, lamp, 45, 52, ['#ffc874b0', '#e9a04527', '#e9a04500']);
       path(`M${mx} ${height * 0.07}V${lamp - 13}m-12 6 12-7 12 7-3 17h-18Z`, '#594437', 1.6);
       path(`M${mx - 8} ${lamp - 6}h16l-2 14h-12Z`, '#ffe4a4', 0, [lamp - 6, lamp + 8, ['#ffedb4', '#c46a2b']]);
@@ -50,9 +86,8 @@ export function drawArchitecture(canvas: SkCanvas, width: number, height: number
     oval(width / 2, height * 0.53, width * 0.60, height * 0.68, ['#030b0a00', '#030b0a00', '#030b0aad']);
     if (layout.columns === 4) drawTierSupports(canvas, layout.benches);
     for (const bench of layout.benches) {
-      const { x, right, lip, floor, depth, size: s } = bench;
+      const { x, right, lip, floor, depth, apron: slab, size: s } = bench;
       const w = right - x;
-      const slab = benchApron(bench, layout.columns);
       const rear = lip - s * 0.51;
       const taper = s * 0.20;
       const brass = ['#3d2b21', '#b68950', '#705033', '#251c19'];
@@ -83,42 +118,29 @@ export function drawArchitecture(canvas: SkCanvas, width: number, height: number
           [depth > 1 ? '#102c4160' : '#102c413e', '#102c4130', '#102c4100']);
       }
     }
-  });
-  drawBreakage(canvas, width, height, layout);
-  const { left, sx, sy } = archTransform(width, height, layout.archScale);
-  drawAt('conservatory_arch', left, 0, sx * archViewBox.height, sy * archViewBox.height);
-  if (layout.wing) drawWingTrim(canvas, width, height, layout.archScale, layout.wing);
-}
-
-/** Baked into the board image, so damage and gold seams cost nothing per frame. */
-function drawBreakage(canvas: SkCanvas, width: number, height: number, layout: BoardScene) {
-  if (!layout.breakage.length) return;
-  scenery(canvas, ({ path }) => {
-    const line = (data: string, mended: boolean, scale: number, open = '#070908') => {
+    const line = (data: string, mended: boolean, scale: number) => {
       if (mended) {
         path(data, '#ffd98a66', scale * 3.4, undefined, scale * 1.4);
         path(data, '#e2ab48', scale * 1.5);
         path(data, '#fff0bd', scale * 0.5);
       } else {
-        path(data, open, scale * 1.8);
+        path(data, '#070908', scale * 1.8);
         path(data, '#e8dcc070', scale * 0.45);
       }
     };
-    for (const item of layout.breakage) {
-      const art = breakageArt(item, layout, width, height);
-      if (!art) continue;
-      const scale = Math.max(1, layout.trays[item.cell]!.width * 0.013);
-      line(art.tray, item.mended, scale);
+    for (const { art, mended, scale } of damage) {
+      line(art.tray, mended, scale);
       if (art.bench) {
-        if (!item.mended) path(art.bench.gap, '#050706');
-        line(art.bench.cracks, item.mended, scale * 1.25);
-      }
-      if (art.roof) {
-        path(art.roof.hole, item.mended ? '#8fb9b41f' : '#04070bf2');
-        line(art.roof.cracks, item.mended, scale, '#c9e3ea9c');
-        if (item.mended) line(art.roof.hole, true, scale);
-        else path(art.roof.hole, '#def3f8c8', scale);
+        const { x, y, width, height } = art.bench.bounds;
+        canvas.save();
+        canvas.clipRect(Skia.XYWHRect(x, y, width, height), ClipOp.Intersect, true);
+        if (!mended) path(art.bench.gap, '#050706');
+        line(art.bench.cracks, mended, scale * 1.25);
+        canvas.restore();
       }
     }
   });
+  const { left, sx, sy } = archTransform(width, height, layout.archScale);
+  drawAt('conservatory_arch', left, 0, sx * archViewBox.height, sy * archViewBox.height);
+  if (layout.wing) drawWingTrim(canvas, width, height, layout.archScale, layout.wing);
 }

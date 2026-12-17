@@ -184,12 +184,13 @@ export class ApiClient {
 
   async guest(deviceKey: string, signal?: AbortSignal, utcOffsetMinutes = -new Date(this.clock.wallTime()).getTimezoneOffset(),
     testerBuild?: { readonly marker?: string }) {
+    const marker = testerBuild?.marker?.trim();
     const testerUnavailable = () => new ApiError(403, 'TESTER_IDENTITY_REQUIRED',
       'Online play needs an API that recognizes this tester build.');
-    if (testerBuild && !testerBuild.marker) throw testerUnavailable();
+    if (testerBuild && !marker) throw testerUnavailable();
     const session = await this.request('/v1/auth/guest', decodeGuest, {
       method: 'POST', body: { deviceKey: testerBuild ? 'tester:' + deviceKey : deviceKey, utcOffsetMinutes },
-      ...(testerBuild?.marker ? { headers: { 'X-Bloomshock-Tester-Build': testerBuild.marker } } : {}),
+      ...(marker ? { headers: { 'X-Bloomshock-Tester-Build': marker } } : {}),
       ...(signal ? { signal } : {}),
     });
     if (testerBuild && session.internalTest !== true) throw testerUnavailable();

@@ -1,7 +1,7 @@
 import { FillType, PathOp, Skia, StrokeCap, StrokeJoin, type SkPath } from '@shopify/react-native-skia';
 import type { PathDescriptor } from '@bloomshock/art-pipeline';
 import { pathCommands } from './artwork';
-import { benchApron, tierMounts, type BoardScene } from './scene';
+import { tierMounts, type BoardScene } from './scene';
 import { artRecipe } from './species';
 import { wingIronwork } from './wing-ironwork';
 
@@ -50,7 +50,7 @@ export function glassWeatherMask(layout: BoardScene, width: number, height: numb
   for (const bench of layout.benches) {
     const apron = Skia.Path.Make();
     apron.addRect(Skia.XYWHRect(bench.x - 0.6, bench.lip - 0.9, bench.right - bench.x + 1.2,
-      benchApron(bench, layout.columns) + 1.5));
+      bench.apron + 1.5));
     subtract(apron);
     apron.dispose();
   }

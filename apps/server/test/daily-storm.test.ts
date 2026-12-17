@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { DAILY_STORM, dailyStormForecast, utcDay } from '@bloomshock/engine';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { bootstrapSeasonOne } from '../src/services/seasons.js';
 import { dailyStormJobs, rankedDevice } from '../src/services/daily-storm.js';
@@ -207,4 +207,46 @@ it('accepts account-bound gateway assertions in the header or body with ranked e
       payload: { attestation: ' ' + proof(second, 'body') + ' ' } });
     expect(fromBody.statusCode, fromBody.body).toBe(200);
   } finally { await h.close(); }
+});
+
+it('authenticates challenge and exchange, then accepts only a gateway assertion for that account', async () => {
+  const secret = 'signed-device-gateway-test-secret-01';
+  const gateway = 'https://gateway.bloomshock.test';
+  const h = await createHarness({ overrides: { config: loadConfig({ NODE_ENV: 'test',
+    DAILY_STORM_ATTESTATION_SECRET: secret, DAILY_STORM_ATTESTATION_GATEWAY_URL: gateway,
+    DAILY_STORM_REQUIRE_ATTESTATION: 'true',
+  }) } });
+  const upstream = vi.spyOn(globalThis, 'fetch');
+  try {
+    const who = await named(h, 'GatewayStorm');
+    const other = await h.guest();
+    const challenge = '/v1/attestation/challenge';
+    const exchange = '/v1/attestation/exchange';
+    const post = (url: string, payload: object, guest = who) => h.authed(guest, { method: 'POST', url, payload });
+    const evidence = { platform: 'android', challenge: 'session-challenge', integrityToken: 'platform-evidence' };
+    expect((await h.app.inject({ method: 'POST', url: challenge, payload: {} })).statusCode).toBe(401);
+    expect((await post(exchange, { ...evidence, platform: 'ios' })).statusCode).toBe(400);
+    expect(upstream).not.toHaveBeenCalled();
+    upstream.mockResolvedValueOnce(Response.json({ challenge: evidence.challenge }));
+    expect((await post(challenge, {})).json()).toEqual({ challenge: evidence.challenge });
+    expect(upstream).toHaveBeenLastCalledWith(new URL('/v1/daily-storm/attestation/challenge', gateway),
+      expect.objectContaining({ headers: { authorization: `Bearer ${who.token}`, 'content-type': 'application/json' }, redirect: 'error' }));
+
+    const message = Buffer.from(JSON.stringify({ accountId: who.accountId, deviceId: 'verified-device',
+      expiresAtMs: h.clock.now() + 60_000 })).toString('base64url');
+    const attestation = message + '.' + createHmac('sha256', secret).update(message).digest('base64url');
+    upstream.mockResolvedValueOnce(Response.json({ attestation }));
+    expect((await post(exchange, evidence, other)).statusCode).toBe(403);
+    upstream.mockResolvedValueOnce(Response.json({ attestation }));
+    expect((await post(exchange, evidence)).json()).toEqual({ attestation });
+    expect(upstream).toHaveBeenLastCalledWith(new URL('/v1/daily-storm/attestation', gateway),
+      expect.objectContaining({ body: JSON.stringify(evidence) }));
+    expect((await post('/v1/daily-storm/reveal', { attestation })).statusCode).toBe(200);
+
+    upstream.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    expect((await post(challenge, {})).statusCode).toBe(503);
+  } finally {
+    upstream.mockRestore();
+    await h.close();
+  }
 });

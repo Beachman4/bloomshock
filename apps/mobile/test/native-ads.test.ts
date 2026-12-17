@@ -116,6 +116,7 @@ it('allows developer and Android tester builds and sets links from the public we
   vi.stubEnv('APP_ENV', '');
   vi.stubEnv('EAS_BUILD_PROFILE', '');
   vi.stubEnv('NODE_ENV', 'production');
+  vi.stubEnv('BLOOMSHOCK_TESTER_BUILD', undefined);
   vi.stubEnv('BLOOMSHOCK_TESTER_SIGNING', '1');
   vi.stubEnv('EXPO_PUBLIC_WEB_BASE_URL', 'https://preview.example.test/');
   const { default: config } = await import('../app.config');
@@ -126,6 +127,25 @@ it('allows developer and Android tester builds and sets links from the public we
   ]));
   const { parsePublicLink } = await import('../src/links/routes');
   expect(parsePublicLink('https://preview.example.test/s/token')).toEqual({ kind: 'sos', token: 'token' });
+});
+
+it('embeds the marker and API URL for Firebase testers with release signing', async () => {
+  vi.stubEnv('APP_ENV', 'production');
+  vi.stubEnv('BLOOMSHOCK_TESTER_BUILD', '1');
+  vi.stubEnv('BLOOMSHOCK_TESTER_SIGNING', '0');
+  vi.stubEnv('EXPO_PUBLIC_TESTER_MARKER', ' example-marker-for-a-firebase-build ');
+  vi.stubEnv('EXPO_PUBLIC_API_URL', ' https://test-api.example.test ');
+  const { default: config } = await import('../app.config');
+  expect(config.extra).toMatchObject({ bloomshockTesterBuild: true,
+    bloomshockTesterMarker: 'example-marker-for-a-firebase-build', bloomshockTesterApiUrl: 'https://test-api.example.test' });
+});
+
+it('lets explicit build classification override debug signing and leaves tester config out', async () => {
+  vi.stubEnv('BLOOMSHOCK_TESTER_BUILD', '0');
+  vi.stubEnv('BLOOMSHOCK_TESTER_SIGNING', '1');
+  vi.stubEnv('EXPO_PUBLIC_TESTER_MARKER', 'example-marker-for-a-firebase-build');
+  const { default: config } = await import('../app.config');
+  expect(config.extra).toEqual({ bloomshockTesterBuild: false });
 });
 
 it('opens UMP privacy options when Google requires the entry point', async () => {

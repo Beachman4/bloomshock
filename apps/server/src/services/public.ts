@@ -102,8 +102,10 @@ export function publicReplay(deps: AppDeps, code: string, viewerId?: string) {
     const ownerName = await publicHandle(tx, row.account_id, viewerId);
     return {
       code, outcome: row.kind, speciesId, speciesName, ...(ownerName ? { ownerName } : {}),
-      appraisal: safeNumber(log.appraisal) ? log.appraisal : 0,
-      weightGrams: safeNumber(log.weightGrams) ? log.weightGrams : 0,
+      ...(log.source === 'garden_storm' ? { source: 'garden_storm' as const } : {
+        appraisal: safeNumber(log.appraisal) ? log.appraisal : 0,
+        weightGrams: safeNumber(log.weightGrams) ? log.weightGrams : 0,
+      }),
       strikes, reactions, videoUrl: mediaUrl(row.media_url, row.account_id),
       posterUrl: mediaUrl(row.poster_url, row.account_id), moderationContact: deps.config.moderationEmail,
     };

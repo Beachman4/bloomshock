@@ -8,6 +8,25 @@ import { enableRaidAccount, seedSeason, testDay } from './raid-fixture.js';
 import { createHarness } from './support.js';
 
 describe.each(['memory', 'pglite'] as const)('launch endpoints (%s)', store => {
+  it('records hold-dare and invite install-link clicks through both web telemetry endpoints', async () => {
+    const h = await createHarness({ store });
+    try {
+      for (const url of ['/v1/public/web-events', '/v1/telemetry/web']) {
+        for (const artifact_type of ['hold_dare', 'invite']) {
+          const response = await h.app.inject({ method: 'POST', url, payload: {
+            anon_web_id: 'browser', share_code: 'link', artifact_type, channel: 'web', event: 'install_from_share',
+          } });
+          expect(response.statusCode, response.body).toBe(204);
+          expect(response.body).toBe('');
+        }
+      }
+      const rows = await h.store.read(tx => tx.find('telemetry_events', { event: 'install_from_share' }));
+      expect(rows).toHaveLength(4);
+      expect(rows).toEqual(expect.arrayContaining(['hold_dare', 'invite'].map(artifact_type =>
+        expect.objectContaining({ family: 'web', payload: expect.objectContaining({ artifact_type }) }))));
+    } finally { await h.close(); }
+  }, 20_000);
+
   it('validates and deduplicates client telemetry without accepting server facts', async () => {
     const h = await createHarness({ store });
     try {

@@ -1,5 +1,6 @@
 import { FIRST_FRONT, STORM_RACK, isFlora, pieceCell, type Board, type GardenStormPayload, type Plant, type StrikeWeather } from '@bloomshock/engine';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { createJarHold, jarHoldMs } from '../src/conservatory/jar-hold';
 import { jarOdds, oddsPops, oddsSummary } from '../src/conservatory/jar-odds';
 import { dareCodes, dareFeedback, decodeSentDares, replantSeed, shatterLosses } from '../src/conservatory/shatter';
@@ -89,11 +90,36 @@ describe('Storm Racks offline', () => {
     const left = [...rack!.jars];
     for (let handRevision = 0; left.length; handRevision++) {
       const jarIndex = left.length - 1;
+      // Each throw has fresh eligible plants, independent of previous strikes.
+      garden = { ...garden, offline: { ...garden.offline, board: board(...Array.from({ length: 4 }, (_, cell) =>
+        plant(`rack-${handRevision}-${cell}`, []))) } };
       garden = applyLocalAction(garden, { type: 'fireStormRack', day, rackNumber, jarIndex, handRevision, wind: 'S' }, deps);
       left.splice(jarIndex, 1);
       expect(localStormRacks(garden, garden.updatedAtMs).find(item => item.rackNumber === rackNumber)?.jars ?? []).toEqual(left);
     }
     expect(() => applyLocalAction(garden, { type: 'fireStormRack', day, rackNumber, jarIndex: 0, handRevision: 3, wind: 'S' }, deps)).toThrow();
+  });
+
+  it('keeps all ordinary jars and the hand revision when the board has no targets', () => {
+    const garden = away(ready(), 6);
+    const rack = localStormRacks(garden, garden.updatedAtMs)[0]!;
+    const { day, rackNumber, handRevision } = rack;
+    const pick = { type: 'fireStormRack', day, rackNumber, handRevision, jarIndex: 0, wind: 'S' } as const;
+    expect(jarOdds(garden.offline.board, rack.jars[0]!, pick.wind, garden.updatedAtMs)).toEqual([]);
+    expect(() => applyLocalAction(garden, pick, deps)).toThrow(expect.objectContaining({ code: 'NO_ELIGIBLE_STRIKES' }));
+    expect(localStormRacks(garden, garden.updatedAtMs)).toEqual([rack]);
+    expect(garden.events).toEqual([]);
+  });
+
+  it('applies the target guard in the ordinary rack for both online and demo players', () => {
+    const readSource = (file: string) => readFileSync(new URL('../src/conservatory/' + file, import.meta.url), 'utf8');
+    const rack = readSource('StormRack.tsx');
+    expect(rack).toMatch(/const shared = \{[^}]*canRelease: hasTargets/);
+    expect(rack).toContain('<JarRack {...shared} title="Storm Rack"');
+    expect(rack).toContain('canRelease?.(weather) ?? true');
+    const screen = readSource('ConservatoryScreen.tsx');
+    expect(screen).toContain('offline ? demo.offline.board : garden && boardView(garden)');
+    expect(screen).toContain('hasTargets={weather => readJar(weather).length > 0}');
   });
 
   it('never makes a rack from storms the player watched', () => {

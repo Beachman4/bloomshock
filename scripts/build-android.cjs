@@ -30,8 +30,25 @@ function run(command, args, options) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-function apkPath(debug) {
-  return path.join(root, 'dist', debug ? 'Bloomshock-Android-Debug.apk' : 'Bloomshock-Android.apk');
+function apkPath(debug, tester = false) {
+  return path.join(root, 'dist', `Bloomshock-Android${tester ? '-Tester' : ''}${debug ? '-Debug' : ''}.apk`);
+}
+
+function testerConfig() {
+  const marker = process.env.EXPO_PUBLIC_TESTER_MARKER?.trim() || process.env.BLOOMSHOCK_TESTER_BUILD_MARKER?.trim();
+  if (!marker || !/^[A-Za-z0-9_-]{32,256}$/.test(marker)) {
+    throw new Error('EXPO_PUBLIC_TESTER_MARKER requires 32 to 256 URL-safe characters.');
+  }
+  if (process.env.TESTER_BUILD_TOKEN && marker !== process.env.TESTER_BUILD_TOKEN) {
+    throw new Error('EXPO_PUBLIC_TESTER_MARKER must match the target API TESTER_BUILD_TOKEN.');
+  }
+  const rawApi = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/$/, '');
+  let api;
+  try { api = new URL(rawApi); } catch { /* The same error covers missing and malformed targets. */ }
+  if (!api || api.protocol !== 'https:' || api.origin !== rawApi) {
+    throw new Error('Set EXPO_PUBLIC_API_URL to the HTTPS origin of the API configured for this tester marker.');
+  }
+  return { marker, apiUrl: api.origin };
 }
 
 function assertReleaseSigning() {
@@ -71,10 +88,12 @@ function verifyApkSignature(apk, debug = false) {
   console.log(result.trim());
 }
 
-function verifyHermes(archive, entry) {
+function verifyHermes(archive, entry, expectedTester) {
   const directory = mkdtempSync(path.join(tmpdir(), 'bloomshock-'));
   try {
-    execFileSync(javaTool('jar'), ['xf', archive, entry], { cwd: directory });
+    const configEntry = 'assets/app.config';
+    const entries = expectedTester === undefined ? [entry] : [entry, configEntry];
+    execFileSync(javaTool('jar'), ['xf', archive, ...entries], { cwd: directory });
     const bundle = path.join(directory, entry);
     if (!existsSync(bundle)) throw new Error('Archive is missing the embedded JavaScript bundle.');
     const fd = openSync(bundle, 'r');
@@ -85,6 +104,14 @@ function verifyHermes(archive, entry) {
       closeSync(fd);
     }
     if (magic.toString('hex') !== 'c61fbc03c103191f') throw new Error('Embedded bundle is not Hermes bytecode.');
+    if (expectedTester !== undefined) {
+      const { extra } = JSON.parse(readFileSync(path.join(directory, configEntry), 'utf8'));
+      if (extra?.bloomshockTesterBuild !== Boolean(expectedTester) ||
+          extra?.bloomshockTesterMarker !== expectedTester?.marker ||
+          extra?.bloomshockTesterApiUrl !== expectedTester?.apiUrl) {
+        throw new Error('The APK embedded tester classification, marker, or API origin does not match this build. Rebuild the APK.');
+      }
+    }
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -105,7 +132,7 @@ function verifyAab(bundle) {
   verifyHermes(bundle, 'base/assets/index.android.bundle');
 }
 
-function verifyApk(apk) {
+function verifyApk(apk, expectedTester) {
   const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
   if (!sdk) throw new Error('Set ANDROID_HOME to inspect the APK.');
   const buildTools = path.join(sdk, 'build-tools');
@@ -117,15 +144,18 @@ function verifyApk(apk) {
   const manifest = execFileSync(aapt, ['dump', 'badging', apk], { encoding: 'utf8' });
   const actual = /^package: .*\bversionCode='(\d+)'/m.exec(manifest)?.[1];
   if (actual !== expected) throw new Error(`APK versionCode ${actual ?? 'unknown'} does not match ${expected}.`);
-  verifyHermes(apk, 'assets/index.android.bundle');
+  verifyHermes(apk, 'assets/index.android.bundle', expectedTester);
   console.log(manifest.match(/^native-code:.*$/m)?.[0] ?? '');
 }
 
 function build(args) {
   const debug = args.includes('--debug');
   const aab = args.includes('--aab');
+  const tester = args.includes('--tester');
   if (debug && aab) throw new Error('--debug and --aab cannot be combined. Android App Bundles require release signing.');
+  if (tester && aab) throw new Error('--tester is for tester APKs.');
   loadEnv();
+  const expectedTester = tester ? testerConfig() : null;
   const clean = args.includes('--clean');
   if (!debug) assertReleaseSigning();
   const versionCode = readFileSync(versionFile, 'utf8').trim();
@@ -140,8 +170,13 @@ function build(args) {
   const fingerprint = nativeConfig.digest('hex');
   const env = { ...process.env, CI: '1', NODE_ENV: 'production' };
   for (const key of Object.keys(env)) {
-    if (/^BLOOMSHOCK_TESTER_SIGNING$/i.test(key) ||
+    if (/^(BLOOMSHOCK_TESTER_(SIGNING|BUILD|BUILD_MARKER)|EXPO_PUBLIC_TESTER_MARKER)$/i.test(key) ||
         (debug && /^ANDROID_(KEYSTORE_|KEY_PASSWORD$)/i.test(key))) delete env[key];
+  }
+  env.BLOOMSHOCK_TESTER_BUILD = tester ? '1' : '0';
+  if (expectedTester) {
+    env.EXPO_PUBLIC_TESTER_MARKER = expectedTester.marker;
+    env.EXPO_PUBLIC_API_URL = expectedTester.apiUrl;
   }
   if (debug) env.BLOOMSHOCK_TESTER_SIGNING = '1';
   if (clean || !existsSync(wrapper) || !existsSync(configStamp) || readFileSync(configStamp, 'utf8') !== fingerprint ||
@@ -176,14 +211,14 @@ function build(args) {
   if (!existsSync(output)) throw new Error(`Expected signed artifact at ${output}.`);
   if (aab) verifyAab(output);
   else {
-    verifyApk(output);
+    verifyApk(output, expectedTester);
     verifyApkSignature(output, debug);
   }
-  const target = aab ? path.join(root, 'dist', 'Bloomshock-Android.aab') : apkPath(debug);
+  const target = aab ? path.join(root, 'dist', 'Bloomshock-Android.aab') : apkPath(debug, tester);
   mkdirSync(path.dirname(target), { recursive: true });
   copyFileSync(output, target);
   console.log(`${aab ? 'AAB' : 'APK'} ready: ${target}`);
 }
 
 if (require.main === module) build(process.argv.slice(2));
-module.exports = { root, versionFile, loadEnv, run, apkPath, assertReleaseSigning, verifyApk, verifyApkSignature };
+module.exports = { root, versionFile, loadEnv, run, apkPath, testerConfig, assertReleaseSigning, verifyApk, verifyApkSignature };

@@ -57,6 +57,7 @@ export interface Config {
   readonly adminApiKey: string;
   readonly moderationOperatorSecret: string;
   readonly dailyStormAttestationSecret?: string;
+  readonly dailyStormAttestationGatewayUrl?: string;
   readonly testerBuildToken?: string;
   readonly testerOnlyGuests?: boolean;
   readonly dailyStormRequireAttestation: boolean;
@@ -162,12 +163,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (env.DAILY_STORM_ATTESTATION_SECRET && env.DAILY_STORM_ATTESTATION_SECRET.length < 32) {
     throw new Error('DAILY_STORM_ATTESTATION_SECRET requires at least 32 characters');
   }
+  const dailyStormAttestationGatewayUrl = connection(env, 'DAILY_STORM_ATTESTATION_GATEWAY_URL',
+    environment === 'production' ? ['https:'] : ['http:', 'https:']);
+  if (dailyStormAttestationGatewayUrl && (!env.DAILY_STORM_ATTESTATION_SECRET ||
+      new URL(dailyStormAttestationGatewayUrl).origin !== dailyStormAttestationGatewayUrl.replace(/\/$/, ''))) {
+    throw new Error('DAILY_STORM_ATTESTATION_GATEWAY_URL requires a gateway origin and DAILY_STORM_ATTESTATION_SECRET');
+  }
   const jwtSecret = env.JWT_SECRET ?? 'bloomshock-development-jwt-secret';
   const serverSecret = env.SERVER_SECRET ?? 'bloomshock-development-server-secret';
   const revenueCatWebhookAuth = env.REVENUECAT_WEBHOOK_AUTH ?? '';
   const admobSsvSecret = env.ADMOB_SSV_SECRET ?? '';
   const adminApiKey = env.ADMIN_API_KEY ?? '';
-  const testerBuildToken = env.TESTER_BUILD_TOKEN;
+  const testerBuildToken = env.TESTER_BUILD_TOKEN || undefined;
   const testerOnlyGuests = flag(env, 'TESTER_ONLY_GUESTS');
   if ((testerOnlyGuests || testerBuildToken !== undefined) &&
       (!testerBuildToken || !/^[A-Za-z0-9_-]{32,256}$/.test(testerBuildToken))) {
@@ -205,6 +212,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     revenueCatAllowSandbox: flag(env, 'REVENUECAT_ALLOW_SANDBOX'), moderationOperatorSecret, gachaRegions,
     gachaCountryHeader, gachaTrustedProxyIps, ...(gachaLaunchRegion ? { gachaLaunchRegion } : {}),
     dailyStormRequireAttestation: flag(env, 'DAILY_STORM_REQUIRE_ATTESTATION'),
+    ...(dailyStormAttestationGatewayUrl ? { dailyStormAttestationGatewayUrl } : {}),
     ...(testerBuildToken ? { testerBuildToken, testerOnlyGuests } : {}),
     ...(env.DAILY_STORM_ATTESTATION_SECRET ? { dailyStormAttestationSecret: env.DAILY_STORM_ATTESTATION_SECRET } : {}),
     ...(env.SEASON_ONE_START_MS ? {

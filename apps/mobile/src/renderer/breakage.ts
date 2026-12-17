@@ -83,11 +83,105 @@ function crack(from: Point, to: Point, seed: number, sway: number, joints = 6) {
     return { x: from.x + (to.x - from.x) * t - (to.y - from.y) / length * offset,
       y: from.y + (to.y - from.y) * t + (to.x - from.x) / length * offset };
   });
+  return fracturePath(points);
+}
+
+function fracturePath(points: readonly Point[]) {
   return points.map(({ x, y }, index) => (index ? 'L' : 'M') + x.toFixed(2) + ' ' + y.toFixed(2)).join('');
 }
 
+// The five roof mullions in conservatory_backdrop.svg, in its 1080 × 1920 view box.
+const roofRibs = [
+  [[109, 68], [223, 406], [384, 527]],
+  [[222, 0], [305, 303], [438, 481]],
+  [[540, 4], [540, 242.5], [540, 481]],
+  [[850, 0], [776, 312], [651, 486]],
+  [[968, 68], [848, 422], [689, 529]],
+] as const;
+
+function ribX(index: number, y: number, width: number, height: number) {
+  const [[x0, y0], [x1, y1], [x2, y2]] = roofRibs[index]!;
+  const delta = Math.max(0, Math.min(y2 - y0, y * 1920 / height - y0));
+  const linear = 2 * (y1 - y0);
+  const quadratic = y0 - 2 * y1 + y2;
+  const t = 2 * delta / (linear + Math.sqrt(linear * linear + 4 * quadratic * delta));
+  return ((1 - t) ** 2 * x0 + 2 * t * (1 - t) * x1 + t * t * x2) * width / 1080;
+}
+
+type BreakageLayout = Pick<BoardScene, 'trays' | 'benches' | 'columns'>;
+interface BreakageArt {
+  readonly tray: string;
+  readonly bench?: {
+    readonly bounds: { x: number; y: number; width: number; height: number };
+    readonly cracks: string;
+    readonly gap: string;
+  };
+  readonly roof?: NonNullable<ReturnType<typeof makeRoof>>;
+}
+
+type PanePoint = readonly [across: number, down: number];
+const upperEdge: readonly PanePoint[] = [[0, .24], [.16, .18], [.28, .31], [.43, .08], [.62, .18], [.75, .04], [.89, .16], [1, .28]];
+const lowerEdge: readonly PanePoint[] = [[0, .68], [.18, .78], [.33, .54], [.49, .89], [.65, .73], [.82, .93], [1, .67]];
+
+function makeRoof(cell: number, layout: BreakageLayout, width: number, height: number) {
+  const topTray = Math.min(...layout.benches.map(bench => layout.trays[bench.cells[0]!]!.y));
+  const bottom = Math.min(height * 0.26, topTray - 3);
+  if (bottom < 5) return;
+  const column = cell % layout.columns;
+  const left = column < layout.columns / 2;
+  const inner = layout.columns === 2 || column === 1 || column === 2;
+  // Use the pane next to the affected column and the one across its nearest rib.
+  const centerRib = 2;
+  const middleRib = left ? 1 : 3;
+  const outerRib = left ? 0 : 4;
+  const start = inner ? centerRib : outerRib;
+  const shared = middleRib;
+  const neighbor = inner ? outerRib : centerRib;
+  const top = Math.min(height * (inner ? 0.085 : 0.13), bottom * 0.5);
+  const span = bottom - top;
+  const inset = Math.max(0.7, width * 5 / 1080);
+  const pane = (from: number, to: number, gap = inset) => ([across, down]: PanePoint): Point => {
+    const y = top + down * span;
+    const direction = Math.sign(to - from);
+    const a = ribX(from, y, width, height) + direction * gap;
+    const b = ribX(to, y, width, height) - direction * gap;
+    return { x: a + across * (b - a), y };
+  };
+  const main = pane(start, shared);
+  const side = pane(shared, neighbor);
+  const jagged = (points: readonly PanePoint[], seed: number) => points.map(([across, down], i): PanePoint =>
+    [across, across === 0 || across === 1 ? down : down + (noise(seed + i) - .5) * .07]);
+  const upperPoints = jagged(upperEdge, column * 23);
+  const lowerPoints = jagged(lowerEdge, column * 23 + 11);
+  const wingPoints = [[0, .32], [.10, .27], [.24, .39], [.49, .23], [.39, .52], [.62, .62], [.33, .69], [.21, .56],
+    [.09, .74], [0, .69]] as const;
+  const upper = upperPoints.map(main);
+  const lower = lowerPoints.map(main);
+  const wingEdge = wingPoints.map(side);
+  const joinRib = pane(start, shared, 0);
+  const sideShard = ([[0, .42], [.12, .44], [.34, .31], [.17, .62], [0, .53]] as const).map(side);
+  const shards = [
+    ([[0, .40], [.15, .36], [.28, .31], [.22, .59], [.10, .49], [0, .63]] as const).map(main),
+    ([[1, .35], [.87, .34], [.73, .42], [.85, .47], [.80, .64], [1, .54]] as const).map(main),
+    ([[.37, .66], [.49, .78], [.56, .67], [.55, .57]] as const).map(main),
+    sideShard,
+  ];
+  const a = main([.28, .49]);
+  const b = main([.70, .49]);
+  const mouth = { left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), y: a.y };
+  return {
+    top, bottom, mouth,
+    opening: fracturePath([...upper, main([1, .47]), ...[...lower].reverse(), main([0, .47])]) + 'Z' +
+      fracturePath([...wingEdge, side([0, .51])]) + 'Z',
+    edges: fracturePath(upper) + fracturePath(lower) + fracturePath(wingEdge),
+    seams: fracturePath(upperPoints.map(joinRib)) + fracturePath(lowerPoints.slice(2).map(joinRib)) +
+      fracturePath(wingPoints.map(pane(shared, neighbor, 0))),
+    shards: shards.map(points => fracturePath(points) + 'Z'),
+  };
+}
+
 /** Each weight band keeps the damage of the lighter bands below it. The same lines turn gold once mended. */
-export function breakageArt({ cell, bucket }: Breakage, layout: Pick<BoardScene, 'trays' | 'benches'>, width: number, height: number) {
+export function breakageArt({ cell, bucket }: Breakage, layout: BreakageLayout, width: number, height: number): BreakageArt | undefined {
   const tray = layout.trays[cell];
   const bench = layout.benches.find(item => item.cells.includes(cell));
   if (!tray || !bench) return undefined;
@@ -99,38 +193,31 @@ export function breakageArt({ cell, bucket }: Breakage, layout: Pick<BoardScene,
     crack(fork, front, seed + 9, s * 0.04) + crack(fork, { x: tray.x + s * 0.84, y: tray.y + s * 0.62 }, seed + 21, s * 0.05);
   if (bucket === 'kg10') return { tray: trayCracks };
 
-  const half = s * 0.055;
+  const { x, right, lip, apron } = bench;
+  const root = { x: front.x, y: lip + apron * 0.12 };
+  const joint = { x: front.x - s * 0.05, y: lip + apron * 0.53 };
+  const tip = { x: front.x - s * 0.09, y: lip + apron * 0.93 };
   const split = {
-    cracks: crack({ x: tray.x + s * 0.58, y: bench.lip - s * 0.2 }, { x: front.x, y: bench.lip }, seed + 31, s * 0.03) +
-      crack({ x: front.x, y: bench.lip }, { x: front.x - s * 0.05, y: bench.lip + s * 0.14 }, seed + 37, s * 0.03) +
-      crack({ x: front.x, y: bench.lip }, { x: front.x - s * 0.42, y: bench.lip + s * 0.06 }, seed + 43, s * 0.03),
-    gap: `M${front.x - half} ${bench.lip}L${front.x + half} ${bench.lip}L${front.x - s * 0.05} ${bench.lip + s * 0.14}Z`,
+    bounds: { x, y: lip, width: right - x, height: apron },
+    cracks: crack(root, joint, seed + 31, apron * 0.08, 3) +
+      crack(joint, tip, seed + 37, apron * 0.08, 3) +
+      crack(joint, { x: front.x - s * 0.36, y: lip + apron * 0.68 }, seed + 43, apron * 0.1),
+    gap: fracturePath([{ x: root.x - s * 0.03, y: root.y }, { x: root.x + s * 0.035, y: root.y },
+      { x: joint.x + s * 0.019, y: joint.y }, tip, joint]) + 'Z',
   };
   if (bucket === 'kg50') return { tray: trayCracks, bench: split };
-
-  const x = Math.max(width * 0.32, Math.min(width * 0.68, tray.x + s / 2));
-  const y = height * 0.22;
-  const radius = Math.min(width * 0.1, height * 0.08);
-  const rim = Array.from({ length: 9 }, (_, index) => {
-    const angle = index / 9 * Math.PI * 2;
-    const reach = radius * (0.62 + noise(seed + 50 + index) * 0.5);
-    return { x: x + Math.cos(angle) * reach, y: y + Math.sin(angle) * reach };
-  });
-  return { tray: trayCracks, bench: split, roof: {
-    x, y, radius,
-    hole: rim.map((point, index) => (index ? 'L' : 'M') + point.x.toFixed(2) + ' ' + point.y.toFixed(2)).join('') + 'Z',
-    cracks: rim.filter((_, index) => index % 2 === 0).map((point, index) => crack(point,
-      { x: x + (point.x - x) * 1.9, y: y + (point.y - y) * 1.9 }, seed + 70 + index * 11, radius * 0.12, 4)).join(''),
-  } };
+  const roof = makeRoof(cell, layout, width, height);
+  return { tray: trayCracks, bench: split, ...(roof ? { roof } : {}) };
 }
 
 /** The column of rain that falls in through an open roof. */
-export function roofRain(breakage: readonly Breakage[], layout: Pick<BoardScene, 'trays' | 'benches'>, width: number, height: number) {
+export function roofRain(breakage: readonly Breakage[], layout: BreakageLayout, width: number, height: number) {
   return breakage.flatMap(item => {
     const roof = item.mended ? undefined : breakageArt(item, layout, width, height)?.roof;
     const tray = layout.trays[item.cell];
     if (!roof || !tray) return [];
+    const { left, right, y } = roof.mouth;
     const bottom = tray.y + tray.height * 0.6;
-    return [`M${roof.x - roof.radius * 0.7} ${roof.y}H${roof.x + roof.radius * 0.7}L${tray.x + tray.width * 0.9} ${bottom}H${tray.x + tray.width * 0.1}Z`];
+    return [`M${left} ${y}H${right}L${tray.x + tray.width * 0.9} ${bottom}H${tray.x + tray.width * 0.1}Z`];
   }).join('');
 }

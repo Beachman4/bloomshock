@@ -1,7 +1,8 @@
 ﻿import { describe, expect, it } from 'vitest';
 import { isFlora, resolveSingleStrike, validateBoard, type Board, type Plant, type StrikeWeather } from '@bloomshock/engine';
+import { readFileSync } from 'node:fs';
 import { decodeStrikeLog, encodeStrikeLog, replayStrikeLog, type StrikeEventLog } from '../src/replay/log';
-import { authenticatedReplayWorker, exportStrikeReplay, fetchReplayExport, type NativeReplayExporter, type ReplayWorkerAdapter } from '../src/replay/exporter';
+import { authenticatedReplayWorker, exportStormReplay, exportStrikeReplay, fetchReplayExport, type NativeReplayExporter, type ReplayWorkerAdapter } from '../src/replay/exporter';
 import { replayTimeline } from '../src/replay/timeline';
 import { ApiClient } from '../src/net/api';
 import { ServerClock } from '../src/net/clock';
@@ -151,5 +152,38 @@ describe('replay export', () => {
     api.setToken(undefined);
     await expect(fetchReplayExport(api, 'job', 'share+/')).resolves.toMatchObject({ jobId: 'job', status: 'ready' });
     expect(requests).toEqual([root + '/capabilities', root, root + '/job', root + '/capabilities', root, root + '/job', root + '/job']);
+  });
+
+  it('posts the authoritative storm ID and polls for the resulting MP4', async () => {
+    const root = '/v1/replays/export';
+    const job = { jobId: 'video-job', replayId: 'storm-replay', shareCode: 'video-code' };
+    const uri = 'https://media.bloomshock.test/replay.mp4';
+    const calls: string[] = [];
+    const api = new ApiClient(new ServerClock(() => atMs), 'https://api.bloomshock.test', async (url, init) => {
+      const { pathname } = new URL(url);
+      calls.push(pathname);
+      expect(new Headers(init.headers).get('Authorization')).toBe('Bearer signed-session');
+      if (pathname === root + '/capabilities') return Response.json({ available: true });
+      if (pathname === root) {
+        expect(init.method).toBe('POST');
+        expect(JSON.parse(String(init.body))).toEqual({ stormId: 'recorded-storm' });
+        return Response.json({ ...job, status: 'queued' });
+      }
+      return Response.json({ ...job, status: 'ready', downloadUrl: uri, width: 720, height: 1280, fps: 30 });
+    });
+    api.setToken('signed-session');
+    await expect(exportStormReplay('recorded-storm', authenticatedReplayWorker(api, async () => undefined)))
+      .resolves.toMatchObject({ status: 'ready', source: 'server', video: { uri } });
+    expect(calls).toEqual([root + '/capabilities', root, root + '/video-job']);
+  });
+
+  it('wires both playback modes to the MP4 action alongside the replay card', () => {
+    const player = readFileSync(new URL('../src/replay/ReplayPlayer.tsx', import.meta.url), 'utf8');
+    expect(player.match(/<PeakShareButton label="Share replay card"/g)).toHaveLength(2);
+    expect(player).toContain('<VideoExportButton key={encoded} encoded={encoded} />');
+    expect(player).toContain('<VideoExportButton key={storm.stormId} stormId={storm.stormId} />');
+    expect(player).toContain('exportStrikeReplay(source.encoded');
+    expect(player).toContain('exportStormReplay(source.stormId');
+    expect(player).toContain('await Linking.openURL(target)');
   });
 });

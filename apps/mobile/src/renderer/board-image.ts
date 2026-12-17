@@ -89,7 +89,8 @@ function architectureFile(board: string, width: number, height: number, layout: 
     if (!artVersion) return undefined;
     const mask = layout.active.map(open => open ? '1' : '0').join('');
     const damage = breakageKey(layout.breakage);
-    const key = [artVersion, board, width, height, PixelRatio.get(), mask, ...(damage ? [damage] : []), ...(layout.wing ? [layout.wing] : [])].join('-');
+    const key = [artVersion, board, width, height, PixelRatio.get(), mask, ...(damage ? ['fracture-v2', damage] : []),
+      ...(layout.wing ? [layout.wing] : [])].join('-');
     return new File(cacheDirectory(), key + '.png');
   } catch { return undefined; }
 }

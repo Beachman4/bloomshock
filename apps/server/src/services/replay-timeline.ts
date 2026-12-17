@@ -1,9 +1,30 @@
-import { canonicalArtIdV1, isFlora, plantAppraisal, type Plant, type ReactionClass, type ReactionId } from '@bloomshock/engine';
+import { canonicalArtIdV1, isFlora, plantAppraisal, type GardenStormPayload, type Plant, type ReactionClass,
+  type ReactionId, type SpeciesArtId, type StrikeWeather, type Weather } from '@bloomshock/engine';
 import { containsProfanity } from '../moderation/filter.js';
 import { decodeStrikeLog, replayStrikeLog } from './replay-log.js';
 
 export const replayFps = 30;
 export const appraisalTransitionFrames = 15;
+
+type Resolution = { reaction: ReactionId | null; reactionClass?: ReactionClass;
+  outcome: 'accepted' | 'intercepted' | 'shattered' };
+
+export type ReplayTimeline = {
+  cues: readonly { frame: number; weather: Weather }[];
+  states: readonly { appraisal?: number; weightGrams?: number; revealedGain?: number; stacks: number;
+    reactions: readonly ReactionId[]; shattered: boolean; latest?: Resolution }[];
+  artId: SpeciesArtId;
+  speciesName: string;
+  durationMs: number;
+  frames: number;
+  kind: 'shatter' | 'harvest';
+  eventLog: { speciesId: string; speciesName: string; appraisal?: number; weightGrams?: number;
+    strikes: StrikeWeather[]; reactions: ReactionId[]; source?: 'garden_storm' };
+};
+
+function displayName(speciesId: string) {
+  return speciesId.replaceAll('_', ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase());
+}
 
 export function interpolateAppraisal(previous: number, target: number, framesSinceStrike: number) {
   const progress = Math.max(0, Math.min(1, framesSinceStrike / appraisalTransitionFrames));
@@ -31,7 +52,7 @@ export function replayTimeline(encoded: string) {
   const rawSpecies = featured ? log.species[featured] : undefined;
   const speciesId = rawSpecies && /^[a-z][a-z0-9_]{0,47}$/.test(rawSpecies) && !containsProfanity(rawSpecies)
     ? rawSpecies : 'specimen';
-  const speciesName = speciesId.replaceAll('_', ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase());
+  const speciesName = displayName(speciesId);
 
   const artId = canonicalArtIdV1(speciesId, initial?.rarity ?? 'common');
   type Resolution = { reaction: ReactionId | null; reactionClass: ReactionClass; shatterProbability: number;
@@ -39,7 +60,7 @@ export function replayTimeline(encoded: string) {
   const snapshot = (plant: Plant | undefined, reactions: readonly ReactionId[], shattered = false, latest?: Resolution) => ({
     appraisal: plant && !shattered ? plantAppraisal(plant) : 0,
     weightGrams: plant?.weightGrams ?? 0,
-    stacks: plant?.strikes.length ?? 0, reactions, shattered, latest,
+    stacks: plant?.strikes.length ?? 0, reactions, shattered, ...(latest ? { latest } : {}),
   });
   const states = [snapshot(initial, [])];
   let plant = initial;
@@ -66,4 +87,37 @@ export function replayTimeline(encoded: string) {
   };
 }
 
-export type ReplayTimeline = ReturnType<typeof replayTimeline>;
+export function encodeGardenReplay(replay: GardenStormPayload) {
+  return JSON.stringify({ gardenStorm: replay });
+}
+
+/** Online exports use recorded outcomes and only values already revealed by the server. */
+export function exportReplayTimeline(encoded: string): ReplayTimeline {
+  // Public strike logs must be V1 arrays. Only the authenticated stormId path queues an object.
+  if (!encoded.startsWith('{')) return replayTimeline(encoded);
+  const { gardenStorm: storm } = JSON.parse(encoded) as { gardenStorm: GardenStormPayload };
+  const resolutions = storm.beats.filter(beat => beat.kind === 'resolution').sort((a, b) =>
+    Number(b.outcome === 'shattered') - Number(a.outcome === 'shattered') ||
+    (b.revealedGain ?? 0) - (a.revealedGain ?? 0) || b.depth - a.depth);
+  const impact = resolutions[0];
+  if (!impact) throw new Error('Garden replay has no strike resolution.');
+  const snapshots = storm.preStormSnapshots ?? storm.preShatterSnapshots;
+  const specimen = snapshots.find(snapshot => snapshot.cells.includes(impact.cell));
+  const artId = specimen?.artId ?? 'brinewick';
+  const speciesName = specimen ? displayName(artId) : 'Specimen';
+  const shattered = impact.outcome === 'shattered';
+  const stacks = specimen?.strikes.length ?? Math.max(0, impact.depth - 1);
+  const reactions = impact.reaction ? [impact.reaction] : [];
+  const durationMs = 6000;
+  const cue = { frame: Math.round(720 * replayFps / 1000), weather: impact.weather };
+  return {
+    cues: [cue], artId, speciesName, durationMs, frames: durationMs * replayFps / 1000,
+    states: [
+      { stacks, reactions: [], shattered: false },
+      { stacks: stacks + Number(impact.outcome === 'accepted'), reactions, shattered, latest: impact,
+        ...(impact.revealedGain === undefined ? {} : { revealedGain: impact.revealedGain }) },
+    ],
+    kind: shattered ? 'shatter' : 'harvest',
+    eventLog: { speciesId: specimen?.artId ?? 'specimen', speciesName, strikes: [impact.weather], reactions, source: 'garden_storm' },
+  };
+}

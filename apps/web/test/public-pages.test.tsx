@@ -21,6 +21,14 @@ it('opens an invite with the code, attributed app link, and Daily Storm practice
   expect(url.searchParams.get('deep_link_sub1')).toBe(inviteCode);
   expect(url.searchParams.get('af_dp')).toBe('bloomshock://invite/' + inviteCode);
   expect(screen.getByRole('link', { name: 'Play Daily Storm' }).getAttribute('href')).toBe(dailyLink());
+  const send = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', send);
+  appLink.addEventListener('click', event => event.preventDefault());
+  fireEvent.click(appLink);
+  expect(send).toHaveBeenCalledWith('/v1/telemetry/web', expect.objectContaining({ keepalive: true }));
+  expect(JSON.parse(send.mock.calls[0]![1].body)).toMatchObject({
+    event: 'install_from_share', artifact_type: 'invite', share_code: inviteCode,
+  });
 });
 
 it('preserves the invite through the install fallback', () => {
@@ -94,8 +102,9 @@ it('keeps browser practice available when store destinations are unset or invali
 it('describes Android install referrer attribution in the privacy policy', () => {
   render(<App path="/privacy" />);
   const main = screen.getByRole('main');
-  expect(main.textContent).toContain('install referrer');
-  expect(main.textContent).toContain('the campaign and source');
+  expect(main.textContent).toContain('Google Play Install Referrer');
+  expect(main.textContent).toContain('campaign label and source');
+  expect(main.textContent).toContain('Turn off Share install campaign under Display and privacy');
   expect(main.textContent).not.toContain('AppsFlyer');
 });
 

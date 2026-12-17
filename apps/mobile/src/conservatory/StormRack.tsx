@@ -115,7 +115,7 @@ export function StormRack({ firstFront, racks, nowMs, disabled, note, reducedMot
   readonly note?: string | undefined; readonly perform: Perform;
 }) {
   const rack = racks[0];
-  const shared = { wind, onWind, reducedMotion, describe, onArm };
+  const shared = { wind, onWind, reducedMotion, describe, onArm, canRelease: hasTargets };
   if (firstFront) {
     const readyAt = firstFront.nextJarAtMs ?? 0;
     const cooling = readyAt > nowMs;
@@ -126,7 +126,6 @@ export function StormRack({ firstFront, racks, nowMs, disabled, note, reducedMot
       [{ text: 'Keep it', style: 'cancel' }, { text: 'Discard', style: 'destructive',
         onPress: () => perform({ type: 'fireFirstFront', jarIndex: 0, handRevision, wind, discard: true }) }]);
     return <><JarRack {...shared} title="First Front" jars={firstFront.hand} disabled={disabled || cooling}
-      canRelease={hasTargets}
       hint={note ?? (cooling ? 'The next jar is filling.' : noTargets ? 'No targets. Grow a Sprint Seed or turn the wind.' : undefined)}
       aside={<>
         <Body muted style={styles.count}>{remaining === 1 ? 'Last jar' : `${remaining} jars left`}</Body>
@@ -138,7 +137,9 @@ export function StormRack({ firstFront, racks, nowMs, disabled, note, reducedMot
   }
   if (!rack) return null;
   const { day, rackNumber, handRevision } = rack;
-  return <JarRack {...shared} title="Storm Rack" jars={rack.jars} disabled={disabled} hint={note}
+  const noTargets = rack.jars.length > 0 && !rack.jars.some(hasTargets);
+  return <JarRack {...shared} title="Storm Rack" jars={rack.jars} disabled={disabled}
+    hint={note ?? (noTargets ? 'No targets. Grow a plant or turn the wind.' : undefined)}
     aside={<Body muted style={styles.count}>{racks.length > 1 ? `${racks.length} racks waiting` : 'Storms you missed'}</Body>}
     onRelease={jarIndex => perform({ type: 'fireStormRack', day, rackNumber, jarIndex, handRevision, wind })} />;
 }

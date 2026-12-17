@@ -5,6 +5,13 @@ import { ApiProtocolError, record, type ApiClient } from './api';
 export const attributionConsentKey = 'attribution.consent.v1';
 const recordedKey = 'attribution.install.v1';
 const identifier = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+const policy = process.env.EXPO_PUBLIC_INSTALL_ATTRIBUTION_POLICY;
+export const installMeasurementAllowed = policy !== 'disabled';
+
+export function installMeasurementEnabled(storage: StringStorage) {
+  const preference = storage.getString(attributionConsentKey);
+  return installMeasurementAllowed && (preference === '1' || (preference === undefined && policy !== 'opt-in'));
+}
 
 interface Campaign { readonly cohortId: string; readonly channel: string }
 
@@ -32,23 +39,25 @@ export function createInstallAttribution({ api, storage, provider }: {
   let launchUrl: string | undefined;
   let referrer: Promise<string | null> | undefined;
   let flight: Promise<void> | undefined;
-  const consented = () => storage.getString(attributionConsentKey) === '1';
+  const enabled = () => installMeasurementEnabled(storage);
   return {
     rememberLaunch(url: string) {
       if (/^bloomshock:\/\//i.test(url) || url.startsWith(WEB_BASE_URL + '/')) launchUrl ??= url;
     },
     sync(accountId: string) {
-      if (!consented() || storage.getString(recordedKey) || api.authenticatedAccountId !== accountId) return Promise.resolve();
+      if (!enabled() || storage.getString(recordedKey) || api.authenticatedAccountId !== accountId) return Promise.resolve();
       if (flight) return flight;
       flight = (async () => {
-        const query = launchUrl?.split('?')[1]?.split('#')[0];
-        const fromLink = query ? campaignFrom(query, 'deep-link') : undefined;
         const fromProvider = await (referrer ??= provider.readReferrer().catch(() => {
           referrer = undefined;
           return null;
         }));
+        if (!enabled() || api.authenticatedAccountId !== accountId) return;
+        // The default covers the store referrer. Keep launch-link attribution behind explicit consent.
+        const query = storage.getString(attributionConsentKey) === '1' ? launchUrl?.split('?')[1]?.split('#')[0] : undefined;
+        const fromLink = query ? campaignFrom(query, 'deep-link') : undefined;
         const campaign = (fromProvider ? campaignFrom(fromProvider, 'play-install-referrer') : undefined) ?? fromLink;
-        if (!campaign || !consented() || api.authenticatedAccountId !== accountId) return;
+        if (!campaign) return;
         await api.request('/v1/attribution/install', value => {
           if (typeof record(value)?.attributed !== 'boolean') throw new ApiProtocolError();
         }, { method: 'POST', body: campaign });

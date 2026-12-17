@@ -8,7 +8,7 @@ export function createRankedProof(api: ApiClient, attest: (challenge: string) =>
     const account = api.authenticatedAccountId;
     if (!account) return;
     try {
-      const challenge = await api.request('/v1/daily-storm/attestation/challenge', value => {
+      const challenge = await api.request('/v1/attestation/challenge', value => {
         const challenge = record(value)?.challenge;
         if (typeof challenge !== 'string' || !challenge || challenge.length > 512) throw new ApiProtocolError();
         return challenge;
@@ -16,7 +16,7 @@ export function createRankedProof(api: ApiClient, attest: (challenge: string) =>
       if (api.authenticatedAccountId !== account) return;
       const evidence = await attest(challenge);
       if (api.authenticatedAccountId !== account) return;
-      const proof = await api.request('/v1/daily-storm/attestation', value => {
+      const proof = await api.request('/v1/attestation/exchange', value => {
         const proof = record(value)?.attestation;
         if (typeof proof !== 'string' || !proof || proof.length > 16_384) throw new ApiProtocolError();
         return proof;

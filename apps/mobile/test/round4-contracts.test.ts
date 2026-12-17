@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient, type HttpFetch } from '../src/net/api';
 import { createRankedProof } from '../src/net/attestation';
-import { attributionConsentKey, createInstallAttribution } from '../src/net/attribution';
+import { attributionConsentKey, createInstallAttribution, installMeasurementEnabled } from '../src/net/attribution';
 import { ServerClock } from '../src/net/clock';
 import { memoryStorage } from '../src/platform/storage';
 import { speciesAbility } from '../src/renderer/species';
@@ -12,6 +12,43 @@ const readSource = (path: string) => readFileSync(new URL('../src/' + path, impo
 const client = (fetcher: HttpFetch) => new ApiClient(new ServerClock(() => 1_800_000_000_000), 'https://api.example.test', fetcher);
 
 describe('install attribution privacy and tester builds', () => {
+  it.each(['opt-in', 'disabled'])('honors the %s install measurement policy', async policy => {
+    vi.stubEnv('EXPO_PUBLIC_INSTALL_ATTRIBUTION_POLICY', policy);
+    vi.resetModules();
+    try {
+      const { installMeasurementEnabled } = await import('../src/net/attribution');
+      const storage = memoryStorage();
+      expect(installMeasurementEnabled(storage)).toBe(false);
+      storage.set(attributionConsentKey, '1');
+      expect(installMeasurementEnabled(storage)).toBe(policy === 'opt-in');
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
+  it('honors an opt-out before reading the referrer and while a read is in flight', async () => {
+    const send = vi.fn<HttpFetch>(async () => Response.json({ accountId: 'one', token: 'signed-in' }));
+    const api = client(send);
+    await api.guest('one'.padEnd(32, '-'));
+    const storage = memoryStorage();
+    let finishRead!: (value: string) => void;
+    const readReferrer = vi.fn(() => new Promise<string>(resolve => { finishRead = resolve; }));
+    const install = createInstallAttribution({ api, storage, provider: { readReferrer } });
+    expect(installMeasurementEnabled(storage)).toBe(true);
+    storage.set(attributionConsentKey, '0');
+    expect(installMeasurementEnabled(storage)).toBe(false);
+    await install.sync('one');
+    expect(readReferrer).not.toHaveBeenCalled();
+    storage.set(attributionConsentKey, '1');
+    const inFlight = install.sync('one');
+    expect(readReferrer).toHaveBeenCalledOnce();
+    storage.set(attributionConsentKey, '0');
+    finishRead('utm_campaign=early-snow');
+    await inFlight;
+    expect(send).toHaveBeenCalledOnce();
+  });
+
   it('uses consented deep-link campaign parameters when the store has no referrer', async () => {
     const send = vi.fn<HttpFetch>(async url => url.endsWith('/v1/auth/guest')
       ? Response.json({ accountId: 'one', token: 'signed-in' }) : Response.json({ cohortId: 'early-snow', attributed: true }));
@@ -22,7 +59,7 @@ describe('install attribution privacy and tester builds', () => {
     install.rememberLaunch('bloomshock://h/one?utm_campaign=Early%20Snow&utm_source=instagram&private=secret');
     await api.guest('one'.padEnd(32, '-'));
     await install.sync('one');
-    expect(readReferrer).not.toHaveBeenCalled();
+    expect(readReferrer).toHaveBeenCalledOnce();
     expect(send).toHaveBeenCalledTimes(1);
     storage.set(attributionConsentKey, '1');
     await Promise.all([install.sync('one'), install.sync('one')]);
@@ -44,6 +81,7 @@ describe('install attribution privacy and tester builds', () => {
     expect(api.authenticated).toBe(false);
     expect(new Headers(send.mock.lastCall![1].headers).get('X-Bloomshock-Tester-Build')).toBe(marker);
     await expect(api.guest('one'.padEnd(32, '-'), undefined, 0, {})).rejects.toMatchObject({ code: 'TESTER_IDENTITY_REQUIRED' });
+    await expect(api.guest('one'.padEnd(32, '-'), undefined, 0, { marker: '   ' })).rejects.toMatchObject({ code: 'TESTER_IDENTITY_REQUIRED' });
     expect(send).toHaveBeenCalledOnce();
   });
 });
@@ -62,11 +100,15 @@ it('exchanges a challenge-bound Play verdict for the gateway proof used on ranke
   await expect(createRankedProof(api, attest)()).resolves.toBe('signed-gateway-assertion');
   expect(attest).toHaveBeenCalledExactlyOnceWith('unique-nonce');
   expect(calls.slice(1)).toEqual([
-    { path: '/v1/daily-storm/attestation/challenge', body: {}, bearer: 'Bearer signed-in' },
-    { path: '/v1/daily-storm/attestation', body: { challenge: 'unique-nonce', platform: 'android', integrityToken: 'play-verdict' },
+    { path: '/v1/attestation/challenge', body: {}, bearer: 'Bearer signed-in' },
+    { path: '/v1/attestation/exchange', body: { challenge: 'unique-nonce', platform: 'android', integrityToken: 'play-verdict' },
       bearer: 'Bearer signed-in' },
   ]);
   expect(readSource('daily/DailyStorm.tsx')).toContain('...(attestation ? { attestation } : {})');
+});
+
+it('reads the storm value with the player-facing accessibility label', () => {
+  expect(readSource('renderer/AppraisalPop.tsx')).toContain('accessibilityLabel={`Storm total, plus ${amount} Trophy value`}');
 });
 
 it('exposes all six distinct species ability tags on shop, inspect and seed selection', () => {

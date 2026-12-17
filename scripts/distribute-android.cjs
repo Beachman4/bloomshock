@@ -2,19 +2,20 @@ const { execFileSync } = require('node:child_process');
 const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
-const { root, versionFile, loadEnv, run, apkPath, assertReleaseSigning, verifyApk, verifyApkSignature } = require('./build-android.cjs');
+const { root, versionFile, loadEnv, run, apkPath, testerConfig, assertReleaseSigning, verifyApk, verifyApkSignature } = require('./build-android.cjs');
 
 loadEnv();
 const { values } = parseArgs({
   options: {
     app: { type: 'string' }, groups: { type: 'string' }, testers: { type: 'string' },
-    notes: { type: 'string' }, debug: { type: 'boolean' }, 'skip-build': { type: 'boolean' },
+    notes: { type: 'string' }, debug: { type: 'boolean' }, tester: { type: 'boolean', default: true }, 'skip-build': { type: 'boolean' },
     bump: { type: 'boolean' },
   },
 });
 const app = values.app || process.env.FIREBASE_ANDROID_APP_ID;
 if (!app) throw new Error('Set FIREBASE_ANDROID_APP_ID or pass --app.');
 if (values.bump && values['skip-build']) throw new Error('--bump requires a new APK build.');
+const expectedTester = testerConfig();
 if (!values.debug) assertReleaseSigning();
 
 if (values.bump) {
@@ -24,13 +25,13 @@ if (values.bump) {
   console.log(`Bumped Android versionCode: ${old} -> ${old + 1}`);
 }
 
-const apk = apkPath(values.debug);
+const apk = apkPath(values.debug, values.tester);
 if (!values['skip-build']) {
-  run(process.execPath, [path.join(__dirname, 'build-android.cjs'), ...(values.debug ? ['--debug'] : [])], { cwd: root });
+  run(process.execPath, [path.join(__dirname, 'build-android.cjs'), '--tester', ...(values.debug ? ['--debug'] : [])], { cwd: root });
 }
 if (!existsSync(apk)) throw new Error(`APK not found: ${apk}`);
 if (values['skip-build']) {
-  verifyApk(apk);
+  verifyApk(apk, expectedTester);
   verifyApkSignature(apk, values.debug);
 }
 

@@ -1,19 +1,64 @@
 import type { GardenStormPayload } from '@bloomshock/engine';
-import { memo, useEffect, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Linking, View } from 'react-native';
 import { useAudioFocus, useScreenAudio } from '../audio/useAudio';
 import { useCascade } from '../conservatory/useCascade';
+import { api } from '../game/native-store';
 import { ConservatoryCanvas } from '../renderer/ConservatoryCanvas';
 import { displayName } from '../renderer/species';
 import { PeakShareButton } from '../share/PeakShareButton';
 import { Button, Notice } from '../ui';
 import { occupantsFromBoard } from '../conservatory/occupants';
+import { authenticatedReplayWorker, exportStormReplay, exportStrikeReplay } from './exporter';
 import { decodeStrikeLog } from './log';
 import { replayOccupants } from './latest';
 import { replayTimeline } from './timeline';
 
 interface ReplaySize { readonly width: number; readonly height: number; readonly reducedMotion: boolean }
 type ReplayProps = ReplaySize & ({ readonly encoded: string; readonly shareUrl?: string } | { readonly storm: GardenStormPayload });
+
+const replayWorker = authenticatedReplayWorker(api);
+
+function VideoExportButton(source: { readonly encoded: string } | { readonly stormId: string }) {
+  const inFlight = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [uri, setUri] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  useEffect(() => () => inFlight.current?.abort(), []);
+
+  async function openVideo() {
+    if (inFlight.current) return;
+    const operation = new AbortController();
+    inFlight.current = operation;
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      let target = uri;
+      if (!target) {
+        const options = { signal: operation.signal };
+        const result = 'encoded' in source
+          ? await exportStrikeReplay(source.encoded, 3, undefined, replayWorker, options)
+          : await exportStormReplay(source.stormId, replayWorker, options);
+        if (operation.signal.aborted) return;
+        if (result.status !== 'ready') { setNotice(result.reason); return; }
+        target = result.video.uri;
+        setUri(target);
+      }
+      await Linking.openURL(target);
+    } catch {
+      if (!operation.signal.aborted) setNotice('Couldn’t open the video. Try again.');
+    } finally {
+      inFlight.current = null;
+      if (!operation.signal.aborted) setBusy(false);
+    }
+  }
+
+  return <>
+    <Button compact label={busy ? 'Making video…' : uri ? 'Open MP4' : 'Export MP4'} variant="secondary"
+      disabled={busy} onPress={openVideo} />
+    {notice && <Notice>{notice}</Notice>}
+  </>;
+}
 
 export const ReplayPlayer = memo(function ReplayPlayer(props: ReplayProps) {
   return 'storm' in props ? <ServerReplay {...props} /> : <LocalReplay {...props} />;
@@ -50,10 +95,11 @@ function LocalReplay({ encoded, shareUrl, width, height, reducedMotion }: Replay
       occupants={occupants} weather={cue?.weather} wind={cue?.wind} strikeEvents={strike}
       width={width} height={height} reducedMotion={reducedMotion} />
     <Button label="Play again" onPress={() => setRun(value => value + 1)} variant="secondary" />
-    <PeakShareButton label="Share replay" peak={{ kind: 'replay', weather: displayName(decoded.log.steps.at(-1)?.weather ?? 'Storm'),
+    <PeakShareButton label="Share replay card" peak={{ kind: 'replay', weather: displayName(decoded.log.steps.at(-1)?.weather ?? 'Storm'),
       strikes: decoded.timeline.cues.reduce((count, step) => count + step.result.events.filter(event => event.kind === 'resolution').length, 0),
       ...(occupants[0]?.speciesId ? { artId: occupants[0].speciesId } : {}), ...(shareUrl ? { url: shareUrl } : {}),
     }} />
+    <VideoExportButton key={encoded} encoded={encoded} />
   </View>;
 }
 
@@ -82,5 +128,6 @@ function ServerReplay({ storm, width, height, reducedMotion }: ReplaySize & { re
     <PeakShareButton label="Share replay card" peak={{ kind: 'replay', weather: displayName(storm.weather),
       strikes: resolutions.length, ...(artId ? { artId } : {}),
     }} />
+    <VideoExportButton key={storm.stormId} stormId={storm.stormId} />
   </View>;
 }

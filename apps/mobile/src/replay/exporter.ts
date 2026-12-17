@@ -15,6 +15,8 @@ export interface ReplayRenderRequest {
   readonly audioCodec: 'aac';
 }
 
+interface StormRenderRequest { readonly stormId: string }
+
 export interface ReplayVideo {
   readonly uri: string;
   readonly width: number;
@@ -38,9 +40,9 @@ export interface NativeReplayExporter {
   exportReplay(request: ReplayRenderRequest): Promise<ReplayVideo>;
 }
 
-export interface ReplayWorkerAdapter {
-  capabilities(): Promise<ReplayCapability>;
-  render(request: ReplayRenderRequest, options?: ReplayExportOptions): Promise<ReplayVideo>;
+export interface ReplayWorkerAdapter<Request = ReplayRenderRequest> {
+  capabilities(signal?: AbortSignal): Promise<ReplayCapability>;
+  render(request: Request, options?: ReplayExportOptions): Promise<ReplayVideo>;
 }
 
 export type ReplayExportProgress = 'checking' | 'rendering' | 'submitting' | 'queued';
@@ -94,9 +96,9 @@ function waitForReplayPoll(signal?: AbortSignal) {
   });
 }
 
-export function authenticatedReplayWorker(api: ApiClient, wait = waitForReplayPoll): ReplayWorkerAdapter {
+export function authenticatedReplayWorker(api: ApiClient, wait = waitForReplayPoll): ReplayWorkerAdapter<ReplayRenderRequest | StormRenderRequest> {
   return {
-    async capabilities() {
+    async capabilities(signal) {
       if (!api.authenticated) return { available: false, reason: 'Sign in to make a video.' };
       try {
         return await api.request('/v1/replays/export/capabilities', value => {
@@ -104,7 +106,7 @@ export function authenticatedReplayWorker(api: ApiClient, wait = waitForReplayPo
           if (typeof response?.available !== 'boolean') throw new ApiProtocolError('The video didn’t work. Try again.');
           return { available: response.available, ...(response.reason === undefined ? {} : { reason: text(response.reason) }),
             ...(response.remainingToday === undefined ? {} : { remainingToday: integer(response.remainingToday) }) };
-        });
+        }, signal ? { signal } : {});
       } catch (error) {
         if (error instanceof ApiError && [404, 405, 501].includes(error.status)) return unavailableReplayWorker.capabilities();
         if ((error instanceof ApiError && error.status === 401) || error instanceof ApiUnavailableError) {
@@ -141,17 +143,38 @@ type ExportResult =
   | { readonly status: 'ready'; readonly source: 'native' | 'server'; readonly video: ReplayVideo }
   | { readonly status: 'unavailable' | 'failed'; readonly reason: string };
 
+function validateVideo(video: ReplayVideo, protocol: 'file:' | 'https:') {
+  if (video.width !== REPLAY_WIDTH || video.height !== REPLAY_HEIGHT || video.fps !== REPLAY_FPS ||
+      new URL(video.uri).protocol !== protocol) throw new Error('The video didn’t work. Try again.');
+  return video;
+}
+
+async function exportOnServer<Request>(
+  request: Request, worker: ReplayWorkerAdapter<Request>, options?: ReplayExportOptions, nativeError?: string,
+): Promise<ExportResult> {
+  try {
+    const capability = await worker.capabilities(options?.signal);
+    if (capability.available) {
+      return { status: 'ready', source: 'server', video: validateVideo(await worker.render(request, options), 'https:') };
+    }
+    return nativeError ? { status: 'failed', reason: nativeError } :
+      { status: 'unavailable', reason: capability.reason ?? 'Videos aren’t available right now.' };
+  } catch (error) {
+    return { status: 'failed', reason: error instanceof Error ? error.message : 'The video didn’t work. Try again.' };
+  }
+}
+
+export function exportStormReplay(stormId: string, worker: ReplayWorkerAdapter<StormRenderRequest>, options?: ReplayExportOptions) {
+  options?.onProgress?.('checking');
+  return exportOnServer({ stormId }, worker, options);
+}
+
 export async function exportStrikeReplay(
   strikeLog: string, tier: 1 | 2 | 3, native?: NativeReplayExporter, worker = unavailableReplayWorker, options?: ReplayExportOptions,
 ): Promise<ExportResult> {
   const timeline = replayTimeline(decodeStrikeLog(strikeLog));
   const request: ReplayRenderRequest = { strikeLog, fps: REPLAY_FPS, width: REPLAY_WIDTH, height: REPLAY_HEIGHT,
     frames: timeline.frames, peakBytesExclusive: REPLAY_PEAK_BYTES, videoCodec: 'h264', audioCodec: 'aac' };
-  const validate = (video: ReplayVideo, protocol: 'file:' | 'https:') => {
-    if (video.width !== REPLAY_WIDTH || video.height !== REPLAY_HEIGHT || video.fps !== REPLAY_FPS ||
-        new URL(video.uri).protocol !== protocol) throw new Error('The video didn’t work. Try again.');
-    return video;
-  };
   let nativeError: string | undefined;
   options?.onProgress?.('checking');
   if (tier !== 3 && native) {
@@ -159,18 +182,11 @@ export async function exportStrikeReplay(
       const capability = await native.capabilities();
       if (capability.available) {
         options?.onProgress?.('rendering');
-        return { status: 'ready', source: 'native', video: validate(await native.exportReplay(request), 'file:') };
+        return { status: 'ready', source: 'native', video: validateVideo(await native.exportReplay(request), 'file:') };
       }
     } catch (error) {
       nativeError = error instanceof Error ? error.message : 'The video didn’t work. Try again.';
     }
   }
-  try {
-    const capability = await worker.capabilities();
-    if (capability.available) return { status: 'ready', source: 'server', video: validate(await worker.render(request, options), 'https:') };
-    return nativeError ? { status: 'failed', reason: nativeError } :
-      { status: 'unavailable', reason: capability.reason ?? 'Videos aren’t available right now.' };
-  } catch (error) {
-    return { status: 'failed', reason: error instanceof Error ? error.message : 'The video didn’t work. Try again.' };
-  }
+  return exportOnServer(request, worker, options, nativeError);
 }

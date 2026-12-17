@@ -20,8 +20,8 @@ export interface ReplayView {
   speciesName: string;
   ownerName?: string;
   outcome: 'harvest' | 'shatter' | 'trap' | 'raid';
-  appraisal: number;
-  weightGrams: number;
+  appraisal?: number;
+  weightGrams?: number;
   strikes: StrikeWeather[];
   reactions: ReactionId[];
   rank?: { position: number; entrants: number; scope: string };
@@ -63,7 +63,9 @@ const sos = (v: unknown): v is SosView => record(v) && pages.has(v.page as RaidS
 
 function replay(v: unknown): ReplayView | undefined {
   if (!record(v) || !string(v.code) || !validCode(v.code) || !string(v.speciesId) || !string(v.speciesName) ||
-      !outcomes.has(v.outcome as ReplayView['outcome']) || !number(v.appraisal) || !number(v.weightGrams) ||
+      !outcomes.has(v.outcome as ReplayView['outcome']) ||
+      (v.source === 'garden_storm' ? !optional(v.appraisal, number) || !optional(v.weightGrams, number)
+        : !number(v.appraisal) || !number(v.weightGrams)) ||
       !Array.isArray(v.strikes) || !v.strikes.every((s: unknown) => string(s) && s !== 'clear' && Object.hasOwn(WEATHER.odds, s)) ||
       !Array.isArray(v.reactions) || !v.reactions.every((r: unknown) => reactions.has(r as ReactionId)) ||
       !optional(v.ownerName, string) || !optional(v.videoUrl, string) || !optional(v.posterUrl, string)) return;

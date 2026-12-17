@@ -14,17 +14,21 @@ export const replayExportRoutes: RoutePlugin = async (app, { deps }) => {
     });
   }
   app.get('/v1/replays/export/capabilities', request => replayCapabilities(deps, requireAuth(request).id));
-  app.post<{ Body: { strikeLog: string; frames?: number } }>('/v1/replays/export', {
-    schema: { body: { type: 'object', required: ['strikeLog'], additionalProperties: false, properties: {
+  app.post<{ Body: ({ strikeLog: string } | { stormId: string }) & { frames?: number } }>('/v1/replays/export', {
+    schema: { body: { type: 'object', oneOf: [{ required: ['strikeLog'] }, { required: ['stormId'] }],
+      additionalProperties: false, properties: {
       strikeLog: { type: 'string' },
+      stormId: { type: 'string', pattern: '^[a-f0-9]{64}$', minLength: 64, maxLength: 64 },
       fps: { const: replayFormat.fps }, width: { const: replayFormat.width }, height: { const: replayFormat.height },
       frames: { type: 'integer' }, peakBytesExclusive: { const: replayPeakBytes },
       videoCodec: { const: 'h264' }, audioCodec: { const: 'aac' },
     } } },
   }, request => {
     const account = requireAuth(request);
-    validateReplayLog(request.body.strikeLog, request.body.frames);
-    return requestReplayExport(deps, account.id, request.body.strikeLog);
+    const body = request.body;
+    if ('stormId' in body) return requestReplayExport(deps, account.id, body);
+    validateReplayLog(body.strikeLog, body.frames);
+    return requestReplayExport(deps, account.id, body.strikeLog);
   });
   app.get<{ Params: { jobId: string }; Querystring: { code?: unknown } }>('/v1/replays/export/:jobId', {
     config: { externalAuthorization: true },

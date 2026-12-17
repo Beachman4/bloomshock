@@ -12,7 +12,7 @@ import { StoreError } from '../store/index.js';
 import type { ReplayExportsRow, ShareReplaysRow, Transaction } from '../store/index.js';
 import { isBlocked, matchesSecret } from './moderation.js';
 import { replayFilePattern, replayMediaPath, replayPeakBytes, replayStorageWritable } from './replay-renderer.js';
-import { replayFps, replayTimeline } from './replay-timeline.js';
+import { encodeGardenReplay, exportReplayTimeline, replayFps, replayTimeline, type ReplayTimeline } from './replay-timeline.js';
 
 const settings = provisional.replayExport;
 export const replayFormat = { format: 'mp4', width: 720, height: 1280, fps: replayFps, dailyLimit: 3 } as const;
@@ -165,16 +165,30 @@ function exportShareCode(secret: string, jobId: string, counter: number) {
   return mac.digest('base64url').slice(0, 12);
 }
 
-export async function requestReplayExport(deps: AppDeps, accountId: string, log: string) {
+export async function requestReplayExport(deps: AppDeps, accountId: string,
+  source: string | { stormId: string; frames?: number }) {
   const reason = await unavailableReason(deps);
   if (reason) throw new HttpError(503, 'REPLAY_EXPORT_UNAVAILABLE', reason);
-  const replay_id = createHash('sha256').update(log).digest('hex');
+  const replay_id = createHash('sha256').update(typeof source === 'string' ? source : 'garden-storm\0' + source.stormId).digest('hex');
   return deps.store.transaction(async tx => {
     await lockReplayStorage(tx);
     const account = await tx.get('accounts', accountId, { forUpdate: true });
     if (!account) throw new StoreError('missing');
     assertAccountActive(account);
     let [existing] = await tx.find('replay_exports', { account_id: accountId, replay_id }, { limit: 1, forUpdate: true });
+    let log: string;
+    if (typeof source === 'string') log = source;
+    else {
+      if (existing) log = existing.strike_log;
+      else {
+        const row = await tx.get('garden_replays', accountId);
+        if (row?.replay.stormId !== source.stormId) throw replayNotFound();
+        log = encodeGardenReplay(row.replay);
+      }
+      if (source.frames !== undefined && source.frames !== exportReplayTimeline(log).frames) {
+        throw new HttpError(400, 'INVALID_REPLAY_LOG', 'The frame count does not match this replay.');
+      }
+    }
     const now = deps.clock.now();
     if (existing?.status === 'queued') return replayView(existing, true);
     if (existing?.status === 'ready') {
@@ -260,7 +274,7 @@ export async function processReplayExports(deps: AppDeps) {
   });
   if (!claimed) return;
   let url: string | null = null;
-  let timeline: ReturnType<typeof replayTimeline> | undefined;
+  let timeline: ReplayTimeline | undefined;
   const controller = new AbortController();
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_resolve, reject) => {
@@ -270,7 +284,7 @@ export async function processReplayExports(deps: AppDeps) {
     }, settings.renderTimeoutMs);
   });
   try {
-    timeline = replayTimeline(claimed.strike_log);
+    timeline = exportReplayTimeline(claimed.strike_log);
     const rendered = await Promise.race([render(claimed.strike_log, claimed.share_code, controller.signal), deadline]);
     const parsed = new URL(rendered);
     if (!controller.signal.aborted && parsed.protocol === 'https:' && /^https:\/\//i.test(rendered)) url = rendered;
