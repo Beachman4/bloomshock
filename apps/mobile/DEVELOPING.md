@@ -55,6 +55,12 @@ All local balances, plants, trophies and shop stock are demo data. Use `src/ui`'
 - Call `requestPushAfterFtue()` only from the accepted pre-prompt. Channel setup does not request Android runtime permission.
 - Call `loadArtPaths()` for the bundled, decoded path descriptors. The renderer can pair these with `artRecipes` and the atlas manifest from `@bloomshock/art-pipeline`.
 
+### Tester builds, install campaigns, and ranked proof
+
+- Set `BLOOMSHOCK_TESTER_BUILD_MARKER` to the API’s `TESTER_BUILD_TOKEN` for tester builds. The app uses a separate guest identity and requires the server to confirm `internalTest: true` before online play.
+- Players opt into install campaign reporting under **Settings → Display and privacy → Share install campaign**. The app sends the campaign and channel from an Android Play Install Referrer or a qualifying launch link. Verify acquisition with a Play-distributed clean install.
+- For Android ranked attestation, set `EXPO_PUBLIC_PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER` to the Cloud project linked in Play Console. Route authenticated `POST /v1/daily-storm/attestation/challenge` and `POST /v1/daily-storm/attestation` on the API origin to the verification gateway. The first response supplies `{ challenge }`. The second receives `{ platform: "android", challenge, integrityToken }` and returns `{ attestation }` after verifying the SHA-256 challenge digest from Play Integrity. Configure that gateway to sign assertions with the API’s `DAILY_STORM_ATTESTATION_SECRET` before requiring ranked proof.
+
 ## Rewarded ads
 
 Store builds require production app IDs and distinct rewarded unit IDs for the six placements on each platform. Set `EXPO_PUBLIC_ADMOB_ANDROID_APP_ID` and `EXPO_PUBLIC_ADMOB_IOS_APP_ID`, or use their `ADMOB_ANDROID_APP_ID` and `ADMOB_IOS_APP_ID` aliases. Publish the UMP messages for each production app, including the iOS IDFA message for the ATT prompt.

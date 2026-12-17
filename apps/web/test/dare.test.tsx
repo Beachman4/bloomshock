@@ -3,6 +3,7 @@ import { json } from './setup';
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { validateAnonymousWebEvent } from '@bloomshock/telemetry';
 import { App } from '../src/app';
 
 const preview = { kind: 'hold', artId: 'red_maw', plantName: 'Red Maw', appraisal: 1234, bankSuncoins: 88,
@@ -32,6 +33,7 @@ it('draws the local specimen and waits for a locked choice and heartbeat before 
   fireEvent.load(art);
   expect(drawImage).toHaveBeenCalledWith(art, 0, 0, 640, 640);
   expect(screen.getByText('Red Maw')).toBeTruthy();
+  expect(screen.getByText('Value')).toBeTruthy();
   expect(screen.getByText('1,234 ✦')).toBeTruthy();
   expect(screen.getByText('45%')).toBeTruthy();
   expect(screen.getByRole('timer').textContent).toBe('5s');
@@ -51,9 +53,19 @@ it('draws the local specimen and waits for a locked choice and heartbeat before 
   expect(screen.getByText('Your friend held · 22 ☀')).toBeTruthy();
   expect(screen.getByText('You cashed out · 88 ☀')).toBeTruthy();
   expect(screen.getByText('Crowd · 60% held · 40% cashed out')).toBeTruthy();
-  const link = new URL(screen.getByRole('link', { name: /Get Bloomshock/ }).getAttribute('href')!);
+  const install = screen.getByRole('link', { name: /Get Bloomshock/ }) as HTMLAnchorElement;
+  const link = new URL(install.href);
   expect(link.searchParams.get('deep_link_value')).toBe('dare');
   expect(link.searchParams.get('deep_link_sub1')).toBe('abc-12');
+  install.addEventListener('click', event => event.preventDefault());
+  fireEvent.click(install);
+  expect(posts()).toHaveLength(2);
+  const [eventPath, request] = posts()[1]!;
+  expect(eventPath).toBe('/v1/telemetry/web');
+  expect(request.keepalive).toBe(true);
+  expect(validateAnonymousWebEvent(JSON.parse(String(request.body)))).toMatchObject({
+    ok: true, value: { event: 'install_from_share', artifact_type: 'hold_dare', share_code: 'abc-12', channel: 'web' },
+  });
   click('Try another dare');
   expect(screen.getByText(/Example/)).toBeTruthy();
   expect(screen.queryByText('It shattered!')).toBeNull();

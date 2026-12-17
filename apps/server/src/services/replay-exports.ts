@@ -22,7 +22,7 @@ const orphanGraceMs = Math.max(60_000, settings.leaseMs * 2);
 const tempReplay = /^\.[a-f0-9-]{36}\.mp4$/;
 const renderDirectory = /^\.(?:render|write)-[A-Za-z0-9]{6}$/;
 
-async function lockReplayStorage(tx: Transaction) {
+export async function lockReplayStorage(tx: Transaction) {
   const key = 'replay-storage';
   await tx.insertIfAbsent('service_locks', { name: key });
   await tx.get('service_locks', key, { forUpdate: true });

@@ -4,6 +4,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { cascadeEffects, cascadeNote } from '../src/audio/events';
 import { cascadeFrame, cascadeMoments, decodeGardenStorm, localStorm, planCascade, takeStorm, withWaitingPlants } from '../src/conservatory/cascade';
 import { actualShatterPercent, heartbeatMs, needsHeartbeat } from '../src/conservatory/risk';
+import { shatterLosses } from '../src/conservatory/shatter';
 import { strikeFeedback } from '../src/conservatory/view';
 import { cascadeHaptic, shatterHaptic } from '../src/platform/haptics';
 import { boardScene } from '../src/renderer/scene';
@@ -69,6 +70,26 @@ describe('garden.storm intake', () => {
 });
 
 describe('cascade choreography', () => {
+  it('uses inverted Conducted odds for both the heartbeat and the loss card', () => {
+    const specimen = plant('inverted', ['frost', 'aurora', 'rain']);
+    const board: Board = { rows: 2, columns: 2, pieces: [{ kind: 'flora', cells: [0], plant: specimen }] };
+    const result = resolveStorm(board, { weather: 'lightning', wind: 'N' }, {
+      nowMs: 0, inversion: 'conducted', decideShatter: () => true,
+    });
+    const built = buildGardenStormPayload({ stormId: 'inversion', resolvedAtMs: 0, weather: 'lightning', wind: 'N', source: 'epoch' },
+      result, () => 'brinewick');
+    const decoded = decodeGardenStorm(JSON.parse(JSON.stringify(built)))!;
+    expect(shatterLosses(decoded, new Map())[0]?.shatterPercent).toBe(60);
+    expect(planCascade(decoded, motion).heartbeat?.cells).toEqual([0]);
+
+    const [snapshot] = built.preShatterSnapshots;
+    const noRoll = { ...built, beats: built.beats.map(beat => beat.kind === 'resolution'
+      ? { ...beat, shatterProbability: 2, reactionClass: 'bogus' } : beat),
+    preShatterSnapshots: [{ ...snapshot, shatterProbability: -1, reactionClass: 'bad' }] };
+    const fallback = decodeGardenStorm(noRoll)!;
+    expect(shatterLosses(fallback, new Map())[0]?.shatterPercent).toBe(60);
+    expect(planCascade(fallback, motion).heartbeat?.cells).toEqual([0]);
+  });
   it('counts up safe gains, silences the board for 120 ms, then shatters', () => {
     const plan = planCascade(shatterStorm, motion);
     const last = plan.steps.at(-1)!;

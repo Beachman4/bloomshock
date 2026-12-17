@@ -3,7 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { useNavigationContainerRef, usePathname, useRootNavigationState, useRouter, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Linking } from 'react-native';
-import { gardenStore, serverClock, useGarden } from '../game/native-store';
+import { gardenStore, installAttribution, serverClock, useGarden } from '../game/native-store';
 import { selectFtueComplete } from '../game/store';
 import { storage } from '../platform/native-storage';
 import { recordPushOpened, syncPushDevice, syncPushOpens } from '../platform/notifications';
@@ -17,7 +17,7 @@ const openedKey = 'push.opened';
 const coldStartDecisionMs = 350;
 let initialUrlHandled: string | undefined;
 let notificationHandled: string | undefined;
-type PendingRoute = { href: Href; mark?: 'link' | 'push'; inviter?: string; refreshHome?: boolean };
+type PendingRoute = { href: Href; mark?: 'link' | 'push'; inviter?: string; refreshHome?: boolean; publicDare?: boolean };
 let pendingLaunch: PendingRoute | undefined;
 serverClock.persistOffset(Number(storage.getString(offsetKey)), offset => storage.set(offsetKey, String(offset)));
 
@@ -47,7 +47,7 @@ export function useColdStart() {
   useEffect(() => {
     if (!ready || !pending || !navigation.isReady()) return;
     const state = gardenStore.getState();
-    if (selectFtueComplete(state)) router.replace(pending.href);
+    if (pending.publicDare || selectFtueComplete(state)) router.replace(pending.href);
     else {
       if (pending.inviter) state.setInviter(pending.inviter);
       saveTutorialDestination(pending.href);
@@ -83,10 +83,11 @@ export function useColdStart() {
       const inviter = link.kind === 'invite' ? publicInviter(link.code) : undefined;
       const href: Href = link.kind === 'sos' ? { pathname: '/s/[token]', params: { token: link.token } }
         : link.kind === 'replay' ? { pathname: '/r/[code]', params: { code: link.code } }
+        : link.kind === 'hold' ? { pathname: '/h/[code]', params: { code: link.code } }
         : link.kind === 'invite' ? '/'
         : link.kind === 'daily' ? { pathname: '/d/[day]/[code]', params: { day: String(link.day), code: link.code } }
         : { pathname: '/(tabs)/daily-storm', params: { entryTicket: link.entryTicket } };
-      queue({ href, ...(inviter ? { inviter } : {}),
+      queue({ href, ...(inviter ? { inviter } : {}), ...(link.kind === 'hold' ? { publicDare: true } : {}),
         ...(initial ? { mark: 'link' } : {}) });
     };
     const openPush = (response: Notifications.NotificationResponse, initial = false) => {
@@ -132,6 +133,7 @@ export function useColdStart() {
     void Promise.all([Linking.getInitialURL().catch(() => null), Notifications.getLastNotificationResponseAsync().catch(() => null)])
       .then(([url, response]) => {
         if (!active) return;
+        if (url) installAttribution.rememberLaunch(url);
         if (url && parsePublicLink(url)) { openUrl(url, true); setInitialChecked(true); }
         else if (response && response.notification.request.identifier !== notificationHandled) openPush(response, true);
         else if (!scheduledNotification) setInitialChecked(true);

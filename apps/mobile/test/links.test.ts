@@ -20,6 +20,7 @@ describe('public links', () => {
   it.each(['bloomshock://', 'bloomshock:///', 'https://bloomshock.the9grounds.com/'])('parses %s', host => {
     expect(parsePublicLink(host + 's/abc_def')).toEqual({ kind: 'sos', token: 'abc_def' });
     expect(parsePublicLink(host + 'r/a1-2')).toEqual({ kind: 'replay', code: 'a1-2' });
+    expect(parsePublicLink(host + 'h/hold_me?utm_campaign=first-front')).toEqual({ kind: 'hold', code: 'hold_me' });
     expect(parsePublicLink(host + 'd/41/share')).toEqual({ kind: 'daily', day: 41, code: 'share' });
   });
   it.each(['https://bloomshock.the9grounds.com.evil.test/s/x', 'http://bloomshock.the9grounds.com/r/x', 'bloomshock://r/a%2Fb',

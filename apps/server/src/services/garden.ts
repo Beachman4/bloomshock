@@ -18,9 +18,9 @@ import { addBed } from './accounts.js';
 import { reconcileMissedAdRewards, pendingAdCompensations } from './ads.js';
 import { collectDiscovery } from './discoveries.js';
 import { eventPageSize, readEvents } from './events.js';
-import { drawFirstFront, firstFrontActive, firstFrontView, type JarInput } from './first-front.js';
+import { drawFirstFront, firstFrontActive, firstFrontView, type FirstFrontInput } from './first-front.js';
 import {
-  bedCell, epochFromRow, liveStormOptions, loadBoard, persistStorm, plantFromRow, promptIdentity, replayPageSize, resolveDueWeather,
+  bedCell, epochFromRow, gardenArt, liveStormOptions, loadBoard, persistStorm, plantFromRow, promptIdentity, replayPageSize, resolveDueWeather,
   saveOfflineState, savePlant,
 } from './plants.js';
 import { renewPresence } from './presence.js';
@@ -45,7 +45,7 @@ type GardenAction =
   | { kind: 'move'; input: MoveAction }
   | { kind: 'graft'; input: GraftAction }
   | { kind: 'bottle-storm'; input: BottleAction }
-  | { kind: 'first-front'; input: JarInput }
+  | { kind: 'first-front'; input: FirstFrontInput }
   | { kind: 'storm-rack'; input: RackInput }
   | { kind: 'black-lantern' | 'overnight-risk-hold'; input: BedToggle };
 
@@ -378,9 +378,13 @@ async function fireJar(tx: Transaction, deps: AppDeps, garden: Garden,
   const seed = createHmac('sha256', deps.config.serverSecret).update('garden-jar\0')
     .update(JSON.stringify([id, ...identity])).digest('hex');
   const storm = { weather, wind: action.input.wind };
-  const result = unleashJar(garden.board, storm, {
-    ...liveStormOptions({ seed }, id, now), provenance, strikeGate: guardQueued(garden),
+  const discard = action.kind === 'first-front' && action.input.discard === true;
+  const result = discard ? { board: garden.board, events: [] } : unleashJar(garden.board, storm, {
+    ...liveStormOptions({ seed }, id, now), provenance, strikeGate: guardQueued(garden), openGardenArt: gardenArt(garden.plants),
   });
+  if (action.kind === 'first-front' && !discard && !result.events.some(event => event.kind === 'resolution')) {
+    throw new HttpError(409, 'NO_ELIGIBLE_STRIKES', 'Plant a Sprint Seed in the free bed, wait until it is ready, or choose another jar or wind.');
+  }
   const payload = await persistStorm(tx, deps, garden.account, garden.plants, result, now, {
     ...storm, source: 'jar', identity,
   });
@@ -407,7 +411,7 @@ async function bottle(tx: Transaction, deps: AppDeps, garden: Garden, input: Bot
   } else {
     const seed = weatherEpochSeed(deps.config.serverSecret, -(bottleState.lastBottledDay ?? 0) - 1);
     const result = unleashBottle(bottleState, garden.board, input.wind, 'personal', {
-      ...liveStormOptions({ ...epoch, seed }, id, now), strikeGate: guardQueued(garden),
+      ...liveStormOptions({ ...epoch, seed }, id, now), strikeGate: guardQueued(garden), openGardenArt: gardenArt(garden.plants),
     });
     await persistStorm(tx, deps, garden.account, garden.plants, result, now, {
       source: 'bottle', identity: [bottleState.jar!.expiresAtMs], weather: bottleState.jar!.weather, wind: input.wind,

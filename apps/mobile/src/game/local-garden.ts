@@ -6,7 +6,7 @@ import {
 import { bedCell, footprint, occupiedCells, relocate, resizeBoard, validateBeds } from './beds';
 import { advanceFtue, finishWelcomePlanting, ftueAction, newPlant, tutorialSprout, type FtueAction } from './ftue';
 import type { GardenDeps, LocalGarden, Seed } from './model';
-import { endFirstFront, fireFirstFront, fireStormRack, firstFrontActive, type JarPick } from './racks';
+import { endFirstFront, fireFirstFront, fireStormRack, firstFrontActive, type FirstFrontPick, type JarPick } from './racks';
 import { advanceShop, buyLocalBellJar, buyLocalSeed } from './shop';
 import { advanceWeather, applyStormLog, DAY_MS, EPOCH_MS, localEpoch, pruneQueue, stormOptions } from './weather';
 import { recordStrike } from '../replay/record';
@@ -24,7 +24,7 @@ export type GardenAction =
   | { readonly type: 'buyBellJar'; readonly reservationId: string; readonly useVoucher?: boolean }
   | { readonly type: 'captureBottle' }
   | { readonly type: 'unleashBottle'; readonly wind: Wind }
-  | ({ readonly type: 'fireFirstFront' } & JarPick)
+  | ({ readonly type: 'fireFirstFront' } & FirstFrontPick)
   | ({ readonly type: 'fireStormRack'; readonly day: number; readonly rackNumber: number } & JarPick)
   | { readonly type: 'setOvernight' | 'setLantern'; readonly bed: number; readonly enabled: boolean }
   | { readonly type: 'setQuietHours'; readonly startMinute: number; readonly durationMinutes: number; readonly utcOffsetMinutes?: number };

@@ -28,6 +28,7 @@ export interface StormRackView {
 }
 
 export interface JarPick { readonly jarIndex: number; readonly handRevision: number; readonly wind: Wind }
+export type FirstFrontPick = JarPick & { readonly discard?: boolean };
 
 export function firstFrontActive(front: LocalFirstFront | undefined, nowMs: number): front is LocalFirstFront {
   return front !== undefined && front.completedAtMs === undefined && nowMs < front.expiresAtMs;
@@ -109,6 +110,9 @@ function release(garden: LocalGarden, weather: StrikeWeather, wind: Wind, proven
       return 'apply';
     },
   });
+  if (provenance === 'first_front' && !result.events.some(event => event.kind === 'resolution')) {
+    throw new EngineError('NO_ELIGIBLE_STRIKES', 'This jar has no targets. Grow a Sprint Seed or turn the wind.');
+  }
   // The replay log has no provenance, so a First Front jar would replay against the wrong plants.
   const replayLog = provenance === 'ordinary' && result.events.some(event => event.kind === 'resolution')
     ? recordStrike(garden, { kind: 'bottle', atMs: now, weather, wind, seed }) : undefined;
@@ -116,7 +120,7 @@ function release(garden: LocalGarden, weather: StrikeWeather, wind: Wind, proven
     { atMs: now, weather, wind, events: result.events });
 }
 
-export function fireFirstFront(garden: LocalGarden, pick: JarPick): LocalGarden {
+export function fireFirstFront(garden: LocalGarden, pick: FirstFrontPick): LocalGarden {
   const now = garden.updatedAtMs;
   const front = garden.firstFront;
   if (!firstFrontActive(front, now)) throw new EngineError('FIRST_FRONT_ENDED', 'First Front is over.');
@@ -127,10 +131,12 @@ export function fireFirstFront(garden: LocalGarden, pick: JarPick): LocalGarden 
   const drawn = FIRST_FRONT.deck[front.drawIndex];
   if (drawn) hand.push(drawn);
   const handRevision = front.handRevision + 1;
-  return release({ ...garden, firstFront: { ...front, hand, handRevision, drawIndex: front.drawIndex + Number(drawn !== undefined),
+  const next = { ...garden, firstFront: { ...front, hand, handRevision, drawIndex: front.drawIndex + Number(drawn !== undefined),
     nextJarAtMs: now + (handRevision < FIRST_FRONT.fastJars ? FIRST_FRONT.fastIntervalMs : FIRST_FRONT.slowIntervalMs),
     ...(hand.length ? {} : { completedAtMs: now }),
-  } }, weather, pick.wind, 'first_front', ['first_front', front.startedAtMs, front.handRevision].join(':'));
+  } };
+  return pick.discard ? next : release(next, weather, pick.wind, 'first_front',
+    ['first_front', front.startedAtMs, front.handRevision].join(':'));
 }
 
 export function fireStormRack(garden: LocalGarden, pick: JarPick & { readonly day: number; readonly rackNumber: number }): LocalGarden {

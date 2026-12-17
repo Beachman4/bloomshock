@@ -30,6 +30,7 @@ export interface Transaction extends Reader {
   insertIfAbsent<K extends TableName>(table: K, row: InsertRow<K>): Promise<Row<K> | undefined>;
   update<K extends TableName>(table: K, key: Key<K>, patch: RowPatch<K>): Promise<Row<K>>;
   delete<K extends TableName>(table: K, key: Key<K>): Promise<boolean>;
+  redactDeletedAccountHistory(accountId: string): Promise<void>;
 }
 
 export interface Store {

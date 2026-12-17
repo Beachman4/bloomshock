@@ -9,6 +9,7 @@ import { StoreError } from '../store/index.js';
 import type { AccountsRow, Transaction } from '../store/index.js';
 import { writeTelemetry } from '../telemetry.js';
 import { leaveGuildMembership } from './guild.js';
+import { matchesSecret } from './moderation.js';
 import { dailyContractProgress } from './progress.js';
 import { reportUtcOffset } from './quiet-hours.js';
 import { currentSeason } from './seasons.js';
@@ -22,42 +23,50 @@ export async function addBed(tx: Transaction, accountId: string, number: number,
 const starterSpecies = 'sp_common_01';
 export const accountDeletionRetentionDays = 30;
 
-export function deleteAccount(deps: AppDeps, accountId: string, confirm?: boolean) {
-  if (confirm === false) throw new HttpError(400, 'DELETION_NOT_CONFIRMED', 'Confirm account deletion to continue.');
-  return deps.store.transaction(async tx => {
-    const account = await tx.get('accounts', accountId, { forUpdate: true });
-    if (!account) throw new HttpError(401, 'INVALID_SESSION', 'Your session expired. Restart the app to sign back in.');
-    assertAccountActive(account);
-    const deletedAtMs = deps.clock.now();
-    await tx.update('accounts', accountId, {
-      deleted_at: deletedAtMs, device_key_hash: null, handle: null, privacy_enabled: true,
-      invite_code: deps.ids.next(), link_group_id: null, row_id: null, guild_id: null,
-    });
-    for (const device of await tx.find('push_devices', { account_id: accountId })) {
-      const token = 'deleted:' + createHmac('sha256', deps.config.serverSecret).update(device.id).digest('hex');
-      await tx.update('push_devices', device.id, { token, revoked_at: device.revoked_at ?? deletedAtMs });
-    }
-    for (const share of await tx.find('share_replays', { account_id: accountId })) {
-      await tx.update('share_replays', share.code, { expires_at: Math.min(share.expires_at ?? deletedAtMs, deletedAtMs) });
-    }
-    for (const membership of await tx.find('guild_members', { account_id: accountId, left_at: null })) {
-      await leaveGuildMembership(tx, membership.guild_id, accountId, deletedAtMs);
-    }
-    for (const membership of await tx.find('row_members', { account_id: accountId, left_at: null })) {
-      await tx.update('row_members', { row_id: membership.row_id, account_id: accountId, joined_at: membership.joined_at },
-        { left_at: deletedAtMs });
-    }
-    for (const engraving of await tx.find('guild_monument_honor_roll', { sponsor_id: accountId })) {
-      await tx.update('guild_monument_honor_roll', engraving.id, { sponsor_handle: 'Deleted account' });
-    }
-    return { deleted: true, accountId, deletedAtMs, purgeByMs: deletedAtMs + accountDeletionRetentionDays * 86_400_000 };
-  });
+export function deleteAccount(deps: AppDeps, accountId: string, confirm: unknown) {
+  if (confirm !== true) throw new HttpError(400, 'DELETION_NOT_CONFIRMED', 'Confirm account deletion to continue.');
+  return deps.store.transaction(tx => markAccountDeleted(tx, deps, accountId));
 }
 
-export async function guestAccount(deps: AppDeps, deviceKey?: string, utcOffsetMinutes?: number): Promise<{ accountId: string; token: string }> {
+export async function markAccountDeleted(tx: Transaction, deps: AppDeps, accountId: string) {
+  const account = await tx.get('accounts', accountId, { forUpdate: true });
+  if (!account || account.deleted_at !== null) {
+    throw new HttpError(401, 'INVALID_SESSION', 'Your session expired. Restart the app to sign back in.');
+  }
+  const deletedAtMs = deps.clock.now();
+  await tx.update('accounts', accountId, {
+    deleted_at: deletedAtMs, device_key_hash: null, handle: null, privacy_enabled: true,
+    invite_code: deps.ids.next(), link_group_id: null, row_id: null, guild_id: null,
+    active_wing: null, perched_pet_id: null,
+  });
+  for (const device of await tx.find('push_devices', { account_id: accountId })) {
+    const token = 'deleted:' + createHmac('sha256', deps.config.serverSecret).update(device.id).digest('hex');
+    await tx.update('push_devices', device.id, { token, revoked_at: device.revoked_at ?? deletedAtMs });
+  }
+  for (const share of await tx.find('share_replays', { account_id: accountId })) {
+    await tx.update('share_replays', share.code, { expires_at: Math.min(share.expires_at ?? deletedAtMs, deletedAtMs) });
+  }
+  for (const membership of await tx.find('guild_members', { account_id: accountId, left_at: null })) {
+    await leaveGuildMembership(tx, membership.guild_id, accountId, deletedAtMs);
+  }
+  for (const membership of await tx.find('row_members', { account_id: accountId, left_at: null })) {
+    await tx.update('row_members', { row_id: membership.row_id, account_id: accountId, joined_at: membership.joined_at },
+      { left_at: deletedAtMs });
+  }
+  for (const engraving of await tx.find('guild_monument_honor_roll', { sponsor_id: accountId })) {
+    await tx.update('guild_monument_honor_roll', engraving.id, { sponsor_handle: 'Deleted account' });
+  }
+  return { deleted: true, accountId, deletedAtMs, purgeByMs: deletedAtMs + accountDeletionRetentionDays * 86_400_000 };
+}
+
+export async function guestAccount(deps: AppDeps, deviceKey?: string, utcOffsetMinutes?: number, testerProof?: string) {
+  const internalTest = matchesSecret(testerProof, deps.config.testerBuildToken ?? '');
+  if ((testerProof !== undefined || deps.config.testerOnlyGuests) && !internalTest) {
+    throw new HttpError(403, 'TESTER_BUILD_UNVERIFIED', 'This test build could not be verified.');
+  }
   const now = deps.clock.now();
   const hash = deviceKey === undefined ? null
-    : createHmac('sha256', deps.config.serverSecret).update('guest-device\0').update(deviceKey).digest('hex');
+    : createHmac('sha256', deps.config.serverSecret).update(internalTest ? 'tester-device\0' : 'guest-device\0').update(deviceKey).digest('hex');
   const account = await deps.store.transaction(async tx => {
     async function restore() {
       if (!hash) return undefined;
@@ -76,6 +85,7 @@ export async function guestAccount(deps: AppDeps, deviceKey?: string, utcOffsetM
       id,
       created_at: now,
       device_key_hash: hash,
+      internal_test: internalTest,
       invite_code: deps.ids.next(),
       quiet_start_minute: defaultQuietHours.startMinute,
       quiet_duration_minutes: defaultQuietHours.durationMinutes,
@@ -103,7 +113,30 @@ export async function guestAccount(deps: AppDeps, deviceKey?: string, utcOffsetM
     return row;
   });
   assertAccountActive(account);
-  return { accountId: account.id, token: issueSession(deps.config.jwtSecret, account.id, now, deps.config.sessionTtlMs) };
+  return { accountId: account.id, token: issueSession(deps.config.jwtSecret, account.id, now, deps.config.sessionTtlMs),
+    internalTest: account.internal_test };
+}
+
+export const wingIds = ['brass_skylight', 'gilded_filigree', 'astral_vault'] as const;
+export type ProfileCosmetics = { activeWing?: typeof wingIds[number] | null; perchedPetId?: string | null };
+
+export function profileCosmetics(account: AccountsRow) {
+  return { activeWing: account.active_wing, perchedPetId: account.perched_pet_id };
+}
+
+export function setProfileCosmetics(deps: AppDeps, accountId: string, { activeWing, perchedPetId }: ProfileCosmetics) {
+  return deps.store.transaction(async tx => {
+    const account = await tx.get('accounts', accountId, { forUpdate: true });
+    if (!account) throw new StoreError('missing');
+    assertAccountActive(account);
+    if (perchedPetId && !await tx.get('pets', { account_id: accountId, pet_id: perchedPetId })) {
+      throw new HttpError(422, 'PET_NOT_OWNED', 'Choose a pet from your Hatchery.');
+    }
+    return profileCosmetics(await tx.update('accounts', accountId, {
+      active_wing: activeWing === undefined ? account.active_wing : activeWing,
+      perched_pet_id: perchedPetId === undefined ? account.perched_pet_id : perchedPetId,
+    }));
+  });
 }
 
 export function attributeInstall(deps: AppDeps, accountId: string, cohortId: string, channel = cohortId) {
@@ -142,7 +175,7 @@ export async function getMe(deps: AppDeps, accountId: string) {
     })).length : 0;
     return {
       id: accountId, handle: account.handle, createdAtMs: account.created_at, inviteCode: account.invite_code,
-      cohortId: account.cohort_id,
+      cohortId: account.cohort_id, internalTest: account.internal_test, ...profileCosmetics(account),
       rowId: account.row_id, guildId: account.guild_id, privacyEnabled: account.privacy_enabled,
       utcOffsetMinutes: account.utc_offset_minutes,
       quietHours: { startMinute: account.quiet_start_minute, durationMinutes: account.quiet_duration_minutes,

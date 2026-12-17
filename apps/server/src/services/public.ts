@@ -4,7 +4,7 @@ import { HttpError } from '../errors.js';
 import { containsProfanity } from '../moderation/filter.js';
 import type { AppDeps } from '../runtime.js';
 import { writeTelemetry } from '../telemetry.js';
-import { accountDeletionRetentionDays } from './accounts.js';
+import { accountDeletionRetentionDays, profileCosmetics } from './accounts.js';
 import { darePreview, publicChallenge } from './challenges.js';
 import { archivedGhost, stormCalendarDay, stormLink } from './daily-storm.js';
 import { isBlocked, publicHandle } from './moderation.js';
@@ -114,6 +114,15 @@ export function publicDare(deps: AppDeps, code: string, viewerId?: string) {
   return deps.store.read(async tx => darePreview(await publicChallenge(tx, code, viewerId)));
 }
 
+export function publicProfile(deps: AppDeps, handle: string, viewerId?: string) {
+  return deps.store.read(async tx => {
+    const account = await tx.accountByHandle(handle);
+    const name = account && await publicHandle(tx, account.id, viewerId);
+    if (!account || !name) throw new HttpError(404, 'PROFILE_NOT_FOUND', 'This profile is unavailable.');
+    return { handle: name, ...profileCosmetics(account) };
+  });
+}
+
 export function publicDaily(deps: AppDeps, code: string, viewerId?: string) {
   return deps.store.transaction(async tx => {
     const record = await publicChallenge(tx, code, viewerId);
@@ -137,7 +146,7 @@ export function dareImage({ plantName, appraisal, shatterPercent }: ReturnType<t
   <g font-family="sans-serif" fill="#fff4d8">
     <text x="65" y="85" fill="#a4dfbd" font-size="30" letter-spacing="8">BLOOMSHOCK</text>
     <text x="65" y="240" font-size="80" font-weight="bold">${name}</text>
-    <text x="65" y="360" font-size="52">Appraisal ${Number(appraisal).toLocaleString('en-US')}</text>
+    <text x="65" y="360" font-size="52">Value ${Number(appraisal).toLocaleString('en-US')}</text>
     <text x="670" y="360" font-size="52" fill="#ffb399">${Number(shatterPercent)}% shatter risk</text>
     <text x="65" y="565" font-size="65" fill="#ffda88">Harvest or hold?</text>
   </g></svg>`;

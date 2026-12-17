@@ -59,6 +59,8 @@ export const enumValues = {
   push_channel: ["prismatic_drops","bell_jar_catchup","weather_storms","guild_totems","raids_revenge"],
   push_status: ["queued","sent","failed","suppressed"],
   report_status: ["open","resolved","dismissed"],
+  account_deletion_status: ['received', 'verified', 'completed', 'rejected'],
+  account_deletion_resolution: ['purged', 'ownership_unverified', 'account_not_found', 'withdrawn'],
   raid_state: ["LOCKED","COMMITTED","RESOLVED","CANCELLED"],
   cancel_reason: ["harvest","shatter","preserve","graft","shield"],
   claim_state: ["pending","paid","void"],

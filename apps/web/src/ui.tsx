@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
 import { DAILY_STORM } from '@bloomshock/engine';
-import { validCode } from './api';
 import { art, specimenArt } from './art';
-import { dailyLink, installLink, inviteAppLink } from './links';
+import { dailyLink, installLink, inviteAppLink, storeLinks, validInviteCode } from './links';
 import { emit } from './telemetry';
 
 const contactEmail = 'moderation@bloomshock.the9grounds.com';
@@ -89,11 +88,17 @@ export function NotFound({ title = 'Page not found' }: { title?: string }) {
 
 export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
   if (page === 'get') {
-    const invite = new URLSearchParams(location.search).get('invite');
+    const code = new URLSearchParams(location.search).get('invite');
+    const invite = code && validInviteCode(code) ? code : undefined;
+    const { playStore, appStore, oneLink } = storeLinks(invite);
     return <PageMessage title="Get Bloomshock">
-      <p>Bloomshock isn’t in the app stores yet. Play the Daily Storm in your browser.</p>
+      {playStore ? <p>Join Android Early Access on Google Play.</p>
+        : !appStore && !oneLink && <p>Play the Daily Storm in your browser while Android Early Access gets ready.</p>}
       <div className="button-row">
-        {invite && validCode(invite) && <a className="button primary" href={inviteAppLink(invite)}>Open my invite</a>}
+        {invite && <a className="button primary" href={inviteAppLink(invite)}>Open my invite</a>}
+        {playStore && <a className="button primary" href={playStore}>Get it on Google Play</a>}
+        {appStore && <a className="button primary" href={appStore}>Download on the App Store</a>}
+        {!playStore && !appStore && oneLink && <a className="button primary" href={oneLink}>Find my app store</a>}
         <a className="button secondary" href={dailyLink()}>Play Daily Storm</a>
       </div>
     </PageMessage>;
@@ -109,8 +114,8 @@ export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
     <p>Rewarded ads are optional and served through Google AdMob. Google and its ad partners may process device and advertising identifiers, network information, and ad interactions to deliver, measure, and protect ads against fraud. We receive ad completion information to verify and issue rewards.</p>
     <p>Where applicable, Google’s User Messaging Platform (UMP) presents consent choices for ads. Use the app’s ad privacy options when they are available to review or change those choices. On iOS, App Tracking Transparency (ATT) controls permission for tracking across other companies’ apps and websites. You can change that permission in your device settings. Your choices and region determine which ads are available and whether they can be personalized.</p>
     <h2>Analytics, cookies, and install tracking</h2>
-    <p>The app sends us records of gameplay and errors. These may include your account ID, the time, and what was going on in the game. We use them to measure performance, fix problems, and improve the game. Our website sets its own cookie with a random ID to recognize a returning browser. On SOS, replay, and Daily Storm pages we record link opens, SOS help attempts, finished practice runs, and clicks on install links. Those records include the time, the share code, and whether an SOS tap counted. Practice runs play in your browser.</p>
-    <p>We use network information, cookies, and limits on repeat requests to protect the game and check that SOS help is real. When you tap an install link, AppsFlyer can receive the campaign and your share or invite code. That tells us where the install came from and opens the right place in the app. Install links on demo SOS pages never include the SOS code.</p>
+    <p>The app sends us records of gameplay and errors. These may include your account ID, the time, and what was going on in the game. We use them to measure performance, fix problems, and improve the game. Our website sets its own cookie with a random ID to recognize a returning browser. We record SOS and replay link opens, SOS help attempts, finished practice runs, and install-link clicks on SOS, replay, Daily Storm, and hold-dare pages. These records can include the time, the share code, and whether an SOS tap counted. Practice runs play in your browser.</p>
+    <p>We use network information, cookies, and limits on repeat requests to protect the game and check that SOS help is real. Install links can carry a campaign label or a share or invite code. On Android, Google Play can provide campaign details from the install link through its install referrer. When the app receives those details, it sends the campaign and source to Bloomshock. We record them with your game account to measure where installs came from. Install links on demo SOS and dare pages omit the share code.</p>
     <h2>Push notifications</h2>
     <p>If you enable push notifications, we use your device’s notification ID (its push token) and your account preferences to send game updates through notification delivery services. You can change notification preferences in the app or revoke permission in your device settings.</p>
     <h2 id="account-deletion">Retention and account deletion</h2>

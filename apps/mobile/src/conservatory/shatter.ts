@@ -1,10 +1,11 @@
 import {
-  matchReaction, plantAppraisal, REACTIONS, shatterProbability, spendableSuncoins, type GardenStormPayload, type StrikeWeather,
+  matchReaction, plantAppraisal, spendableSuncoins, type GardenStormPayload, type StrikeWeather,
 } from '@bloomshock/engine';
 import { record } from '../net/api';
 import { array, integer, object, text } from '../net/decode-fields';
 import type { Seed } from '../game/model';
 import { displayName, speciesArtId } from '../renderer/species';
+import { preRollShatterPercent } from './cascade';
 import { boardPlant, type PlantView } from './view';
 
 export interface ShatterLoss {
@@ -70,7 +71,7 @@ export function shatterLosses(storm: GardenStormPayload, before: ReadonlyMap<str
     return [{
       plantId: snapshot.plantId, cell, artId: snapshot.artId, name: displayName(snapshot.artId), strikes: snapshot.strikes,
       weather: beat.weather,
-      shatterPercent: Math.round(shatterProbability(beat.depth, beat.reaction ? REACTIONS[beat.reaction].class : 'neutral') * 100),
+      shatterPercent: preRollShatterPercent(beat, snapshot),
       ...(plant ? valueBefore(plant, snapshot.strikes) : {}),
       ...(salvage === undefined ? {} : { salvage }), ...(dareCode === undefined ? {} : { dareCode }),
       ...(plant ? { plant } : {}),

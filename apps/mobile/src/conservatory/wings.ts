@@ -23,7 +23,7 @@ export interface WingProgress {
 export interface WingMilestone { readonly gauntletCleared?: true; readonly recipes?: readonly string[]; readonly storm?: { readonly day: number; readonly score: number } }
 
 export const noWings: WingProgress = { gauntletCleared: false, recipes: [], stormDays: [] };
-const key = 'conservatory.wings.v1';
+const key = (account: string) => `conservatory.wings.v1:${account}`;
 
 export function wingCount(progress: WingProgress, wing: WingId): number {
   if (wing === 'brass_skylight') return progress.gauntletCleared ? 1 : 0;
@@ -55,12 +55,13 @@ export function chooseWing({ chosen, ...progress }: WingProgress, wing: WingId |
   return wing ? { ...progress, chosen: wing } : progress;
 }
 
-export function readWings(storage: StringStorage): WingProgress {
+export function readWings(storage: StringStorage, account: string): WingProgress {
   try {
-    const saved = object(JSON.parse(storage.getString(key) ?? 'null'));
+    const saved = object(JSON.parse(storage.getString(key(account)) ?? 'null'));
     const progress = reachMilestone(noWings, { recipes: array(saved.recipes, text), ...(boolean(saved.gauntletCleared) ? { gauntletCleared: true } : {}) });
     const days = { ...progress, stormDays: collect([], array(saved.stormDays, day => integer(day)), wings.astral_vault.goal) };
     return saved.chosen === undefined ? days : chooseWing(days, member(saved.chosen, wingIds));
   } catch { return noWings; }
 }
-export const saveWings = (storage: StringStorage, progress: WingProgress) => storage.set(key, JSON.stringify(progress));
+export const saveWings = (storage: StringStorage, account: string, progress: WingProgress) =>
+  storage.set(key(account), JSON.stringify(progress));

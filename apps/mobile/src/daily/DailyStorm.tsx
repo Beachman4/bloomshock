@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { randomUUID } from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
-  advanceDailyStorm, CURRENCIES, DAILY_STORM, dailyStormBoard, dailyStormClientView, dailyStormPar, dailyStormPhase,
+  advanceDailyStorm, DAILY_STORM, dailyStormBoard, dailyStormClientView, dailyStormPar, dailyStormPhase,
   decideDailyStorm, isFlora, pieceCell, utcDay,
   type DailyStormAttempt, type StormDecision, type TrayPlacement, type Wind,
 } from '@bloomshock/engine';
@@ -11,7 +11,7 @@ import { Alert, AppState, Platform, Pressable, Share, StyleSheet, TextInput, Vie
 import { stormCues, weatherCue } from '../audio/events';
 import { playCue } from '../audio/manager';
 import { useAudioFocus, useScreenAudio } from '../audio/useAudio';
-import { api, gardenStore, serverClock, useGarden } from '../game/native-store';
+import { api, gardenStore, rankedDeviceProof, serverClock, useGarden } from '../game/native-store';
 import { ApiError, record, type ApiPath } from '../net/api';
 import { track } from '../net/track';
 import { dailyEntryAfterTutorialKey } from '../links/routes';
@@ -120,7 +120,6 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [handle, setHandle] = useState('');
-  const [attestationUnavailable, setAttestationUnavailable] = useState(false);
   const op = useRef(false);
   const reading = useRef(false);
   const edits = useRef(0);
@@ -370,11 +369,11 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
   useEffect(() => {
     if (mode !== 'server' || !ranked?.result || competition) return;
     const { day, attemptId, result } = ranked;
-    recordWingMilestone({ storm: { day, score: result.score } });
+    if (profile?.id) recordWingMilestone(profile.id, { storm: { day, score: result.score } });
     track('daily_storm_completed', { day, score: result.score, medal: result.medal }, {
       once: `daily_storm_completed:${attemptId}`, txId: attemptId,
     });
-  }, [mode, ranked?.attemptId, ranked?.day, ranked?.result, !!competition]);
+  }, [mode, profile?.id, ranked?.attemptId, ranked?.day, ranked?.result, !!competition]);
 
   const startPractice = (round?: CompetitionRound) => {
     if (op.current) return;
@@ -413,6 +412,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
 
   const revealRanked = async () => {
     if (op.current) return;
+    const account = api.authenticatedAccountId;
     op.current = true;
     setBusy(true);
     setPreparingRanked(true);
@@ -432,15 +432,18 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
         clearTimeout(warmTimeout);
         architectureReady.current = undefined;
         atlasReady.current = undefined;
-        setPreparingRanked(false);
       }
+      if (api.authenticatedAccountId !== account) throw new ApiError(401, 'ACCOUNT_CHANGED', 'Sign in to reveal the storm.');
       if (!profile?.handle && handle.trim()) {
         await api.request('/v1/profile/handle', record, { method: 'POST', body: { handle: handle.trim() } });
         void gardenStore.getState().sync();
       }
+      const attestation = await rankedDeviceProof();
+      if (api.authenticatedAccountId !== account) throw new ApiError(401, 'ACCOUNT_CHANGED', 'Sign in to reveal the storm.');
       const entryTicket = params.entryTicket ?? archived?.entryTicket;
       const next = await api.request('/v1/daily-storm/reveal', decodeRankedStorm, {
         method: 'POST', body: { mode: 'ranked',
+          ...(attestation ? { attestation } : {}),
           ...(entryTicket && (sharedDay !== undefined || params.entryTicket || params.fromArchive === '1') ? { entryTicket } : {}) },
       });
       storage.delete(practiceKey);
@@ -466,9 +469,9 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
           return;
         }
       }
-      if (failure instanceof ApiError && failure.code.startsWith('ATTESTATION')) setAttestationUnavailable(true);
       setError(explain(failure));
     } finally {
+      setPreparingRanked(false);
       setBusy(false);
       op.current = false;
     }
@@ -620,7 +623,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
           placeholderTextColor={colors.muted} value={handle} autoCapitalize="none" onChangeText={setHandle} style={styles.input} />}
         {mode !== 'server' && step === 'complete' && <Body muted>Go online to play ranked.</Body>}
         <Button label={preparingRanked ? 'Getting ready…' : step !== 'complete' ? 'Finish the tutorial' : 'Reveal storm'}
-          disabled={busy || attestationUnavailable || (step === 'complete' && (mode !== 'server' || (!profile?.handle && !handle.trim())))}
+          disabled={busy || (step === 'complete' && (mode !== 'server' || (!profile?.handle && !handle.trim())))}
           onPress={() => {
             if (step !== 'complete') {
               if (params.entryTicket || sharedDay !== undefined) {
@@ -739,7 +742,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
           <Label style={styles.scoreLabel}>Your score</Label>
           <Body muted style={styles.scoreLabel}>Scored on your choices, not your luck.</Body>
           <Body numberOfLines={1} adjustsFontSizeToFit style={styles.score}
-            accessibilityLabel={Math.floor(result.score).toLocaleString() + ' ' + CURRENCIES.appraisal.name}>
+            accessibilityLabel={Math.floor(result.score).toLocaleString() + ' trophy value'}>
             <CurrencyGlyph kind="appraisal" /> {Math.floor(result.score).toLocaleString()}
           </Body>
           <View style={styles.par}>
@@ -767,7 +770,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
         {!ranked && !plan && <Button label={startingPractice ? 'Starting storm…' : 'Play another storm'}
           disabled={startingPractice} onPress={() => startPractice()} />}
         {share && ranked && <Body muted>{utcDay(liveNow) === ranked.day
-          ? 'Until midnight UTC, your link lets friends race the Par Ghost on yesterday’s storm. After that, they can race your run.'
+          ? 'Until the next Daily Storm resets, your link lets friends race the Par Ghost on yesterday’s storm. After that, they can race your run.'
           : 'Your link lets friends race your run on this storm.'}</Body>}
         {share && <View style={styles.actions}>
           <View style={styles.action}><Button label={copied ? 'Copied' : 'Copy result'} variant="secondary" onPress={() => { void copy(share, false); }} /></View>

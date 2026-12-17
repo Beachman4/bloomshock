@@ -1,4 +1,4 @@
-import { unleashJar, type Board, type PlantProvenance, type StrikeWeather, type Wind } from '@bloomshock/engine';
+import { unleashJar, type Board, type PlantProvenance, type StormOptions, type StrikeWeather, type Wind } from '@bloomshock/engine';
 import type { CanvasPop } from '../renderer/types';
 import { actualShatterPercent, needsHeartbeat } from './risk';
 
@@ -15,8 +15,12 @@ export interface JarOdds {
  * so one pass that shatters nothing gives the exact numbers.
  */
 export function jarOdds(board: Board, weather: StrikeWeather, wind: Wind, nowMs: number,
-  provenance: PlantProvenance = 'ordinary'): readonly JarOdds[] {
-  const { events } = unleashJar(board, { weather, wind }, { nowMs, provenance, fixedWeight: true, decideShatter: () => false });
+  provenance: PlantProvenance = 'ordinary', openGardenArt?: StormOptions['openGardenArt']): readonly JarOdds[] {
+  const { events } = unleashJar(board, { weather, wind }, {
+    nowMs, provenance, ...(openGardenArt ? { openGardenArt } : {}), decideShatter: () => false,
+    // An Overload weight draw cannot affect targets, which are already fixed.
+    weightRandom: () => () => 0,
+  });
   return events.flatMap(event => {
     if (event.kind !== 'resolution') return [];
     const { cell, plant, plan } = event.candidate;

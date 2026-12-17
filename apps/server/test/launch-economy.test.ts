@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import {
-  ECONOMY, FIRST_FRONT, OFFER_GOVERNANCE, RAID, STORM_RACK, SplitMix64, WEATHER,
-  applyStrike, harvestPlant, isFlora, planStrike, rollWeightAtLeast, selectStormRack, spendableSuncoins, unleashJar,
+  ECONOMY, FIRST_FRONT, OFFER_GOVERNANCE, RAID, SPECIES_ART_V1, STORM_RACK, SplitMix64, WEATHER,
+  applyStrike, canonicalArtIdV1, harvestPlant, isFlora, planStrike, rollWeightAtLeast, selectStormRack, unleashJar,
+  spendableSuncoins,
 } from '@bloomshock/engine';
 import type { Board, Plant, RandomSource, Rarity, StrikeWeather, Weather } from '@bloomshock/engine';
 import { ftue, provisional } from '../src/game-config.js';
@@ -43,14 +44,13 @@ function score(order: readonly StrikeWeather[]) {
 }
 
 // Exhaust every distinct legal hand order, replacing the selected jar from the hidden deck.
-// Two four-seed crops, replanted at the pace change. Four windward cells on the expanded board
-// allow every bolt and Frost to hit, even without Conducted. Never look ahead at shatter RNG.
-function bestOrder(deck: readonly StrikeWeather[], handSize: number, split = deck.length) {
+// Rank the two phases by the number of specimens they can actually strike. Never look ahead at shatter RNG.
+function bestOrder(deck: readonly StrikeWeather[], handSize: number, split = deck.length, secondCrop = 0) {
   let best = -1;
   let result: StrikeWeather[] = [];
   function visit(order: StrikeWeather[], remaining: readonly StrikeWeather[]) {
     if (!remaining.length) {
-      const value = score(order.slice(0, split)) + score(order.slice(split));
+      const value = score(order.slice(0, split)) + secondCrop * score(order.slice(split));
       if (value > best) { best = value; result = order; }
       return;
     }
@@ -83,14 +83,23 @@ function missedStorms(random: RandomSource, day: number, window: number) {
   return rackOrders.get(key)!;
 }
 
-function play(plants: Plant[], jars: StrikeWeather[], random: RandomSource, day: number, dropped = 0) {
-  let board: Board = { rows: 3, columns: 4, pieces: plants.map((plant, cell) => ({ kind: 'flora', cells: [cell], plant })) };
+function play(plants: Plant[], jars: StrikeWeather[], random: RandomSource, day: number, dropped = 0,
+  timing: { firstJarAtMs: number; intervalMs: number; firstFront?: true } = { firstJarAtMs: day * dayMs, intervalMs: 0 }) {
+  const front = timing.firstFront;
+  const columns = front ? 2 : 4;
+  let board: Board = { rows: front ? 2 : 3, columns, pieces: plants.map((plant, cell) => ({ kind: 'flora', cells: [cell], plant })) };
   let coins = 0, harvested = 0, adEligible = 0;
   let replacement: Rarity | undefined;
-  const nowMs = day * dayMs;
-  for (const weather of jars) {
+  let nowMs = timing.firstJarAtMs;
+  const art = new Map(plants.map((specimen, cell) => {
+    const roster = SPECIES_ART_V1[specimen.rarity];
+    return [specimen.id, roster[cell % roster.length]!] as const;
+  }));
+  for (const [index, weather] of jars.entries()) {
+    nowMs = timing.firstJarAtMs + index * timing.intervalMs;
     const result = unleashJar(board, { weather, wind: 'N' }, {
-      provenance: plants[0]!.provenance!, nowMs, weightRandom: () => random,
+      provenance: front ? 'first_front' : 'ordinary', nowMs, weightRandom: () => random,
+      openGardenArt: specimen => art.get(specimen.id) ?? canonicalArtIdV1(specimen.id, specimen.rarity),
       decideShatter: candidate => random() < candidate.plan.shatterProbability,
     });
     board = result.board;
@@ -100,7 +109,7 @@ function play(plants: Plant[], jars: StrikeWeather[], random: RandomSource, day:
       if (rarity !== 'mythic' && rarity !== 'prismatic') replacement ??= rarity;
     }
   }
-  for (const piece of board.pieces) if (isFlora(piece) && !piece.plant.terminal) {
+  for (const piece of board.pieces) if (isFlora(piece) && !piece.plant.terminal && (!front || piece.plant.provenance === 'first_front')) {
     const harvest = harvestPlant(piece.plant, { account: 'owner', nowMs, fracture: { day, seedsDropped: dropped } });
     coins += harvest.defenderSuncoins;
     dropped += harvest.seeds.length;
@@ -116,20 +125,28 @@ function summary(values: number[]) {
 }
 
 it('keeps optimized First Front and a week of full offline racks inside launch budgets', () => {
-  const order = bestOrder(FIRST_FRONT.deck, FIRST_FRONT.handSize, FIRST_FRONT.fastJars);
+  const order = bestOrder(FIRST_FRONT.deck, FIRST_FRONT.handSize, FIRST_FRONT.fastJars, 4);
   const front: number[] = [], gross0: number[] = [], net0: number[] = [], gross7: number[] = [], net7: number[] = [];
   const random = new SplitMix64(9904501n).nextDouble;
   for (let i = 0; i < trials; i++) {
-    const seeds = FIRST_FRONT.seeds.map((seed, id) => plant(id, seed.rarity, random, seed));
-    const first = play(seeds.slice(0, 4), order.slice(0, FIRST_FRONT.fastJars), random, 0);
-    const second = play(seeds.slice(4), order.slice(FIRST_FRONT.fastJars), random, 0);
+    const seeds = FIRST_FRONT.seeds.map((seed, id) => ({ ...plant(id, seed.rarity, random, seed), readyAtMs: seed.growth_override_ms }));
+    const starter: Plant = { ...plant(8, 'common', random), strikes: ['rain'], checksUsed: 1 };
+    const mythic = { ...plant(9, 'mythic', random), readyAtMs: WEATHER.growthMinutes.mythic * 60_000 };
+    const sprout = { ...plant(10, 'common', random), readyAtMs: ftue.acceleratedGrowthMs };
+    const first = play([seeds[1]!, starter, mythic, sprout], order.slice(0, FIRST_FRONT.fastJars), random, 0, 0,
+      { firstJarAtMs: FIRST_FRONT.fastIntervalMs, intervalMs: FIRST_FRONT.fastIntervalMs, firstFront: true });
+    // Bank the starter and defer the two welcome specimens until they mature. The second
+    // crop uses the two front beds, while the welcome plants still occupy the other two.
+    const second = play([seeds[4]!, seeds[5]!, mythic, sprout], order.slice(FIRST_FRONT.fastJars), random, 0, 0,
+      { firstJarAtMs: FIRST_FRONT.fastJars * FIRST_FRONT.fastIntervalMs + FIRST_FRONT.slowIntervalMs,
+        intervalMs: FIRST_FRONT.slowIntervalMs, firstFront: true });
     if (first.dropped + second.dropped) throw new Error('Sprint Seed minted a fracture drop');
     front.push(first.coins + second.coins);
     // Bank the initial rain-struck Common to free the fourth bed. Welcome Mythic and sprout cost zero.
     let gross = ftue.harvestSuncoins + ftue.raidSuncoins + first.coins + second.coins +
-      spendableSuncoins(ECONOMY.seedClasses.common.baseValue, 1, 0, rollWeightAtLeast(random, 0));
+      spendableSuncoins(starter.baseValue, 1, 0, starter.weightGrams);
     let spend = 0;
-    const free: Rarity[] = ['mythic', 'common'];
+    const free: (Rarity | Plant)[] = [mythic, sprout];
     for (let day = 0; day <= 7; day++) {
       let drops = 0, ordinaryHarvests = Number(day === 0), replacement = false;
       gross += RAID.npcPoolPerDay;
@@ -137,7 +154,12 @@ it('keeps optimized First Front and a week of full offline racks inside launch b
         // One Spotlight per return plus the 1/day peek. Buy a premium slot when affordable.
         const plants: Plant[] = [];
         for (let slot = 0; slot < 4; slot++) {
-          let rarity = free.shift();
+          const freeSeed = free.shift();
+          if (freeSeed && typeof freeSeed !== 'string') {
+            plants.push(freeSeed);
+            continue;
+          }
+          let rarity = freeSeed;
           if (!rarity) {
             const draw = slot === 2 || (slot === 3 && window < ads.restockPeek) ? random() : 1;
             rarity = draw < shop.bonusPrismaticProbability ? 'prismatic' :
@@ -148,7 +170,9 @@ it('keeps optimized First Front and a week of full offline racks inside launch b
           // The only Rare supply in this workload is bound, non-recursive fracture drops.
           plants.push({ ...plant(slot, rarity, random), noFractureDrop: rarity === 'rare' });
         }
-        const rack = play(plants, missedStorms(random, day, window), random, day, drops);
+        const rack = play(plants, missedStorms(random, day, window), random, day, drops, {
+          firstJarAtMs: day * dayMs + (2 + window * 8) * 3_600_000, intervalMs: 25_000,
+        });
         gross += rack.coins;
         ordinaryHarvests += rack.adEligible;
         for (; drops < rack.dropped; drops++) free.push('rare');
@@ -177,7 +201,7 @@ it('keeps optimized First Front and a week of full offline racks inside launch b
   const opening = 3_200 + ftue.harvestSuncoins + ftue.raidSuncoins;
   expect([opening, daily, ECONOMY.sinks.seeds]).toEqual([3_800, 10_000, 3_500]);
   expect(stats.gross0.mean).toBeLessThanOrEqual(13_800);
-  expect(stats.net0.mean).toBeLessThanOrEqual(10_300);
+  expect(stats.net0.mean).toBeLessThanOrEqual(9_800);
   // D0 through D7 inclusive, with actual seed purchases as the only sink.
   expect(stats.gross7.mean).toBeLessThanOrEqual(83_800);
   expect(stats.net7.mean).toBeLessThanOrEqual(55_800);

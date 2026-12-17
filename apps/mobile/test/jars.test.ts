@@ -40,7 +40,9 @@ describe('First Front offline', () => {
       garden = { ...garden, updatedAtMs: front.nextJarAtMs! };
       expect(() => applyLocalAction(garden, { type: 'fireFirstFront', jarIndex: 0, handRevision: front.handRevision + 1, wind: 'N' }, deps)).toThrow('jars changed');
       fired.push(front.hand[0]!);
-      garden = applyLocalAction(garden, { type: 'fireFirstFront', jarIndex: 0, handRevision: front.handRevision, wind: 'E' }, deps);
+      const hasTargets = jarOdds(garden.offline.board, front.hand[0]!, 'E', garden.updatedAtMs, 'first_front').length > 0;
+      garden = applyLocalAction(garden, { type: 'fireFirstFront', jarIndex: 0, handRevision: front.handRevision, wind: 'E',
+        ...(!hasTargets ? { discard: true } : {}) }, deps);
     }
     expect([...fired].sort()).toEqual([...FIRST_FRONT.deck].sort());
     expect(garden.events.length).toBeGreaterThan(0);
@@ -54,6 +56,20 @@ describe('First Front offline', () => {
     const garden = startFirstFront(ready(), deps, start);
     saveDemo(storage, garden);
     expect(loadDemo(storage)?.firstFront).toEqual(garden.firstFront);
+  });
+
+  it('keeps the opening hand intact until a Sprint Seed can be struck or the player confirms a discard', () => {
+    const initial = ready();
+    let garden = startFirstFront({ ...initial, offline: { ...initial.offline, board: board(plant('welcome', [])) } }, deps, start);
+    const front = localFirstFront(garden, start)!;
+    garden = { ...garden, updatedAtMs: front.nextJarAtMs! };
+    const pick = { type: 'fireFirstFront', jarIndex: 0, handRevision: front.handRevision, wind: 'E' } as const;
+    expect(() => applyLocalAction(garden, pick, deps)).toThrow('no targets');
+    expect(localFirstFront(garden, garden.updatedAtMs)).toMatchObject({ hand: front.hand, handRevision: 0, remaining: 12 });
+    const discarded = applyLocalAction(garden, { ...pick, discard: true }, deps);
+    expect(localFirstFront(discarded, garden.updatedAtMs)).toMatchObject({ handRevision: 1, remaining: 11 });
+    expect(discarded.events).toEqual(garden.events);
+    expect(discarded.offline.board).toEqual(garden.offline.board);
   });
 });
 
@@ -107,6 +123,12 @@ describe('jar hold', () => {
 });
 
 describe('jar odds', () => {
+  it('turns the wind with Night Sail just as the live garden does', () => {
+    const garden = board(plant('sail', []), plant('other', []), plant('third', []), plant('last', []));
+    expect(jarOdds(garden, 'lightning', 'N', 0).map(item => item.cell)).toEqual([0, 1]);
+    expect(jarOdds(garden, 'lightning', 'N', 0, 'ordinary', specimen => specimen.id === 'sail' ? 'night_sail' : 'brinewick')
+      .map(item => item.cell)).toEqual([1, 3]);
+  });
   it('reads each plant from the engine, counts a shell as safe and keeps each garden separate', () => {
     const risky = ['rain', 'frost', 'lightning'] as const;
     const garden = board(plant('a', risky), plant('b', risky, { glassShell: true }), plant('c', []), plant('d', risky, { provenance: 'first_front' }));

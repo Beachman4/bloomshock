@@ -13,10 +13,13 @@ import { JarRack } from '../conservatory/StormRack';
 import { recordWingMilestone, useWings } from '../conservatory/useWings';
 import { wings } from '../conservatory/wings';
 import { amount, strikeFeedback } from '../conservatory/view';
+import { useGarden } from '../game/native-store';
+import { practiceCosmetics } from '../net/cosmetics';
 import { haptic } from '../platform/haptics';
 import { storage } from '../platform/native-storage';
 import { ConservatoryCanvas } from '../renderer/ConservatoryCanvas';
 import { displayName } from '../renderer/species';
+import { PeakShareButton } from '../share/PeakShareButton';
 import { colors, space } from '../theme';
 import { Body, Button, CurrencyGlyph, Label, Notice, Screen, Surface, Title } from '../ui';
 import {
@@ -24,14 +27,12 @@ import {
   startGauntlet, target, type GauntletRun, type InstrumentId,
 } from './engine';
 
-const runKey = 'gauntlet.run.v1';
-const bestKey = 'gauntlet.best.v1';
 const landMs = 1_700;
 const feedbackMs = 2_600;
 const bedName = (cell: number) => `Bed ${cell + 1}`;
 
-function savedBest() {
-  const best = Number(storage.getString(bestKey));
+function savedBest(key: string) {
+  const best = Number(storage.getString(key));
   return Number.isSafeInteger(best) && best > 0 ? best : 0;
 }
 
@@ -50,12 +51,19 @@ function InstrumentCard({ id, onPress }: { readonly id: InstrumentId; readonly o
 }
 
 export default function GauntletScreen() {
+  const account = useGarden(state => state.server?.accountId) ?? practiceCosmetics;
+  return <Gauntlet key={account} account={account} />;
+}
+
+function Gauntlet({ account }: { readonly account: string }) {
   const router = useRouter();
   const { width, height } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const sound = useScreenAudio();
+  const runKey = `gauntlet.run.v1:${account}`;
+  const bestKey = `gauntlet.best.v1:${account}`;
   const [run, setRun] = useState(() => restoreGauntlet(storage.getString(runKey)));
-  const [best, setBest] = useState(savedBest);
+  const [best, setBest] = useState(() => savedBest(bestKey));
   // Holds the last board on screen while a storm that ended the Ante lands.
   const [landed, setLanded] = useState<GauntletRun>();
   const [strike, setStrike] = useState<{ id: string; atMs: number; weather: StrikeWeather; events: readonly StormEvent[]; echoed: boolean }>();
@@ -75,8 +83,8 @@ export default function GauntletScreen() {
   }, [strike]);
 
   const won = run?.phase === 'won';
-  const wingUp = useWings(value => value.chosen === 'brass_skylight');
-  useEffect(() => { if (won) recordWingMilestone({ gauntletCleared: true }); }, [won]);
+  const wingUp = useWings(account).chosen === 'brass_skylight';
+  useEffect(() => { if (won) recordWingMilestone(account, { gauntletCleared: true }); }, [account, won]);
 
   const save = (next: GauntletRun) => {
     storage.set(runKey, JSON.stringify(next));
@@ -122,7 +130,7 @@ export default function GauntletScreen() {
   const feedback = useMemo(() => strike && strikeFeedback(strike.events, strike.id, true), [strike]);
   const strikes = useMemo(() => strike && [{ atMs: strike.atMs, weather: strike.weather, events: strike.events }], [strike]);
   const back = () => router.canGoBack() ? router.back() : router.replace('/');
-  const promise = <Body muted style={styles.small}>Just for the run. The Gauntlet never pays <CurrencyGlyph kind="suncoins" /> or earns discovery serials.</Body>;
+  const promise = <Body muted style={styles.small}>Just for the run. The Gauntlet never pays <CurrencyGlyph kind="suncoins" /> or earns #0001 discoveries.</Body>;
 
   if (!run || !view) return <Screen compact gutter={space.md} onBack={back}>
     <Title>The Gauntlet</Title>
@@ -185,6 +193,8 @@ export default function GauntletScreen() {
       <Body style={styles.score}>Run total <Points value={view.total} /></Body>
       {view.phase === 'won' && !wingUp && <Body>{wings.brass_skylight.name} unlocked. Put it up from Wings in your Conservatory.</Body>}
       {view.total > 0 && view.total === best && <Label style={styles.gold}>Your best run</Label>}
+      {view.phase === 'won' && <PeakShareButton label="Share Gauntlet clear"
+        peak={{ kind: 'gauntlet', score: view.total, instruments: view.instruments.map(id => instruments[id].name) }} />}
       <Button label="Run it again" icon="replay" onPress={begin} />
     </Surface>}
     {carried}

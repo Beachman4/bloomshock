@@ -29,6 +29,7 @@ import { requestPushAfterFtue } from '../platform/notifications';
 import { prepareRaidPreview, prewarmVinePictures, RaidVines, type RaidPreviewArt } from '../raid/Vines';
 import { ConservatoryCanvas, type CanvasDropPoint, type ConservatoryOccupant } from '../renderer/ConservatoryCanvas';
 import { boardCellAt, boardScene } from '../renderer/scene';
+import { PeakShareButton } from '../share/PeakShareButton';
 import { colors, fonts, space } from '../theme';
 import { Body, Button, Currency, CurrencyGlyph, formatCountdown, Label, Notice, NpcName, OfflineLabel, SurfaceBackdrop, Title } from '../ui';
 import { weatherNames, windNames } from '../ui/weather';
@@ -401,6 +402,9 @@ export default function Tutorial() {
         {step === 'harvest' && <Button cue={false} label="Harvest Heirloom" disabled={!bloomReady} onPress={() => tutorial({ kind: 'harvest' })} />}
         {step === 'north_wing' && <>
           <Body style={styles.center}>Bigger house. Bigger storms.</Body>
+          {trophy && <PeakShareButton label="Share Glass-Breaker Harvest" peak={{
+            kind: 'trophy', name: 'Starfruit Heirloom', artId: 'ftue_starfruit', appraisal: trophy.appraisal, glassBreaker: true,
+          }} />}
           <Button label="Open North Wing" onPress={() => tutorial({ kind: 'north_wing' })} />
         </>}
         {step === 'raid_ready' && <>

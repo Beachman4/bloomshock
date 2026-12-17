@@ -5,7 +5,7 @@ import { idempotencyKey } from '../idempotency.js';
 import { senderDares } from '../services/challenges.js';
 import { almanac } from '../services/discoveries.js';
 import { eventCursor } from '../services/events.js';
-import { firstFrontView, type JarInput } from '../services/first-front.js';
+import { firstFrontView, type FirstFrontInput } from '../services/first-front.js';
 import { mutateGarden, resolveQueuedStrike, syncDelta } from '../services/garden.js';
 import type { RackInput } from '../services/storm-racks.js';
 import type { RoutePlugin } from './types.js';
@@ -28,6 +28,12 @@ function economicalBody(properties: object, required: readonly string[]) {
 export const gardenRoutes: RoutePlugin = async (app, { deps }) => {
   app.get('/v1/almanac', async request => deps.store.read(tx => almanac(tx, requireAuth(request))));
   app.get('/v1/garden/dares', async request => deps.store.read(tx => senderDares(tx, requireAuth(request).id)));
+  app.get('/v1/garden/replays/latest', async (request, reply) => {
+    const accountId = requireAuth(request).id;
+    reply.header('Cache-Control', 'private, no-store');
+    const row = await deps.store.read(tx => tx.get('garden_replays', accountId));
+    return { replay: row?.replay ?? null };
+  });
   app.get<{ Querystring: { cursor?: string } }>('/v1/sync/delta', async request =>
     syncDelta(deps, requireAuth(request).id, eventCursor(request.query.cursor)));
   app.get('/v1/garden/first-front', async request => {
@@ -35,8 +41,8 @@ export const gardenRoutes: RoutePlugin = async (app, { deps }) => {
     const row = await deps.store.read(tx => tx.get('first_front', accountId));
     return { firstFront: firstFrontView(row, deps.clock.now()) };
   });
-  app.post<{ Body: WithKey & JarInput }>('/v1/garden/first-front/fire', {
-    schema: economicalBody(jar, Object.keys(jar)),
+  app.post<{ Body: WithKey & FirstFrontInput }>('/v1/garden/first-front/fire', {
+    schema: economicalBody({ ...jar, discard: { type: 'boolean' } }, Object.keys(jar)),
   }, async (request, reply) => {
     const { idempotencyKey: key, ...input } = request.body;
     const result = await mutateGarden(deps, requireAuth(request).id, idempotencyKey(request, key), { kind: 'first-front', input });

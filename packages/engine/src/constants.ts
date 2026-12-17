@@ -9,7 +9,7 @@ function freeze<const T>(value: T): T {
 }
 
 export const CURRENCIES = freeze({
-  appraisal: { glyph: '✦', name: 'Trophy Appraisal' },
+  appraisal: { glyph: '✦', name: 'Trophy value' },
   suncoins: { glyph: '☀', name: 'Suncoins' },
   dewdrops: { glyph: '💧', name: 'Dewdrops', spendOrder: ['promo', 'purchased'] },
   legacy: { glyph: '🏛', name: 'Legacy Tokens' },

@@ -159,7 +159,11 @@ function domainChecks(table: TableName, row: Data): boolean {
       return (row.final_rank === null || range(row.final_rank, 1, Number.MAX_SAFE_INTEGER)) &&
         (row.final_member_count === null || range(row.final_member_count, 1, Number.MAX_SAFE_INTEGER));
     case 'account_deletion_requests':
-      return [row.account_id, row.handle].some(value => typeof value === 'string' && value.trim().length > 0);
+      if (row.status === 'received') return row.email !== null && row.verified_at === null && row.resolved_at === null &&
+        row.resolution === null && [row.account_id, row.handle].some(value => typeof value === 'string' && value.trim().length > 0);
+      if (row.status === 'verified') return row.account_id !== null && row.verified_at !== null && row.resolved_at === null && row.resolution === null;
+      return [row.email, row.account_id, row.handle, row.reason].every(value => value === null) &&
+        row.resolved_at !== null && row.resolution !== null;
     case 'ad_reward_attempts':
       return adAttemptChecks(row);
     case 'accounts':
@@ -301,7 +305,12 @@ class MemoryTransaction implements Transaction {
     }
     if (table === 'recipe_discoveries') {
       const plant = this.rows('plants').get(JSON.stringify([row.plant_id]));
-      if (plant?.account_id !== row.account_id || plant?.provenance !== 'ordinary') throw new StoreError('foreign_key');
+      const account = this.rows('accounts').get(JSON.stringify([row.account_id]));
+      if (plant?.account_id !== row.account_id || plant?.provenance !== 'ordinary' || !account || account.internal_test ||
+          account.deleted_at !== null || account.ejected_at !== null || /^(internal|test)(?:$|[-_:])/i.test(String(account.cohort_id))) {
+        throw new StoreError('foreign_key');
+      }
+      if (this.rows('retired_recipe_serials').has(JSON.stringify([row.recipe_id, row.serial]))) throw new StoreError('unique');
     }
     if (table === 'sos_ledger' && this.rows('raids').get(JSON.stringify([row.raid_id]))?.defender_id !== row.defender_id) {
       throw new StoreError('foreign_key');
@@ -382,6 +391,25 @@ class MemoryTransaction implements Transaction {
       }
     }
     return this.rows(table).delete(id);
+  }
+
+  async redactDeletedAccountHistory(accountId: string): Promise<void> {
+    this.write();
+    if ((await this.get('accounts', accountId, { forUpdate: true }))?.purged_at == null) throw new StoreError('constraint');
+    for (const challenge of await this.find('challenge_records', { account_id: accountId })) {
+      await this.delete('dare_tallies', challenge.code);
+      for (const { code, recipient_hash } of await this.find('dare_choices', { code: challenge.code })) {
+        this.rows('dare_choices').delete(primaryKey('dare_choices', { code, recipient_hash }));
+      }
+      this.rows('challenge_records').delete(primaryKey('challenge_records', { code: challenge.code }));
+    }
+    this.rows('ftue_entitlements').delete(primaryKey('ftue_entitlements', { account_id: accountId }));
+    for (const { account_id, recipe_id, serial } of await this.find('recipe_discoveries', { account_id: accountId })) {
+      await this.insert('retired_recipe_serials', { recipe_id, serial });
+      this.rows('recipe_discoveries').delete(primaryKey('recipe_discoveries', { account_id, recipe_id }));
+    }
+    const referral = this.rows('referrals').get(primaryKey('referrals', { invitee_id: accountId }));
+    if (referral) referral.invitee_device_hash = null;
   }
 }
 

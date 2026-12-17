@@ -17,7 +17,9 @@ Set `REDIS_URL` for BullMQ delivery, the push segment index, and event notificat
 
 Set `ASN_DB_PATH` to a local GeoLite2-ASN MMDB file for web SOS verification. In Swarm, place the file in the `asn_data` volume on API nodes and use its container path under `/geoip`. Set `TRUST_PROXY=1` behind the single Caddy hop. Keep direct access to the Swarm API private so incoming forwarding headers pass through Caddy.
 
-Ranked Daily Storm accepts unattested attempts by default. Set `DAILY_STORM_ATTESTATION_SECRET` to enable signed proofs from the attestation gateway. Set `DAILY_STORM_REQUIRE_ATTESTATION=true` to require verification.
+Ranked Daily Storm accepts unattested attempts by default. Set `DAILY_STORM_ATTESTATION_SECRET` to verify signed proofs issued by the attestation gateway. Clients can send the assertion in the reveal body's `attestation` string or the `X-Device-Attestation` header. Enable `DAILY_STORM_REQUIRE_ATTESTATION=true` once clients can obtain assertions from the gateway.
+
+Set `TESTER_BUILD_TOKEN` to the Firebase build marker and send it as `X-Bloomshock-Tester-Build` on guest issuance. Marked guests have a separate device-key namespace and receive `internalTest: true`. Set `TESTER_ONLY_GUESTS=true` on a tester-only API to require the marker on all guest requests.
 
 Set `TEST_DATABASE_URL` to include the multi-connection Postgres tests. They create and drop a dedicated schema. Other SQL tests reuse a migrated PGlite database per test file and reset its data between harnesses. The empty-schema test applies all migrations from scratch.
 
@@ -51,8 +53,16 @@ Sync repeats `pendingAdCompensations` until the client acknowledges their attemp
 
 Replay export uses FFmpeg on PATH and a writable `REPLAY_STORAGE_DIR` (default `/data/replays`). Swarm mounts a local named volume on the single VPS so both API replicas serve the same files. The production image includes DejaVu Sans. Set `REPLAY_FONT_PATH` to use another font file in a local environment. `PUBLIC_BASE_URL` defaults to `https://bloomshock.the9grounds.com`. This host serves replay pages and forwards `/v1/` and `/media/replays/` to the API. `MODERATION_EMAIL` defaults to `moderation@bloomshock.the9grounds.com`.
 
+The public dare PNG endpoint and replay exports use the same flora sprites. To regenerate the bundled art after a source SVG change, run `python apps/server/tools/build-raster-assets.py <DejaVu-font-directory>` from the repository root with Pillow and resvg-py installed.
+
 The export API returns a job to poll until ready. `REPLAY_STORAGE_MAX_BYTES` defaults to 1 GiB for the shared volume and `REPLAY_RETENTION_MS` defaults to 30 days. Export workers reserve capacity before rendering and the retention worker removes expired media and stale orphan files. Successful media responses allow private caching for up to five minutes and require revalidation after that.
 
 API rate limits use Redis when `REDIS_URL` is set. Guest issuance and public deletion requests each have a separate per-IP limit. Configure them with `GUEST_ISSUANCE_REQUESTS_PER_MINUTE` (default 20) and `ACCOUNT_DELETION_REQUESTS_PER_MINUTE` (default 5).
 
 When `GACHA_ALLOWED_REGIONS` is set, configure `TRUST_PROXY=1` and the immediate proxy addresses in `GACHA_TRUSTED_PROXY_IPS` to accept `GACHA_COUNTRY_HEADER` (default `cf-ipcountry`). The proxy must replace client-supplied values. `GACHA_LAUNCH_REGION` supplies an explicit fallback for requests without trusted country data.
+
+### Account deletion operations
+
+Review pending web requests at `GET /v1/moderation/account-deletion-requests` with `X-Moderation-Authorization`. After verifying ownership, post `{ "accountId": "…" }` to `/v1/moderation/account-deletion-requests/:requestId/resolve`. To close an unverified request, submit a `resolution` of `ownership_unverified`, `account_not_found`, or `withdrawn`. The queue supports filtering by status. Verification revokes access and clears the contact details. The scheduled job records completion when the account reaches its 30-day purge deadline.
+
+The purge deletes private account data and detaches retired world-discovery serials from owners without resetting the counters. It retains a disabled account reference for financial, abuse and shared-game audits. Monitor operator alerts for overdue purges and web requests awaiting verification.

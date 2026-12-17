@@ -134,8 +134,8 @@ export function StormResult({ attempt, dayNumber, referral, restart, opponent }:
       {opponent && <p className="ghost-comparison">{comparison(score, opponent)}</p>}
       <h2 ref={resultTitle} tabIndex={-1} id="result-title">{medal === 'No Medal' ? 'No medal' : medal + ' medal'}</h2>
       <dl className="measurements">
-        <div><dt>{opponent ? 'Decision score' : 'Score'}</dt><dd>{number(score.score)} {CURRENCIES.appraisal.glyph}</dd><small>Rates your choices</small></div>
-        {opponent && <div><dt>{opponent.name}</dt><dd>{number(opponent.score ?? score.par)} {CURRENCIES.appraisal.glyph}</dd><small>Decision score</small></div>}
+        <div><dt>Your score</dt><dd>{number(score.score)} {CURRENCIES.appraisal.glyph}</dd><small>Scored on your choices</small></div>
+        {opponent && <div><dt>{opponent.name}</dt><dd>{number(opponent.score ?? score.par)} {CURRENCIES.appraisal.glyph}</dd></div>}
         <div><dt>Par</dt><dd>{100 + parDelta}%</dd><small>100% earns a Storm medal</small></div>
         <div><dt>Your harvest</dt><dd>{number(score.realizedAppraisal)} {CURRENCIES.appraisal.glyph}</dd><small>What you brought home</small></div>
       </dl>

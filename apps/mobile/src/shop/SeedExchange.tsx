@@ -13,7 +13,7 @@ import { ApiError, ApiProtocolError, ApiUnavailableError } from '../net/api';
 import { definitiveStatus } from '../net/intents';
 import { storage } from '../platform/native-storage';
 import { SpecimenImage, speciesArtId } from '../renderer/SpecimenImage';
-import { displayName } from '../renderer/species';
+import { displayName, speciesAbility } from '../renderer/species';
 import { colors } from '../theme';
 import { Badge, Body, Button, Countdown, CurrencyGlyph, formatCountdown, Icon, Label, Notice, Screen, Title } from '../ui';
 import { stackSeeds } from './stacks';
@@ -147,12 +147,14 @@ function ScopedExchange() {
     const status = statusOf(epoch, slot.slot) ?? (expiredOffer ? 'Expired' : undefined);
     const unaffordable = slot.price > balance;
     const art = seedArt(slot);
+    const ability = speciesAbility(art);
     const accent = colors.rarity[slot.rarity];
     return <View style={[styles.row, { borderLeftColor: accent }]} key={rowKey ? `${epoch}:${rowKey}` : `${epoch}:${slot.slot}`}>
       <View style={styles.seed}>
         <View style={[styles.glow, { backgroundColor: accent + '18' }]}><SpecimenImage artId={art} size={58} /></View>
         <View style={styles.info}>
           <Body>{displayName(art)}</Body>
+          {ability && <Body>{ability}</Body>}
           <Body muted>{displayName(slot.rarity)} · {growth ? `Grows in ${growth} min` : 'Grows instantly'}</Body>
           {!!count && <Badge label={`${count} per gardener`} tone={slot.rarity} />}
         </View>

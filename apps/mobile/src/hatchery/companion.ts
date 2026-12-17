@@ -1,25 +1,13 @@
-import { hatchRoster } from '@bloomshock/engine';
-import { create } from 'zustand';
-import { storage } from '../platform/native-storage';
+import { cosmetics } from '../game/native-store';
+import { practiceCosmetics } from '../net/cosmetics';
+import { useProfileCosmetics } from '../social/useProfileCosmetics';
 
-/** Offline hatching is practice, so its companion stays in the offline garden. */
-export const practiceCompanions = 'practice';
-const key = (account: string) => `companion.perch.v1:${account}`;
+export const practiceCompanions = practiceCosmetics;
 
-const usePicks = create<Readonly<Record<string, string | undefined>>>(() => ({}));
-
-function saved(account: string): string | undefined {
-  const pet = storage.getString(key(account));
-  return pet && hatchRoster('year1').includes(pet) ? pet : undefined;
-}
-
-/** Purely cosmetic and saved on this device. Pass undefined to send the companion home. */
 export function perchCompanion(account: string, pet: string | undefined) {
-  if (pet) storage.set(key(account), pet);
-  else storage.delete(key(account));
-  usePicks.setState({ [account]: pet });
+  void cosmetics.change(account, { perchedPetId: pet ?? null });
 }
 
 export function usePerchedCompanion(account: string | undefined): string | undefined {
-  return usePicks(picks => account === undefined ? undefined : account in picks ? picks[account] : saved(account));
+  return useProfileCosmetics(account).perchedPetId ?? undefined;
 }

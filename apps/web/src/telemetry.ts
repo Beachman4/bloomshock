@@ -19,7 +19,7 @@ export function anonymousId() {
 
 type EventDetail = AnonymousWebEvent extends infer Event
   ? Event extends AnonymousWebEvent ? Pick<Event, 'event' | 'properties'> : never : never;
-type Artifact = 'sos' | 'replay' | 'daily_storm';
+type Artifact = 'sos' | 'replay' | 'daily_storm' | 'invite' | 'hold_dare';
 
 export function emit(artifact: Artifact, code: string, detail: EventDetail) {
   const id = anonymousId();

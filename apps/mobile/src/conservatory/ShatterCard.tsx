@@ -66,7 +66,7 @@ export function ShatterCard({ losses, accountId, replant, onReplant, onClose }: 
         </View>
         <Title accessibilityLiveRegion="assertive" style={styles.gone}>GONE</Title>
         <Body style={styles.name}>{name}</Body>
-        {appraisal !== undefined && <Body style={styles.lost} accessibilityLabel={`${amount(appraisal)} Trophy Appraisal lost`}>
+        {appraisal !== undefined && <Body style={styles.lost} accessibilityLabel={`${amount(appraisal)} trophy value lost`}>
           <CurrencyGlyph kind="appraisal" /> {amount(appraisal)}</Body>}
         {losses.length > 1 && <Body muted>And {losses.length - 1} more in the same storm.</Body>}
         {loss.salvage !== undefined && <View style={styles.salvage}>

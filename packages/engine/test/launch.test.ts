@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import {
-  FIRST_FRONT, OFFER_GOVERNANCE, SPECIES_RULES, WEATHER, buildCascadeTimeline, buildGardenStormPayload,
+  FIRST_FRONT, OFFER_GOVERNANCE, REACTIONS, SPECIES_RULES, WEATHER, buildCascadeTimeline, buildGardenStormPayload,
   canonicalArtIdV1, harvestPlant, isFlora, raidBeacon, resolveSingleStrike, resolveStorm, rollWeightAtLeast,
   selectStormRack, unleashBottle, unleashJar,
 } from '../src/index.js';
@@ -114,12 +114,33 @@ it('never serializes candidates, unrevealed gains or hidden shatter payouts', ()
   expect(project([], 1234)).toEqual(project([], 89999));
   expect(project(['frost'], 1234)).toEqual(project(['frost'], 89999));
   const hidden = project(['frost'], 1234);
-  expect(hidden.preShatterSnapshots).toEqual([{ plantId: '0', cells: [0], artId: 'brinewick', strikes: ['frost'] }]);
+  expect(hidden.preShatterSnapshots).toEqual([{ plantId: '0', cells: [0], artId: 'brinewick', strikes: ['frost'],
+    shatterProbability: 0.15, reactionClass: 'bad' }]);
   expect(hidden.settlements).toEqual([]);
   expect(JSON.stringify(hidden)).not.toMatch(/weight|appraisal|candidate|revealedGain/i);
   expect(project(['rain', 'frost'], 1234).settlements[0]?.netSuncoins).toBeGreaterThan(0);
   expect(project(['rain'], 1234).beats.at(-1)).toMatchObject({ phase: 7, revealedGain: expect.any(Number) });
 });
+
+it.each(Object.entries(REACTIONS) as [keyof typeof REACTIONS, typeof REACTIONS[keyof typeof REACTIONS]][])(
+  'projects the exact rolled probability and effective class for %s', (id, reaction) => {
+    const [previous, weather] = reaction.pair;
+    const strikes = [...(['rain', 'lightning', 'frost', 'blood_moon', 'aurora'] as const)
+      .filter(item => item !== previous && item !== weather).slice(0, 2), previous];
+    for (const inverted of [false, true]) {
+      const cell = flora(0, { strikes, checksUsed: strikes.length });
+      const storm = { ...bolt, weather };
+      const result = resolveSingleStrike(garden(cell), { cell: 0, weather, source: 'weather' }, {
+        ...options, decideShatter: () => true, ...(inverted ? { inversion: id } : {}),
+      });
+      const payload = buildGardenStormPayload({ ...storm, source: 'queued', stormId: 'r', resolvedAtMs: 0 }, result, () => 'brinewick');
+      const reactionClass = ((reaction.class === 'good') !== inverted) ? 'good' : 'bad';
+      const shatterProbability = reactionClass === 'bad' ? 0.60 : 0.30;
+      expect(payload.beats.at(-1)).toMatchObject({ outcome: 'shattered', reaction: id, reactionClass, shatterProbability });
+      expect(payload.preShatterSnapshots).toMatchObject([{ reactionClass, shatterProbability }]);
+    }
+  },
+);
 
 it('skips empty phases, preserves fern and arc order, then sorts safe gains and ends with shatters', () => {
   const strike = { cell: 0, depth: 3, weather: 'lightning', reaction: null } as const;

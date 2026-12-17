@@ -13,6 +13,7 @@ import { replayExportJobs } from './services/replay-exports.js';
 import { adRewardJobs } from './services/ads.js';
 import { pruneEvents } from './services/events.js';
 import { seasonJobs } from './services/seasons.js';
+import { purgeDeletedAccounts } from './services/account-deletion.js';
 
 const leaseMs = 30_000;
 const batchSize = 100;
@@ -67,6 +68,7 @@ export const periodicJobs: readonly PeriodicJob[] = [
   { name: 'job-outbox', intervalMs: 1_000, run: dispatchJobOutbox },
   { name: 'event-outbox', intervalMs: 1_000, run: notifyEventOutbox },
   { name: 'event-retention', intervalMs: 5_000, run: pruneEvents },
+  { name: 'account-deletion-purge', intervalMs: 60_000, run: purgeDeletedAccounts },
   ...shopJobs, ...weatherJobs, ...raidJobs, ...auctionJobs,
   ...guildJobs, ...dailyStormJobs, ...webhooksJobs, ...moderationJobs, ...pushJobs, ...adRewardJobs, ...replayExportJobs, ...seasonJobs,
 ];

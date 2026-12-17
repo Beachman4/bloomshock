@@ -1,6 +1,6 @@
 import {
   buildCascadeTimeline, buildGardenStormPayload, canonicalArtIdV1, REACTIONS, shatterProbability, WEATHER,
-  type BoardPiece, type CascadeBeat, type GardenStormPayload, type ReactionId, type Wind,
+  type BoardPiece, type CascadeBeat, type GardenStormPayload, type StormSpecimenSnapshot, type Wind,
 } from '@bloomshock/engine';
 import type { LocalGarden, StormLog } from '../game/model';
 import { record } from '../net/api';
@@ -9,6 +9,7 @@ import type { CanvasPop, ConservatoryOccupant } from '../renderer/types';
 import { reactionsFromStrikes } from './occupants';
 import { actualShatterPercent, heartbeatMs, needsHeartbeat } from './risk';
 
+type RollOdds = Pick<StormSpecimenSnapshot, 'shatterProbability' | 'reactionClass'>;
 type Resolution = Extract<CascadeBeat, { kind: 'resolution' }>;
 type GameEvent = Readonly<Record<string, unknown>>;
 
@@ -36,11 +37,20 @@ function decodeBeat(value: unknown, cellCount: number): CascadeBeat | undefined 
   }
   if (!isStrike(beat.weather) || !isCount(beat.depth) || beat.depth < 1 || beat.depth > WEATHER.maxStrikes ||
       (beat.reaction !== null && (typeof beat.reaction !== 'string' || !Object.hasOwn(REACTIONS, beat.reaction)))) return;
-  if (beat.kind !== 'resolution') return value as CascadeBeat;
-  if (!['accepted', 'intercepted', 'shattered'].includes(beat.outcome as string)) return;
-  const { revealedGain, ...hidden } = beat;
+  if (beat.kind === 'resolution' && !['accepted', 'intercepted', 'shattered'].includes(beat.outcome as string)) return;
+  const { revealedGain, shatterProbability: _probability, reactionClass: _class, ...hidden } = beat;
   // A gain on the first strike would give away the weight before its reveal.
-  return (isCount(revealedGain) && beat.outcome === 'accepted' && beat.depth >= 2 ? beat : hidden) as unknown as CascadeBeat;
+  return { ...hidden, ...decodeRollOdds(beat),
+    ...(isCount(revealedGain) && beat.outcome === 'accepted' && beat.depth >= 2 ? { revealedGain } : {}),
+  } as unknown as CascadeBeat;
+}
+
+function decodeRollOdds(data: Record<string, unknown>): RollOdds {
+  const { shatterProbability, reactionClass } = data;
+  return {
+    ...(typeof shatterProbability === 'number' && shatterProbability >= 0 && shatterProbability <= 1 ? { shatterProbability } : {}),
+    ...(reactionClass === 'good' || reactionClass === 'neutral' || reactionClass === 'bad' ? { reactionClass } : {}),
+  };
 }
 
 /** An unreadable storm returns undefined so its older strike events can still play. */
@@ -51,14 +61,24 @@ export function decodeGardenStorm(value: unknown): GardenStormPayload | undefine
       !Array.isArray(data.beats) || !Array.isArray(data.preShatterSnapshots) || !Array.isArray(data.settlements)) return;
   const count = data.rows * data.columns;
   const beats = data.beats.map(beat => decodeBeat(beat, count));
-  const snapshots = data.preShatterSnapshots.map(record);
-  const settlements = data.settlements.map(record);
-  if (beats.some(beat => !beat) ||
-      snapshots.some(item => typeof item?.plantId !== 'string' || typeof item.artId !== 'string' ||
+  const decodeSnapshots = (value: unknown) => {
+    if (!Array.isArray(value)) return;
+    const snapshots = value.map(record);
+    if (snapshots.some(item => typeof item?.plantId !== 'string' || typeof item.artId !== 'string' ||
         !Array.isArray(item.cells) || !item.cells.length || item.cells.some(cell => !isCount(cell) || cell >= count) ||
-        !Array.isArray(item.strikes) || !item.strikes.every(isStrike)) ||
+        !Array.isArray(item.strikes) || !item.strikes.every(isStrike))) return;
+    return snapshots.map(item => {
+      const { shatterProbability: _probability, reactionClass: _class, ...snapshot } = item!;
+      return { ...snapshot, ...decodeRollOdds(item!) } as unknown as StormSpecimenSnapshot;
+    });
+  };
+  const preShatterSnapshots = decodeSnapshots(data.preShatterSnapshots);
+  const preStormSnapshots = decodeSnapshots(data.preStormSnapshots);
+  const settlements = data.settlements.map(record);
+  if (beats.some(beat => !beat) || !preShatterSnapshots ||
       settlements.some(item => typeof item?.plantId !== 'string' || !isCount(item.netSuncoins))) return;
-  return { ...data, beats } as unknown as GardenStormPayload;
+  const { preStormSnapshots: _snapshots, ...storm } = data;
+  return { ...storm, beats, preShatterSnapshots, ...(preStormSnapshots ? { preStormSnapshots } : {}) } as unknown as GardenStormPayload;
 }
 
 /** Marks every storm in the batch as seen and returns the newest one that is recent enough to play. */
@@ -112,8 +132,9 @@ export interface CascadePlan {
 
 const isPop = (beat: CascadeBeat): beat is Resolution & { phase: 7 } => beat.kind === 'resolution' && beat.phase === 7;
 
-function reactionClass(reaction: ReactionId | null) {
-  return reaction ? REACTIONS[reaction].class : 'neutral';
+export function preRollShatterPercent(beat: Resolution, snapshot?: RollOdds): number {
+  const effectiveClass = beat.reactionClass ?? snapshot?.reactionClass ?? (beat.reaction ? REACTIONS[beat.reaction].class : 'neutral');
+  return Math.round((beat.shatterProbability ?? snapshot?.shatterProbability ?? shatterProbability(beat.depth, effectiveClass)) * 100);
 }
 
 /** `shelled` holds the cells whose plant has a Glass Shell after the storm. */
@@ -121,9 +142,10 @@ export function planCascade(storm: GardenStormPayload, { reducedMotion, shelled 
   reducedMotion: boolean; shelled: ReadonlySet<number>;
 }): CascadePlan {
   const pops = storm.beats.filter(isPop);
-  const risky = reducedMotion ? [] : pops.filter(({ cell, depth, reaction, outcome }) => needsHeartbeat(actualShatterPercent(
-    shatterProbability(depth, reactionClass(reaction)) * 100,
-    outcome === 'intercepted' || (shelled.has(cell) && reaction !== 'glasswort'),
+  const risky = reducedMotion ? [] : pops.filter(beat => needsHeartbeat(actualShatterPercent(
+    preRollShatterPercent(beat, (beat.outcome === 'shattered' ? storm.preShatterSnapshots : storm.preStormSnapshots)
+      ?.find(item => Math.min(...item.cells) === beat.cell)),
+    beat.outcome === 'intercepted' || (shelled.has(beat.cell) && beat.reaction !== 'glasswort'),
   )));
   const cheats = pops.filter(pop => pop.outcome === 'intercepted').length;
   const reserved = cheats * cheatFreezeMs + (risky.length ? heartbeatMs : 0) +
@@ -175,6 +197,7 @@ export function cascadeFrame(storm: GardenStormPayload, plan: CascadePlan, elaps
   const { heartbeat, endMs, steps } = plan;
   return {
     playing: elapsedMs < endMs,
+    resolutions: revealed,
     beats: steps.filter(step => step.revealMs === elapsedMs).map(step => step.beat),
     /** Cells holding still on a cracked plant. A saved plant looks exactly like a lost one here. */
     frozen: steps.filter(step => step.startMs <= elapsedMs && elapsedMs < step.revealMs).map(step => step.beat.cell),

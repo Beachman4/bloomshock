@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { RAID, raidAttackerView, type RaidState } from '@bloomshock/engine';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Share, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { PeakShareButton } from '../share/PeakShareButton';
 import { raidCutCues } from '../audio/events';
 import { playCue } from '../audio/manager';
 import { useAudioFocus, useLiveSiren, useScreenAudio } from '../audio/useAudio';
@@ -338,10 +339,13 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
   const playerHandle = state.server?.profile.handle;
   const replay = decodeReplay(raid?.replay);
   const cutOutcomes = replay?.cutOutcomes ?? raid?.cutOutcomes ?? [];
+  const raidWinnings = raid?.immediate ?? raid?.amount ?? 0;
+  const raidVictory = raid?.status === 'RESOLVED' && !defense && raidWinnings > 0;
   const rivalName = raid?.handle ?? raid?.rival ?? 'Raid';
   const npc = !!raid && (npcPrefix.test(rivalName) || inbox?.npcRaids.some(item => item.id === raid.id));
   const inbound = !settled && !targetList && countdown?.siren && defense;
-  const title = settled ? 'Raid over' : targetList ? 'Raid targets'
+  const cleanCuts = cutOutcomes.length ? cutOutcomes.filter(cut => cut === 'real').length : undefined;
+  const title = settled ? (raidVictory ? 'Raid victory' : 'Raid over') : targetList ? 'Raid targets'
     : inbound ? 'RAID INBOUND' : rivalName.replace(npcPrefix, '');
   return <Screen compact gutter={16} onBack={() => router.canGoBack() ? router.back() : router.replace(targetList ? '/' : '/raid/targets')}>
     {targetList ? <>
@@ -478,13 +482,15 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
       </>}
       {raid.status === 'CANCELLED' && <Notice>{cancelReasons[raid.reason ?? ''] ?? 'Raid called off.'}</Notice>}
       {raid.status === 'RESOLVED' && <>
-        <Label>Raid over</Label>
+        {!settled && <Label>{raidVictory ? 'Raid victory' : 'Raid over'}</Label>}
         {typeof (raid.immediate ?? raid.amount) === 'number' && <Currency kind="suncoins" amount={(raid.immediate ?? raid.amount)!} />}
         {cutOutcomes.length > 0 && <Panel heading="Cuts">
           {cutOutcomes.map((outcome, index) => <Body key={index}>
             {replay?.cuts[index] !== undefined ? `Vine ${replay.cuts[index]! + 1}` : `Cut ${index + 1}`} · {cutLabels[outcome]}
           </Body>)}
         </Panel>}
+        {raidVictory && <PeakShareButton label="Share raid victory"
+          peak={{ kind: 'raid', suncoins: raidWinnings, ...(cleanCuts === undefined ? {} : { cleanCuts }) }} />}
         {defense && shieldAd.available && <Button label="Watch ad to extend raid protection" icon="shield" variant="secondary"
           disabled={shieldAd.status === 'loading' || shieldAd.status === 'showing'}
           onPress={() => { void shieldAd.show().catch(() => undefined); }} />}

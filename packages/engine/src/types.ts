@@ -72,6 +72,8 @@ type StrikeBeat = {
   readonly weather: StrikeWeather;
   readonly depth: number;
   readonly reaction: ReactionId | null;
+  readonly shatterProbability?: number;
+  readonly reactionClass?: ReactionClass;
 };
 
 /** A raw StrikeCandidate contains the private plant and its weight. */
@@ -85,6 +87,13 @@ export type CascadeBeat =
   | (StrikeBeat & { readonly phase: 1 | 7; readonly kind: 'resolution';
       readonly outcome: 'accepted' | 'intercepted' | 'shattered'; readonly revealedGain?: number });
 
+export type StormSpecimenSnapshot = {
+  readonly plantId: string; readonly cells: readonly CellId[]; readonly artId: SpeciesArtId;
+  readonly strikes: readonly StrikeWeather[];
+  readonly shatterProbability?: number;
+  readonly reactionClass?: ReactionClass;
+};
+
 export type GardenStormPayload = {
   readonly version: 2;
   readonly stormId: string;
@@ -95,10 +104,8 @@ export type GardenStormPayload = {
   readonly rows: number;
   readonly columns: number;
   readonly beats: readonly CascadeBeat[];
-  readonly preShatterSnapshots: readonly {
-    readonly plantId: string; readonly cells: readonly CellId[]; readonly artId: SpeciesArtId;
-    readonly strikes: readonly StrikeWeather[];
-  }[];
+  readonly preStormSnapshots?: readonly StormSpecimenSnapshot[];
+  readonly preShatterSnapshots: readonly StormSpecimenSnapshot[];
   readonly settlements: readonly {
     readonly plantId: string; readonly provenance: PlantProvenance; readonly netSuncoins: number;
   }[];

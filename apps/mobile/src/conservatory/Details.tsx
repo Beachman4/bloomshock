@@ -5,7 +5,7 @@ import { useRewardedAd } from '../ads/useRewardedAd';
 import type { GardenAction } from '../game/local-garden';
 import type { GardenPrompt, GardenStore } from '../game/store';
 import type { localForecast } from '../game/weather';
-import { artReactions, displayName, speciesArtId } from '../renderer/species';
+import { artReactions, displayName, speciesAbility, speciesArtId } from '../renderer/species';
 import { SpecimenImage } from '../renderer/SpecimenImage';
 import { Badge, Body, Button, Countdown, CurrencyText, Label, Notice, OddsRow, Sheet, Surface, Title } from '../ui';
 import { colors } from '../theme';
@@ -116,6 +116,7 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
   const { width, fontScale } = useWindowDimensions();
   const stackComparison = width / fontScale < 300;
   const { artId, reactions, weightBucket } = useMemo(() => inspectSpecimenArt(plant), [plant]);
+  const ability = speciesAbility(artId);
   const [graft, setGraft] = useState(false);
   const [graftPartner, setGraftPartner] = useState<string>();
   const [preserve, setPreserve] = useState(false);
@@ -158,6 +159,7 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
       </Surface>
       <View style={styles.identity}>
         <Badge label={displayName(rarity)} tone={rarity} />
+        {ability && <Body>{ability}</Body>}
         <Label>Bed {bed?.number ?? '—'}</Label>
         {warming ? <Countdown label="Growth ready in" endsAtMs={readyAtMs} nowMs={now} /> :
           <Body>{committed ? 'Raid in progress' : plant.state === 'LOCKED' ? 'Raid inbound' : 'Fully grown'}</Body>}

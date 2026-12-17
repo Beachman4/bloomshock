@@ -51,7 +51,7 @@ const greenhousePerks: readonly { icon: IconName; text: string }[] = [
   { icon: 'dome', text: `${greenhouse.entitlements.exhibitionRows.count} extra shelves for your trophies. No extra growing beds. If your pass ends, shelved trophies go back to your Vault.` },
   { icon: 'jar', text: `Your Bell Jar holds ${BELL_JAR.pass.slots} missed seeds for ${BELL_JAR.pass.expiryHours} hours each.` },
   { icon: 'dewdrop', text: `Claim ${greenhouse.entitlements.dewdrops.amountPerDay} bonus Dewdrops every ${greenhouse.entitlements.dewdrops.claimHours} hours. Unclaimed Dewdrops expire.` },
-  { icon: 'star', text: `Appraisals play at ${greenhouse.entitlements.appraisalAnimationSpeed}x speed, plus cosmetic filters.` },
+  { icon: 'star', text: `Storm reveals play at ${greenhouse.entitlements.appraisalAnimationSpeed}× speed, plus cosmetic filters.` },
 ];
 
 function benefits({ id, sku }: CatalogEntry): string {
@@ -62,11 +62,11 @@ function benefits({ id, sku }: CatalogEntry): string {
   }
   if (id === 'bs_starter_299') {
     const perks = SKU_REGISTRY.bs_starter_299.entitlements;
-    return `One pick-your-Epic token, ${perks.dewdrops.amount} Dewdrops that never expire and ${perks.hatchTickets} hatch tickets. The Starter Plaque is saved to your account, but the game doesn’t show it yet.`;
+    return `One pick-your-Epic token, ${perks.dewdrops.amount} Dewdrops that never expire and ${perks.hatchTickets} hatch tickets.`;
   }
   if (id === hatcheryBundleId) {
     const perks = SKU_REGISTRY.bs_hatch_499.entitlements;
-    return `${perks.hatchTickets.count} hatch tickets that never expire and count toward your Mythic guarantee, plus ${perks.dewdrops.amount} Dewdrops. The Incubator skin is saved to your account, but the game doesn’t show it yet.`;
+    return `${perks.hatchTickets.count} hatch tickets that never expire and count toward your Mythic guarantee, plus ${perks.dewdrops.amount} Dewdrops.`;
   }
   if (isTotem(id)) {
     const item = SKU_REGISTRY[id];

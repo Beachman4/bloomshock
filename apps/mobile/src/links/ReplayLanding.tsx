@@ -39,7 +39,8 @@ export default function ReplayLanding({ code }: { code: string }) {
     {typeof data?.ownerName === 'string' && <Body muted>Shared by {data.ownerName}</Body>}
     {error ? <Notice tone="danger">{error}</Notice> : !data ? <Notice>Opening replay…</Notice> : null}
     {typeof data?.encoded === 'string' ? <Suspense fallback={<Notice>Loading replay…</Notice>}>
-      <ReplayPlayer encoded={data.encoded} width={Math.min(width - 32, 440)} height={300} reducedMotion={false} />
+      <ReplayPlayer encoded={data.encoded} shareUrl={`${WEB_BASE_URL}/r/${encodeURIComponent(code)}`}
+        width={Math.min(width - 32, 440)} height={300} reducedMotion={false} />
     </Suspense> : raid ? <DefenderReplay replay={raid} /> : typeof data?.speciesId === 'string' ? <>
       <SpecimenImage artId={speciesArtId(data.speciesId, 'mythic')} size={Math.min(260, width - 32)} />
       {Array.isArray(data.strikes) && <Body>{data.strikes.filter((strike): strike is string => typeof strike === 'string').join(' → ')}</Body>}

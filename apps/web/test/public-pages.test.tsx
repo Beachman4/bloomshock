@@ -40,9 +40,63 @@ it('preserves the invite through the install fallback', () => {
   }
 });
 
-it('shows a missing page for an invalid invite link', () => {
-  render(<App path="/invite/bad.code" />);
-  expect(screen.getByRole('heading', { name: 'Page not found' })).toBeTruthy();
+it('accepts uppercase invite UUIDs with the same format as mobile', () => {
+  render(<App path={'/invite/' + inviteCode.toUpperCase()} />);
+  expect(screen.getByRole('heading', { name: /invited to bloomshock/i })).toBeTruthy();
+});
+
+it.each(['bad.code', 'not-a-uuid', '090e1d87a39a4c70ac261b44e239242a', 'z' + inviteCode.slice(1), inviteCode + '/'])(
+  'shows a missing page for the invalid invite link %s', code => {
+    render(<App path={'/invite/' + code} />);
+    expect(screen.getByRole('heading', { name: 'Page not found' })).toBeTruthy();
+  },
+);
+
+it('links to configured stores and preserves the Google Play campaign referrer', () => {
+  const playStore = 'https://play.google.com/store/apps/details?id=com.example.game&referrer=utm_source%3Dweb%26utm_campaign%3Dearly_access';
+  const appStore = 'https://apps.apple.com/us/app/example/id123456789';
+  vi.stubEnv('VITE_PLAY_STORE_URL', playStore);
+  vi.stubEnv('VITE_APP_STORE_URL', appStore);
+  vi.stubEnv('VITE_ONELINK_URL', 'https://example.onelink.me/template');
+  render(<App path="/get" />);
+
+  expect(screen.getByText('Join Android Early Access on Google Play.')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Get it on Google Play' }).getAttribute('href')).toBe(playStore);
+  expect(screen.getByRole('link', { name: 'Download on the App Store' }).getAttribute('href')).toBe(appStore);
+  expect(screen.getByRole('link', { name: 'Play Daily Storm' }).getAttribute('href')).toBe(dailyLink());
+});
+
+it('offers a configured OneLink from /get when direct store links are unavailable', () => {
+  vi.stubEnv('VITE_PLAY_STORE_URL', '');
+  vi.stubEnv('VITE_APP_STORE_URL', '');
+  vi.stubEnv('VITE_ONELINK_URL', 'https://example.onelink.me/template?c=early_access');
+  render(<App path="/get" />);
+
+  const link = screen.getByRole('link', { name: 'Find my app store' }) as HTMLAnchorElement;
+  const url = new URL(link.href);
+  expect(url.origin + url.pathname).toBe('https://example.onelink.me/template');
+  expect(url.searchParams.get('c')).toBe('early_access');
+  expect(url.searchParams.get('pid')).toBe('bloomshock_web');
+});
+
+it('keeps browser practice available when store destinations are unset or invalid', () => {
+  vi.stubEnv('VITE_PLAY_STORE_URL', '');
+  vi.stubEnv('VITE_APP_STORE_URL', 'http://example.com/store');
+  vi.stubEnv('VITE_ONELINK_URL', 'javascript:alert(1)');
+  render(<App path="/get" />);
+
+  expect(screen.getByRole('heading', { name: 'Get Bloomshock' })).toBeTruthy();
+  expect(screen.getByText(/Android Early Access/)).toBeTruthy();
+  expect(screen.getByRole('main').querySelector('a[href^="http"]')).toBeNull();
+  expect(screen.getByRole('link', { name: 'Play Daily Storm' }).getAttribute('href')).toBe(dailyLink());
+});
+
+it('describes Android install referrer attribution in the privacy policy', () => {
+  render(<App path="/privacy" />);
+  const main = screen.getByRole('main');
+  expect(main.textContent).toContain('install referrer');
+  expect(main.textContent).toContain('the campaign and source');
+  expect(main.textContent).not.toContain('AppsFlyer');
 });
 
 it.each([

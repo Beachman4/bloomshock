@@ -1,5 +1,6 @@
 import { AUCTION, listAuction, type AuctionState } from '@bloomshock/engine';
 import { array, boolean, integer, member, object, text } from '../net/decode-fields';
+import { decodeCosmetics } from '../net/cosmetics';
 
 export const hourMs = 3_600_000;
 const dayMs = 24 * hourMs;
@@ -10,6 +11,7 @@ export function decodeSocialProfile(value: unknown) {
   const nullableText = (value: unknown) => value === null ? null : text(value);
   return {
     id: text(data.id), handle: nullableText(data.handle), inviteCode: text(data.inviteCode),
+    ...decodeCosmetics(data),
     rowId: nullableText(data.rowId), guildId: nullableText(data.guildId), createdAtMs: integer(data.createdAtMs),
     privacyEnabled: boolean(data.privacyEnabled), guestAccess: boolean(data.referralUnlocksDailyStorm),
     greenhousePassUntilMs: data.greenhousePassUntilMs === null ? null : integer(data.greenhousePassUntilMs),

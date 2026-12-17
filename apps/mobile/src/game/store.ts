@@ -64,6 +64,9 @@ export interface StoreOptions {
   readonly deps: GardenDeps;
   readonly storage: StringStorage;
   readonly api: ApiClient;
+  readonly testerBuild?: { readonly marker?: string };
+  readonly syncInstallAttribution?: (accountId: string) => Promise<void>;
+  readonly syncCosmetics?: (accountId: string, profile: ServerProfile) => void;
   readonly guestKey?: () => Promise<string>;
   readonly clearGuestKey?: () => Promise<void>;
   readonly openEvents?: (onEvent: (event: ServerEvent) => void, lastEventId: string) => () => void;
@@ -137,7 +140,8 @@ function syncRestockPeek(events: ServerSnapshot['events'], previous: ShopEpoch |
 }
 
 export function createGardenStore({
-  deps, storage, api, openEvents, enqueueTelemetry, guestKey = async () => deviceKey(storage, deps.id),
+  deps, storage, api, openEvents, enqueueTelemetry, testerBuild, syncInstallAttribution, syncCosmetics,
+  guestKey = async () => deviceKey(storage, deps.id),
   clearGuestKey = async () => storage.delete(legacyDeviceKey),
 }: StoreOptions) {
   const initial = loadDemo(storage) ?? createLocalGarden(deps);
@@ -175,14 +179,16 @@ export function createGardenStore({
       const now = deps.now();
       const utcOffset = deps.utcOffsetMinutes?.(now) ?? -new Date(now).getTimezoneOffset();
       if (!session || reportedOffset !== utcOffset) {
-        session = await api.guest(await guestKey(), undefined, utcOffset);
+        session = await api.guest(await guestKey(), undefined, utcOffset, testerBuild);
         reportedOffset = utcOffset;
         referralNotice = storage.getString(`ftue.referral-notice:${session.accountId}`) ?? null;
       }
+      if (!testerBuild) await syncInstallAttribution?.(session.accountId).catch(() => undefined);
       if (enqueueTelemetry && api.authenticatedAccountId === session.accountId) {
         bindTutorialTelemetry(storage, get().demo.userId, session.accountId);
       }
       let profile = await api.request('/v1/me', decodeMe);
+      syncCosmetics?.(session.accountId, profile);
       const demo = get().demo;
       const tutorial = demo.ftue;
       const account = session.accountId;

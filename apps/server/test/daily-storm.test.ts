@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { DAILY_STORM, dailyStormForecast, utcDay } from '@bloomshock/engine';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
@@ -183,5 +184,27 @@ it('accepts missing optional proof, persists unattested attempts, and rejects su
     const config = loadConfig(productionEnv);
     const { verifyDailyStormDevice: _, ...deps } = h.deps;
     await expect(rankedDevice({ ...deps, config }, guest.accountId, undefined)).resolves.toBeNull();
+  } finally { await h.close(); }
+});
+
+it('accepts account-bound gateway assertions in the header or body with ranked enforcement enabled', async () => {
+  const secret = 'signed-device-gateway-test-secret-01';
+  const config = loadConfig({ NODE_ENV: 'test', DAILY_STORM_REQUIRE_ATTESTATION: 'true', DAILY_STORM_ATTESTATION_SECRET: secret });
+  const h = await createHarness({ overrides: { config } });
+  try {
+    const first = await named(h, 'HeaderAttested');
+    const second = await named(h, 'BodyAttested');
+    const proof = (who: Guest, deviceId: string) => {
+      const message = Buffer.from(JSON.stringify({ accountId: who.accountId, deviceId,
+        expiresAtMs: h.clock.now() + 60_000 })).toString('base64url');
+      return message + '.' + createHmac('sha256', secret).update(message).digest('base64url');
+    };
+    const header = (who: Guest, token: string) => h.authed(who, { method: 'POST', url: '/v1/daily-storm/reveal',
+      headers: { 'x-device-attestation': token } });
+    expect((await header(second, proof(first, 'same'))).statusCode).toBe(403);
+    expect((await header(first, proof(first, 'header'))).statusCode).toBe(200);
+    const fromBody = await h.authed(second, { method: 'POST', url: '/v1/daily-storm/reveal',
+      payload: { attestation: ' ' + proof(second, 'body') + ' ' } });
+    expect(fromBody.statusCode, fromBody.body).toBe(200);
   } finally { await h.close(); }
 });

@@ -6,7 +6,7 @@ const read = (file: string) => readFileSync(new URL('../' + file, import.meta.ur
 const nginx = read('nginx.conf');
 const base = 'https://bloomshock.the9grounds.com';
 
-it('serves a per-code dare card under the same-origin script policy', () => {
+it('serves a per-code raster dare card under the same-origin script policy', () => {
   expect(config.build?.rollupOptions?.input).toContainEqual(expect.stringMatching(/dare\.html$/));
   expect(nginx).toContain("script-src 'self';");
   const location = nginx.slice(nginx.indexOf('location ~ "^/h/'), nginx.indexOf('location ~ "^/d/'));
@@ -20,9 +20,15 @@ it('serves a per-code dare card under the same-origin script policy', () => {
   const html = read('dare.html').replaceAll('__BLOOMSHOCK_PATH__', '/h/abc-12').replaceAll('__BLOOMSHOCK_CODE__', 'abc-12');
   expect(html).toContain('rel="canonical" href="' + base + '/h/abc-12"');
   expect(html).toContain('property="og:url" content="' + base + '/h/abc-12"');
-  expect(html).toContain('property="og:image" content="' + base + '/v1/public/og/dare/abc-12.svg"');
-  expect(html).toContain('property="og:image:type" content="image/svg+xml"');
+  expect(html).toContain('property="og:image" content="' + base + '/v1/public/og/dare/abc-12.png"');
+  expect(html).toContain('property="og:image:type" content="image/png"');
+  expect(html).toContain('property="og:image:width" content="1200"');
+  expect(html).toContain('property="og:image:height" content="630"');
   expect(html).not.toMatch(/og:video|\.mp4|wasm|<script[^>]*src="https?:/i);
+});
+
+it('enforces the same invite UUID shape in nginx as in the mobile parser', () => {
+  expect(nginx).toContain('location ~ "^/invite/[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\\z" { try_files /index.html =404; }');
 });
 
 it('keeps the static replay card without any MP4 metadata', () => {

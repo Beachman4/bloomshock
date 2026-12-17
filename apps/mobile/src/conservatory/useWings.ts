@@ -1,16 +1,29 @@
+import { useMemo } from 'react';
 import { create } from 'zustand';
+import { cosmetics } from '../game/native-store';
+import { useProfileCosmetics } from '../social/useProfileCosmetics';
 import { storage } from '../platform/native-storage';
 import type { WingId } from '../renderer/wing-ironwork';
-import { chooseWing, reachMilestone, readWings, saveWings, type WingMilestone, type WingProgress } from './wings';
+import { reachMilestone, readWings, saveWings, wingUnlocked, type WingMilestone, type WingProgress } from './wings';
 
-/** Saved on this device and shared by the online and offline gardens. */
-export const useWings = create<WingProgress>(() => readWings(storage));
+const useProgress = create<Readonly<Record<string, WingProgress>>>(() => ({}));
 
-function commit(next: WingProgress) {
-  if (next === useWings.getState()) return;
-  saveWings(storage, next);
-  useWings.setState(next, true);
+export function useWings(account: string): WingProgress {
+  const cached = useProgress(accounts => accounts[account]);
+  const progress = useMemo(() => cached ?? readWings(storage, account), [cached, account]);
+  const { activeWing } = useProfileCosmetics(account);
+  return activeWing ? { ...progress, chosen: activeWing } : progress;
 }
 
-export const recordWingMilestone = (milestone: WingMilestone) => commit(reachMilestone(useWings.getState(), milestone));
-export const putUpWing = (wing: WingId | undefined) => commit(chooseWing(useWings.getState(), wing));
+export function recordWingMilestone(account: string, milestone: WingMilestone) {
+  const previous = useProgress.getState()[account] ?? readWings(storage, account);
+  const next = reachMilestone(previous, milestone);
+  if (next === previous) return;
+  saveWings(storage, account, next);
+  useProgress.setState({ [account]: next });
+}
+
+export function putUpWing(account: string, wing: WingId | undefined) {
+  const progress = useProgress.getState()[account] ?? readWings(storage, account);
+  if (!wing || wingUnlocked(progress, wing)) void cosmetics.change(account, { activeWing: wing ?? null });
+}

@@ -6,7 +6,7 @@ import {
 import { chooseDare, getDare, type DarePreview, type DareResult } from './api';
 import { label, specimenArt } from './art';
 import { installLink } from './links';
-import { anonymousId } from './telemetry';
+import { anonymousId, emit } from './telemetry';
 import { Arch, Header, NotFound } from './ui';
 
 const coins = (plant: Plant) =>
@@ -110,7 +110,7 @@ function PlayDare({ round: { preview, example }, another }: { round: Round; anot
     <Specimen preview={preview} />
     <h2>{preview.plantName}</h2>
     <dl className="measurements">
-      <div><dt>Appraisal</dt><dd>{preview.appraisal.toLocaleString('en-US')} ✦</dd></div>
+      <div><dt>Value</dt><dd>{preview.appraisal.toLocaleString('en-US')} ✦</dd></div>
       <div><dt>Shatter risk</dt><dd className="danger">{preview.shatterPercent}%</dd></div>
     </dl>
     {!choice && (seconds ? <>
@@ -136,7 +136,8 @@ function PlayDare({ round: { preview, example }, another }: { round: Round; anot
       {held !== undefined && <p className="subtle">Crowd · {held}% held · {100 - held}% cashed out</p>}
     </section>}
     {(result || error) && <div className="result-cta">
-      <a className="button primary" href={installLink('dare', example ? undefined : preview.code)}>Get Bloomshock ↗</a>
+      <a className="button primary" href={installLink('dare', example ? undefined : preview.code)}
+        onClick={() => emit('hold_dare', preview.code, { event: 'install_from_share' })}>Get Bloomshock ↗</a>
       <button className="text-button" onClick={another}>Try another dare</button>
     </div>}
   </main>;

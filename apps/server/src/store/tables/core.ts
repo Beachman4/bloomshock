@@ -23,6 +23,10 @@ export interface AccountsRow {
   privacy_enabled: boolean;
   ejected_at: number | null;
   deleted_at: number | null;
+  purged_at: number | null;
+  purge_overdue_alerted_at: number | null;
+  active_wing: string | null;
+  perched_pet_id: string | null;
   first_voluntary_hold_at: number | null;
   row_id: string | null;
   guild_id: string | null;
@@ -150,11 +154,16 @@ export interface SeasonsRow {
 
 export interface AccountDeletionRequestsRow {
   id: string;
-  email: string;
+  email: string | null;
   account_id: string | null;
   handle: string | null;
   reason: string | null;
   received_at: number;
+  status: 'received' | 'verified' | 'completed' | 'rejected';
+  resolution: 'purged' | 'ownership_unverified' | 'account_not_found' | 'withdrawn' | null;
+  verified_at: number | null;
+  resolved_at: number | null;
+  overdue_alerted_at: number | null;
 }
 
 export const coreTables = {
@@ -166,11 +175,16 @@ export const coreTables = {
     key: ['id'],
     columns: {
       id: { type: 's' },
-      email: { type: 's' },
+      email: { type: 's', nullable: true },
       account_id: { type: 's', nullable: true },
       handle: { type: 's', nullable: true },
       reason: { type: 's', nullable: true },
       received_at: { type: 'n' },
+      status: { type: 'account_deletion_status', default: 'received' },
+      resolution: { type: 'account_deletion_resolution', nullable: true },
+      verified_at: { type: 'n', nullable: true },
+      resolved_at: { type: 'n', nullable: true },
+      overdue_alerted_at: { type: 'n', nullable: true },
     },
   }),
   accounts: table<AccountsRow>()({
@@ -197,6 +211,10 @@ export const coreTables = {
     privacy_enabled: { type: "b", default: false },
     ejected_at: { type: "n", nullable: true },
     deleted_at: { type: "n", nullable: true },
+    purged_at: { type: 'n', nullable: true },
+    purge_overdue_alerted_at: { type: 'n', nullable: true },
+    active_wing: { type: 's', nullable: true },
+    perched_pet_id: { type: 's', nullable: true },
     first_voluntary_hold_at: { type: "n", nullable: true },
     row_id: { type: "s", nullable: true },
     guild_id: { type: "s", nullable: true },

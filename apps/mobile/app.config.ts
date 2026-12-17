@@ -48,7 +48,10 @@ const config: ExpoConfig = {
   jsEngine: 'hermes',
   icon: './assets/icon.png',
   // expo-constants serializes fresh public config during each Android Gradle build.
-  extra: { bloomshockTesterBuild: testerBuild && !storeBuild },
+  extra: {
+    bloomshockTesterBuild: testerBuild && !storeBuild,
+    ...(testerBuild && !storeBuild ? { bloomshockTesterMarker: process.env.BLOOMSHOCK_TESTER_BUILD_MARKER?.trim() } : {}),
+  },
   ios: {
     bundleIdentifier: identifier,
     associatedDomains: [`applinks:${host}`],
@@ -60,7 +63,7 @@ const config: ExpoConfig = {
     adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', backgroundColor },
     intentFilters: [{
       action: 'VIEW', autoVerify: true, category: ['BROWSABLE', 'DEFAULT'],
-      data: ['/s/', '/r/', '/d/', '/invite/'].map(pathPrefix => ({ scheme: 'https', host, pathPrefix })),
+      data: ['/s/', '/r/', '/d/', '/h/', '/invite/'].map(pathPrefix => ({ scheme: 'https', host, pathPrefix })),
     }],
   },
   plugins: [

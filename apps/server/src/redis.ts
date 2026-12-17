@@ -27,7 +27,7 @@ export function redisPushWorker(url: string, handler: (topic: string, payload: J
 
 export function redisAlertWorker(url: string, log: { error(data: object, message: string): void }, onError: (error: Error) => void) {
   return redisWorker(url, jobsQueueName, async (topic, payload, outboxId) => {
-    if (topic.startsWith('moderation.sla.') || topic.startsWith('revenuecat.')) {
+    if (topic.startsWith('moderation.sla.') || topic.startsWith('revenuecat.') || topic.startsWith('account-deletion.')) {
       log.error({ topic, outboxId, payload }, 'Operator alert');
     }
   }, onError, error => log.error({ errorName: error.name }, 'Operator alert job failed'));

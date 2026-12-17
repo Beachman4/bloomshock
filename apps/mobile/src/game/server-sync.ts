@@ -1,5 +1,6 @@
 import { REACTIONS, WEATHER, type ReactionId, type StrikeWeather, type Weather, type Wind } from '@bloomshock/engine';
 import { ApiClient, ApiError, ApiProtocolError, record, type ApiPath } from '../net/api';
+import { decodeCosmetics } from '../net/cosmetics';
 import type { GardenAction } from './local-garden';
 import type { BellJarReservation, Seed, SeedKind, ShopEpoch, ShopSlot } from './model';
 import type { localForecast } from './weather';
@@ -182,6 +183,7 @@ export function decodeMe(value: unknown) {
   const activity = record(data.activity);
   return {
     id: string(data.id), createdAtMs: nonnegative(data.createdAtMs), ftueClaimed: boolean(data.ftueClaimed),
+    ...decodeCosmetics(data),
     cohortId: typeof data.cohortId === 'string' && data.cohortId.trim() ? data.cohortId : 'organic',
     configVersion: typeof data.configVersion === 'string' && data.configVersion.trim() ? data.configVersion
       : process.env.EXPO_PUBLIC_TELEMETRY_CONFIG_VERSION?.trim() || 'm3-v1',
@@ -300,7 +302,7 @@ export function sendGardenAction(api: ApiClient, snapshot: ServerSnapshot, actio
     case 'captureBottle': return post('/v1/garden/bottle-storm', { action: 'capture' });
     case 'unleashBottle': return post('/v1/garden/bottle-storm', { action: 'unleash', wind: action.wind });
     case 'fireFirstFront': return post('/v1/garden/first-front/fire',
-      { jarIndex: action.jarIndex, handRevision: action.handRevision, wind: action.wind });
+      { jarIndex: action.jarIndex, handRevision: action.handRevision, wind: action.wind, ...(action.discard ? { discard: true } : {}) });
     case 'fireStormRack': return post('/v1/garden/storm-rack/fire', { day: action.day, rackNumber: action.rackNumber,
       jarIndex: action.jarIndex, handRevision: action.handRevision, wind: action.wind });
     case 'setLantern': return post('/v1/garden/black-lantern', { bedId: bedId(action.bed), enabled: action.enabled });

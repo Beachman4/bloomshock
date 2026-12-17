@@ -2,6 +2,7 @@ import { dailyStormForecast, FIRST_FRONT, hatchRoster, RAID } from '@bloomshock/
 import { describe, expect, it } from 'vitest';
 import { addFruit, enableRaidAccount, raidClock, seedSeason } from '../../server/test/raid-fixture';
 import { createHarness } from '../../server/test/support';
+import { loadConfig } from '../../server/src/config';
 import { receiveRevenueCat } from '../../server/src/services/webhooks';
 import { applyPostings, walletAccount } from '../../server/src/services/wallet';
 import { chooseArchive, decodeArchived, decodeRankedStorm, placementsFromBoard, revealPractice } from '../src/daily/controller';
@@ -10,6 +11,8 @@ import { createLocalGarden, type GardenAction } from '../src/game/local-garden';
 import { saveDemo } from '../src/game/persistence';
 import { createGardenStore, selectEpicSelector, selectFirstFront, selectForecast, selectPrompt, selectSeeds, selectSuncoins, type GardenStore } from '../src/game/store';
 import { ApiClient, record, type HttpFetch } from '../src/net/api';
+import { attributionConsentKey, createInstallAttribution } from '../src/net/attribution';
+import { createCosmeticsSync, decodeCosmetics } from '../src/net/cosmetics';
 import { ServerClock } from '../src/net/clock';
 import { createTelemetryDelivery, createTelemetryQueue } from '../src/net/telemetry';
 import { memoryStorage, storageWithFallback } from '../src/platform/storage';
@@ -19,14 +22,17 @@ import { decodeSentDares } from '../src/conservatory/shatter';
 import { epicSelectorOptions, redeemEpicSelector } from '../src/shop/epic-selector';
 import { decodeBanner, decodeHatchReceipt } from '../src/hatchery/hatchery';
 import { authenticatedReplayWorker } from '../src/replay/exporter';
+import { decodeLatestReplay, replayOccupants } from '../src/replay/latest';
 import * as raids from '../src/raid/service';
 
 /** The tutorial claim can also grant First Front sprint seeds, which these flows do not touch. */
 const ordinarySeeds = (state: GardenStore) => selectSeeds(state)?.filter(seed =>
   !FIRST_FRONT.seeds.some(sprint => sprint.growth_override_ms === seed.growthOverrideMs));
 
-async function fixture() {
-  const h = await createHarness({ clock: raidClock() });
+async function fixture(testerBuildToken?: string) {
+  const h = await createHarness({ clock: raidClock(),
+    ...(testerBuildToken ? { overrides: { config: loadConfig({ NODE_ENV: 'test', TESTER_BUILD_TOKEN: testerBuildToken }) } } : {}),
+  });
   await seedSeason(h.deps);
   const loopback = process.env.BLOOM_TEST_LOOPBACK === '1' ? await h.app.listen({ host: '127.0.0.1', port: 0 }) : undefined;
   let wall = h.clock.now();
@@ -87,6 +93,79 @@ async function fixture() {
 }
 
 describe('mobile against the Fastify memory server', () => {
+  it('posts the consented install campaign after guest auth and before the first profile read', async () => {
+    const f = await fixture();
+    try {
+      f.finishDemo();
+      f.storage.set(attributionConsentKey, '1');
+      const api = f.client();
+      const install = createInstallAttribution({ api, storage: f.storage, provider: {
+        readReferrer: async () => 'utm_campaign=Winter+Garden&utm_source=tiktok&utm_content=unshared',
+      } });
+      const store = createGardenStore({ api, storage: f.storage, deps: f.deps, syncInstallAttribution: install.sync });
+      await store.getState().sync();
+      await store.getState().sync();
+      expect(f.calls.slice(0, 3).map(call => call.path)).toEqual(['/v1/auth/guest', '/v1/attribution/install', '/v1/me']);
+      const campaignCalls = f.calls.filter(call => call.path === '/v1/attribution/install');
+      expect(campaignCalls.map(call => JSON.parse(call.body!))).toEqual([{ cohortId: 'winter-garden', channel: 'tiktok' }]);
+      expect(store.getState().server?.profile.cohortId).toBe('winter-garden');
+    } finally { await f.h.close(); }
+  });
+
+  it('uses a server-confirmed tester identity on the same device without converting the production account', async () => {
+    const marker = 'tester-marker-for-mobile-integration';
+    const f = await fixture(marker);
+    try {
+      const deviceKey = 'same-physical-device'.padEnd(32, 'a');
+      const tester = await f.client().guest(deviceKey, undefined, 0, { marker });
+      const production = await f.client().guest(deviceKey, undefined, 0);
+      expect(tester.internalTest).toBe(true);
+      expect(production.internalTest).toBe(false);
+      expect(tester.accountId).not.toBe(production.accountId);
+      expect(await f.h.store.read(tx => tx.get('accounts', tester.accountId))).toMatchObject({ internal_test: true });
+      expect(await f.h.store.read(tx => tx.get('accounts', production.accountId))).toMatchObject({ internal_test: false });
+    } finally { await f.h.close(); }
+  });
+
+  it('retries account-scoped wing and perch changes after reconnect and restores them from the public profile', async () => {
+    const f = await fixture();
+    try {
+      const api = f.client();
+      const firstKey = 'cosmetics-first-device'.padEnd(32, 'a');
+      const otherKey = 'cosmetics-other-device'.padEnd(32, 'b');
+      const owner = await api.guest(firstKey);
+      const pet = hatchRoster('launch')[0]!;
+      await f.h.store.transaction(tx => tx.insert('pets', { account_id: owner.accountId, pet_id: pet,
+        rarity: 'common', copies: 1, acquired_at: f.h.clock.now() }));
+      await api.request('/v1/profile/handle', record, { method: 'POST', body: { handle: 'WingGardener' } });
+      const selected = { activeWing: 'astral_vault', perchedPetId: pet } as const;
+      const sync = createCosmeticsSync(f.storage, api);
+      f.setOffline(true);
+      await sync.change(owner.accountId, { activeWing: selected.activeWing });
+      await sync.change(owner.accountId, { perchedPetId: selected.perchedPetId });
+      const reopened = createCosmeticsSync(f.storage, api);
+      expect(reopened.read(owner.accountId).pending).toEqual(selected);
+
+      f.setOffline(false);
+      const other = await api.guest(otherKey);
+      const otherProfile = await api.request('/v1/me', decodeCosmetics);
+      await reopened.sync(other.accountId, otherProfile);
+      expect(reopened.read(other.accountId)).toEqual({ saved: { activeWing: null, perchedPetId: null }, pending: {} });
+      await reopened.sync(owner.accountId);
+      expect(reopened.read(owner.accountId).pending).toEqual(selected);
+
+      await api.guest(firstKey);
+      await reopened.sync(owner.accountId);
+      expect(reopened.read(owner.accountId)).toEqual({ saved: selected, pending: {} });
+      const fresh = createCosmeticsSync(memoryStorage(), api);
+      await fresh.sync(owner.accountId, await api.request('/v1/me', decodeCosmetics));
+      expect(fresh.read(owner.accountId).saved).toEqual(selected);
+      expect(await api.request('/v1/public/dome/WingGardener', decodeCosmetics)).toEqual(selected);
+      await fresh.change(owner.accountId, { perchedPetId: null });
+      expect(await api.request('/v1/public/dome/WingGardener', decodeCosmetics)).toEqual({ ...selected, perchedPetId: null });
+    } finally { await f.h.close(); }
+  });
+
   it('applies a player cut without reading vine kinds and polls settlement', async () => {
     const f = await fixture();
     try {
@@ -367,16 +446,22 @@ describe('mobile against the Fastify memory server', () => {
       await store.getState().sync();
       const front = selectFirstFront(store.getState())!;
       expect(front).toMatchObject({ active: true, handRevision: 0, remaining: FIRST_FRONT.deck.length });
+      const pick = { type: 'fireFirstFront', jarIndex: 0, handRevision: 0, wind: 'W' } as const;
+      f.h.clock.advance(FIRST_FRONT.fastIntervalMs);
+      await expect(store.getState().dispatch(pick)).rejects.toMatchObject({ code: 'NO_ELIGIBLE_STRIKES' });
+      expect(selectFirstFront(store.getState())).toMatchObject({ handRevision: 0, remaining: FIRST_FRONT.deck.length });
       const { garden } = store.getState().server!.snapshot;
       const open = garden.beds.find(bed => !garden.plants.some(plant => plant.bedId === bed.bedId || plant.cells.includes(bed.cell)))!;
       const sprint = selectSeeds(store.getState())!.find(seed => seed.provenance === 'first_front' && seed.rarity === 'common')!;
       await store.getState().dispatch({ type: 'plant', seedId: sprint.id, bed: open.number });
       f.h.clock.advance(sprint.growthOverrideMs! + FIRST_FRONT.fastIntervalMs);
-      const pick = { type: 'fireFirstFront', jarIndex: 0, handRevision: 0, wind: 'W' } as const;
       const receipt = await store.getState().dispatch(pick);
       const storm = decodeGardenStorm(receipt?.storm)!;
       expect(storm).toMatchObject({ weather: front.hand[0], wind: 'W' });
       expect(storm.beats.some(beat => beat.kind === 'resolution')).toBe(true);
+      const replay = await api.request('/v1/garden/replays/latest', decodeLatestReplay);
+      expect(replay).toMatchObject({ stormId: storm.stormId, weather: storm.weather, beats: storm.beats });
+      expect(replayOccupants(replay!)).toMatchObject([{ strikes: [] }]);
       expect(store.getState().server!.snapshot.events.some(event => record(event.payload)?.stormId === storm.stormId)).toBe(true);
       expect(selectFirstFront(store.getState())).toMatchObject({ handRevision: 1, remaining: FIRST_FRONT.deck.length - 1 });
       expect(JSON.parse(f.calls.find(call => call.path === '/v1/garden/first-front/fire')!.body!)).toMatchObject({ jarIndex: 0, handRevision: 0, wind: 'W' });

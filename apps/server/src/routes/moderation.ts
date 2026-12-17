@@ -2,6 +2,8 @@ import type { FastifyRequest } from 'fastify';
 import { requireAuth } from '../auth.js';
 import { HttpError } from '../errors.js';
 import { MemoryRateLimiter } from '../rate-limit.js';
+import { listAccountDeletionRequests, rejectedResolutions, resolveAccountDeletionRequest } from '../services/account-deletion.js';
+import type { DeletionDecision, DeletionRequestStatus } from '../services/account-deletion.js';
 import { listOpenReports, matchesSecret, report, resolveReport, setBlock, setPrivacy } from '../services/moderation.js';
 import type { BlockTarget, ReportInput } from '../services/moderation.js';
 import type { RoutePlugin } from './types.js';
@@ -51,4 +53,20 @@ export const moderationRoutes: RoutePlugin = async (app, { deps }) => {
       properties: { reportId: id, decision: { enum: ['uphold', 'dismiss'] }, resolution: { type: 'string', minLength: 1, maxLength: 500 } } } },
     onRequest: requireOperator,
   }, async request => resolveReport(deps, request.body.reportId, request.body.decision, request.body.resolution));
+  app.get<{ Querystring: { status?: DeletionRequestStatus; offset?: string } }>('/v1/moderation/account-deletion-requests', {
+    onRequest: requireOperator,
+    schema: { querystring: { type: 'object', additionalProperties: false, properties: {
+      status: { enum: ['received', 'verified', 'completed', 'rejected'] }, offset: { type: 'string', pattern: '^(0|[1-9][0-9]{0,8})$' },
+    } } },
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    return listAccountDeletionRequests(deps, request.query.status ?? 'received', Number(request.query.offset ?? 0));
+  });
+  app.post<{ Params: { requestId: string }; Body: DeletionDecision }>('/v1/moderation/account-deletion-requests/:requestId/resolve', {
+    onRequest: requireOperator,
+    schema: { params: { type: 'object', required: ['requestId'], properties: { requestId: id } }, body: {
+      type: 'object', additionalProperties: false, oneOf: [{ required: ['accountId'] }, { required: ['resolution'] }],
+      properties: { accountId: id, resolution: { enum: rejectedResolutions } },
+    } },
+  }, async request => resolveAccountDeletionRequest(deps, request.params.requestId, request.body));
 };

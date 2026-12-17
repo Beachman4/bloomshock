@@ -47,7 +47,8 @@ async function videoFilters(directory: string, timeline: ReplayTimeline, waterma
     const end = (timeline.cues[index]?.frame ?? timeline.frames) - 1;
     const visible = 'between(n,' + start + ',' + end + ')';
     const weight = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(state.weightGrams / 1000);
-    await text(state.shattered ? 'Shattered  /  ' + weight + ' kg' : weight + ' kg', 26, '0xd4b47e', 799, visible);
+    const heading = state.shattered ? 'Shattered' : state.latest?.outcome === 'intercepted' ? 'Shell saved it' : '';
+    await text(heading ? heading + '  /  ' + weight + ' kg' : weight + ' kg', 26, '0xd4b47e', 799, visible);
     const previous = timeline.states[index - 1]?.appraisal ?? state.appraisal;
     const transition = previous === state.appraisal ? 0 : appraisalTransitionFrames;
     for (let frame = 0; frame < transition; frame++) {
@@ -58,7 +59,8 @@ async function videoFilters(directory: string, timeline: ReplayTimeline, waterma
       'between(n,' + (start + transition) + ',' + end + ')');
     for (const [badge, reaction] of state.reactions.slice(-4).entries()) {
       const y = 922 + badge * 52;
-      filters.push('drawbox=x=185:y=' + y + ':w=350:h=42:color=0x233e34:t=fill:enable=' + "'" + visible + "'");
+      const color = reaction === state.latest?.reaction && state.latest.reactionClass === 'bad' ? '0x542d40' : '0x233e34';
+      filters.push('drawbox=x=185:y=' + y + ':w=350:h=42:color=' + color + ':t=fill:enable=' + "'" + visible + "'");
       await text(reaction.replaceAll('_', ' ').toUpperCase(), 21, '0xe1efcb', y + 10, visible);
     }
   }

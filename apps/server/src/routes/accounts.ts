@@ -1,5 +1,6 @@
 import { requireAuth } from '../auth.js';
-import { attributeInstall, deleteAccount, getMe, guestAccount, setHandle } from '../services/accounts.js';
+import { attributeInstall, deleteAccount, getMe, guestAccount, setHandle, setProfileCosmetics, wingIds } from '../services/accounts.js';
+import type { ProfileCosmetics } from '../services/accounts.js';
 import { claimFtue } from '../services/ftue.js';
 import { ingestTelemetry } from '../telemetry.js';
 import type { RoutePlugin } from './types.js';
@@ -36,7 +37,11 @@ export const accountRoutes: RoutePlugin = async (app, { deps }) => {
     schema: { body: guestBody },
     async preValidation(request) { if (request.body === undefined) request.body = {}; },
   },
-    async request => guestAccount(deps, request.body.deviceKey, request.body.utcOffsetMinutes));
+    async request => {
+      const proof = request.headers['x-bloomshock-tester-build'];
+      return guestAccount(deps, request.body.deviceKey, request.body.utcOffsetMinutes,
+        typeof proof === 'string' ? proof : proof?.join(','));
+    });
   app.post<{ Body: { cohortId?: string; cohort_id?: string; channel?: string } }>('/v1/attribution/install', {
     schema: { body: {
       type: 'object', additionalProperties: false, properties: { cohortId: campaign, cohort_id: campaign, channel: campaign },
@@ -51,10 +56,19 @@ export const accountRoutes: RoutePlugin = async (app, { deps }) => {
     } } },
   }, request => ingestTelemetry(deps, requireAuth(request).id, request.body.events));
   app.get('/v1/me', async request => getMe(deps, requireAuth(request).id));
-  app.delete<{ Body: { confirm?: boolean } }>('/v1/accounts/me', {
-    schema: { body: { type: 'object', additionalProperties: false, properties: { confirm: { type: 'boolean' } } } },
-    async preValidation(request) { if (request.body === undefined) request.body = {}; },
-  }, request => deleteAccount(deps, requireAuth(request).id, request.body.confirm));
+  for (const [method, url] of [['DELETE', '/v1/accounts/me'], ['POST', '/v1/account/delete']] as const) {
+    app.route<{ Body: { confirm?: unknown } }>({ method, url,
+      schema: { body: { type: 'object', additionalProperties: false, properties: { confirm: {} } } },
+      async preValidation(request) { if (request.body === undefined) request.body = {}; },
+      handler: request => deleteAccount(deps, requireAuth(request).id, request.body.confirm),
+    });
+  }
+  app.post<{ Body: ProfileCosmetics }>('/v1/profile/cosmetics', {
+    schema: { body: { type: 'object', additionalProperties: false, minProperties: 1, properties: {
+      activeWing: { enum: [...wingIds, null] },
+      perchedPetId: { anyOf: [{ type: 'null' }, { type: 'string', pattern: '^[a-z0-9_]{1,80}$' }] },
+    } } },
+  }, request => setProfileCosmetics(deps, requireAuth(request).id, request.body));
   app.post<{ Body: { handle: string } }>('/v1/profile/handle', {
     schema: {
       body: { type: 'object', additionalProperties: false, required: ['handle'], properties: { handle: { type: 'string' } } },

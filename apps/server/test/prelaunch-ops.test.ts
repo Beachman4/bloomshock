@@ -6,11 +6,13 @@ import { expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { loadConfig, seasonDurationMs } from '../src/config.js';
 import { RedisRateLimiter } from '../src/rate-limit.js';
+import { collectDiscovery, recipeIds } from '../src/services/discoveries.js';
 import { bootstrapSeasonOne, requireSeason, rollDueSeasons } from '../src/services/seasons.js';
 import { createHarness, productionEnv } from './support.js';
 import type { Store } from '../src/store/index.js';
 import { PostgresStore } from '../src/store/index.js';
 import { migrate } from '../src/store/migrate.js';
+import { periodicJobs } from '../src/worker.js';
 
 it.each(['memory', 'pglite'] as const)('anonymizes the account and revokes sessions, push and public access (%s)', async store => {
   const h = await createHarness({ store });
@@ -37,7 +39,15 @@ it.each(['memory', 'pglite'] as const)('anonymizes the account and revokes sessi
         kind: 'harvest', event_log: {}, created_at: now });
     });
     expect((await h.app.inject('/v1/public/replay/spring-share')).statusCode).toBe(200);
-    const responses = await Promise.all([deleteMe(), deleteMe({ confirm: true })]);
+    for (const url of ['/v1/accounts/me', '/v1/account/delete']) {
+      for (const payload of [undefined, {}, { confirm: 'true' }, { confirm: false }]) {
+        const response = await h.authed(guest, { method: url.endsWith('/me') ? 'DELETE' : 'POST', url,
+          ...(payload === undefined ? {} : { payload }) });
+        expect(response.json()).toMatchObject({ error: { code: 'DELETION_NOT_CONFIRMED' } });
+        expect(response.statusCode).toBe(400);
+      }
+    }
+    const responses = await Promise.all([deleteMe({ confirm: true }), deleteMe({ confirm: true })]);
     expect(responses.map(response => response.statusCode).sort()).toEqual([200, 401]);
     expect(responses.find(response => response.statusCode === 200)?.json()).toEqual({
       deleted: true, accountId, deletedAtMs: now, purgeByMs: now + 30 * 86_400_000,
@@ -71,11 +81,104 @@ it('validates and durably records anonymous web deletion requests before accepti
     expect(first.json()).toEqual({ requestId: expect.any(String), status: 'received', receivedAtMs: h.clock.now(), retentionWindowDays: 30 });
     expect(await h.store.read(tx => tx.get('account_deletion_requests', first.json().requestId))).toEqual({
       id: first.json().requestId, email: 'Alice+store@example.test', account_id: null, handle: 'Forest',
-      reason: 'Requested removal', received_at: h.clock.now(),
+      reason: 'Requested removal', received_at: h.clock.now(), status: 'received', resolution: null,
+      resolved_at: null, verified_at: null, overdue_alerted_at: null,
     });
     const unknown = await request({ email: 'user@example.test', accountId: 'unknown-id' });
     expect(unknown.statusCode).toBe(202);
     expect(unknown.json().requestId).not.toBe(first.json().requestId);
+  } finally { await h.close(); }
+}, 30_000);
+
+it.each(['memory', 'pglite'] as const)('purges expired accounts and verified web requests on day 31 (%s)', async store => {
+  const operatorSecret = 'deletion-operator-separate-secret';
+  const config = loadConfig({ NODE_ENV: 'test', MODERATION_OPERATOR_SECRET: operatorSecret });
+  const h = await createHarness({ store, overrides: { config } });
+  try {
+    const who = await h.guest();
+    const account_id = who.accountId;
+    const now = h.clock.now();
+    const day = 86_400_000;
+    await h.authed(who, { method: 'POST', url: '/v1/ftue/claim', payload: {} });
+    await h.store.transaction(async tx => {
+      const account = (await tx.get('accounts', account_id))!;
+      const [plant] = await tx.find('plants', { account_id });
+      collectDiscovery(tx, account, { ...plant!, strikes: ['rain', 'lightning'] }, now, 'accepted');
+      await tx.insert('push_devices', { id: 'purge-device', account_id, token: 'purge-token', platform: 'android', registered_at: now });
+      await tx.insert('share_replays', { code: 'purge-share', account_id, kind: 'shatter', event_log: { private: true }, created_at: now });
+      await tx.insert('challenge_records', { code: 'purge-dare', account_id, created_at: now, appraisal: 100,
+        preview: { kind: 'hold', artId: 'brinewick', bankSuncoins: 20, shatterPercent: 25, weather: 'rain' },
+        committed_result: { outcome: 'shattered', netSuncoins: 5 } });
+      await tx.insert('dare_tallies', { code: 'purge-dare', held_count: 1 });
+      await tx.insert('dare_choices', { code: 'purge-dare', recipient_hash: 'recipient', choice: 'hold', created_at: now });
+    });
+    const submit = (email: string, accountId: string) => h.app.inject({ method: 'POST', url: '/v1/public/account-deletion-request',
+      payload: { email, accountId, reason: 'test request' } });
+    const { requestId } = (await submit('grower@example.test', account_id)).json();
+    const other = (await submit('another@example.test', 'missing-account')).json().requestId;
+    const queue = '/v1/moderation/account-deletion-requests';
+    const headers = { 'x-moderation-authorization': operatorSecret };
+    expect((await h.app.inject(queue)).statusCode).toBe(401);
+    expect((await h.app.inject({ url: queue, headers })).json().requests).toHaveLength(2);
+    expect((await h.app.inject({ method: 'POST', url: `${queue}/${requestId}/resolve`, headers,
+      payload: { accountId: account_id } })).json()).toEqual({ status: 'verified' });
+    expect((await h.authed(who, { method: 'GET', url: '/v1/me' })).statusCode).toBe(401);
+
+    const job = periodicJobs.find(({ name }) => name === 'account-deletion-purge')!;
+    h.clock.advance(29 * day);
+    await job.run(h.deps);
+    expect(await h.store.read(tx => tx.get('push_devices', 'purge-device'))).toBeDefined();
+    h.clock.advance(2 * day);
+    await job.run(h.deps);
+    await job.run(h.deps);
+    expect(await h.store.read(tx => tx.get('accounts', account_id))).toMatchObject({ purged_at: now + 31 * day,
+      device_key_hash: null, handle: null, cohort_id: 'deleted', purge_overdue_alerted_at: now + 31 * day });
+    expect(await h.store.read(tx => tx.get('account_deletion_requests', requestId))).toMatchObject({
+      status: 'completed', resolution: 'purged', resolved_at: now + 31 * day, account_id: null, email: null, handle: null, reason: null,
+    });
+    expect(await h.store.read(tx => tx.get('account_deletion_requests', other))).toMatchObject({ status: 'received',
+      overdue_alerted_at: now + 31 * day });
+    expect(await h.store.read(tx => tx.find('job_outbox', { topic: 'account-deletion.purge-overdue' }))).toHaveLength(1);
+    expect(await h.store.read(tx => tx.find('job_outbox', { topic: 'account-deletion.verification-overdue' }))).toHaveLength(1);
+    expect(await h.store.read(tx => tx.get('push_devices', 'purge-device'))).toBeUndefined();
+    expect(await h.store.read(tx => tx.get('share_replays', 'purge-share'))).toBeUndefined();
+    expect(await h.store.read(tx => tx.get('challenge_records', 'purge-dare'))).toBeUndefined();
+    expect(await h.store.read(tx => tx.find('telemetry_events', { account_id }))).toEqual([]);
+    expect(await h.store.read(tx => tx.find('seed_inventory', { account_id }))).toEqual([]);
+    expect(await h.store.read(tx => tx.find('plants', { account_id }))).toEqual([]);
+    expect(await h.store.read(tx => tx.get('recipe_counters', recipeIds[0]!))).toMatchObject({ last_serial: 1 });
+    expect(await h.store.read(tx => tx.find('recipe_discoveries'))).toEqual([]);
+    expect(await h.store.read(tx => tx.find('retired_recipe_serials'))).toEqual([{ recipe_id: recipeIds[0], serial: 1 }]);
+    const next = await h.guest();
+    await h.store.transaction(async tx => {
+      const account = (await tx.get('accounts', next.accountId))!;
+      const [plant] = await tx.find('plants', { account_id: next.accountId });
+      collectDiscovery(tx, account, { ...plant!, strikes: ['rain', 'lightning'] }, h.clock.now(), 'accepted');
+    });
+    expect(await h.store.read(tx => tx.find('recipe_discoveries'))).toMatchObject([{ account_id: next.accountId, serial: 2 }]);
+  } finally { await h.close(); }
+}, 30_000);
+
+it('syncs cosmetics across sessions and respects public profile visibility', async () => {
+  const h = await createHarness({ store: 'pglite' });
+  try {
+    const deviceKey = 'profile-cosmetics-sync-device-fixture';
+    const who = await h.guest(deviceKey);
+    const post = (url: string, payload: object) => h.authed(who, { method: 'POST', url, payload });
+    await post('/v1/profile/handle', { handle: 'PetGardener' });
+    const set = (payload: object) => post('/v1/profile/cosmetics', payload);
+    const selected = { activeWing: 'astral_vault', perchedPetId: 'pet_fixture' };
+    expect((await set(selected)).statusCode).toBe(422);
+    await h.store.transaction(tx => tx.insert('pets', { account_id: who.accountId, pet_id: selected.perchedPetId,
+      rarity: 'common', copies: 1, acquired_at: h.clock.now() }));
+    expect((await set(selected)).json()).toEqual(selected);
+    const restored = await h.guest(deviceKey);
+    expect((await h.authed(restored, { method: 'GET', url: '/v1/me' })).json()).toMatchObject(selected);
+    expect((await h.app.inject('/v1/public/profile/PetGardener')).json()).toMatchObject(selected);
+    expect((await h.app.inject('/v1/public/dome/PetGardener')).json()).toMatchObject(selected);
+    expect((await set({ perchedPetId: null })).json()).toEqual({ ...selected, perchedPetId: null });
+    await post('/v1/moderation/privacy', { enabled: true });
+    expect((await h.app.inject('/v1/public/dome/PetGardener')).statusCode).toBe(404);
   } finally { await h.close(); }
 }, 30_000);
 

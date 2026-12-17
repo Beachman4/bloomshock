@@ -8,7 +8,9 @@ import { api, gardenStore, useGarden } from '../game/native-store';
 import { DAY_MS } from '../game/weather';
 import { MODERATION_EMAIL, WEB_BASE_URL } from '../links/web-url';
 import { ApiProtocolError, record } from '../net/api';
+import { attributionConsentKey } from '../net/attribution';
 import { queryClient } from '../net/query';
+import { storage } from '../platform/native-storage';
 import { useGpuBenchmark, gpuTarget } from '../renderer/gpu';
 import { displayName } from '../renderer/species';
 import { AlertPreferences } from '../social/AlertPreferences';
@@ -16,6 +18,7 @@ import { Body, Button, Label, Notice, Panel, Screen, Title } from '../ui';
 import { colors, fonts } from '../theme';
 
 type VolumeKey = 'masterVolume' | 'sfxVolume' | 'ambienceVolume';
+const developerBuild = typeof __DEV__ !== 'undefined' && __DEV__;
 
 function VolumeControl({ label, setting }: { label: string; setting: VolumeKey }) {
   const value = useDevicePreferences(state => Math.round(state[setting] * 100));
@@ -58,6 +61,8 @@ export default function SettingsRoute() {
   const now = useGarden(state => state.nowMs);
   const preferences = useDevicePreferences();
   const benchmark = useGpuBenchmark();
+  const [diagnostics, setDiagnostics] = useState(false);
+  const [measureInstalls, setMeasureInstalls] = useState(() => storage.getString(attributionConsentKey) === '1');
   const [start, setStart] = useState<string>();
   const [duration, setDuration] = useState<string>();
   const [privacy, setPrivacy] = useState<boolean>();
@@ -203,9 +208,17 @@ export default function SettingsRoute() {
       {toggleRow('Reduced motion', preferences.reducedMotion, enabled => updateDevicePreferences({ reducedMotion: enabled }))}
       {online ? toggleRow('Private profile', privacy ?? profile?.privacyEnabled ?? false, togglePrivacy, busy || !profile) :
         <Body muted>Connect to make your profile private.</Body>}
-      <Body muted>Graphics level {benchmark.tier} · up to {gpuTarget(benchmark.tier)} fps</Body>
-      <Body muted>{benchmark.ramGb === null ? 'Memory unknown' : benchmark.ramGb.toFixed(1) + ' GB RAM'} · {
-        benchmark.p95FrameMs === null ? 'Checking speed…' : benchmark.p95FrameMs.toFixed(2) + ' ms per frame'}</Body>
+      {toggleRow('Share install campaign', measureInstalls, enabled => {
+        storage.set(attributionConsentKey, enabled ? '1' : '0');
+        setMeasureInstalls(enabled);
+        if (enabled) void gardenStore.getState().sync();
+      })}
+      {developerBuild && toggleRow('Show diagnostics', diagnostics, setDiagnostics)}
+      {developerBuild && diagnostics && <>
+        <Body muted>Graphics level {benchmark.tier} · up to {gpuTarget(benchmark.tier)} fps</Body>
+        <Body muted>{benchmark.ramGb === null ? 'Memory unknown' : benchmark.ramGb.toFixed(1) + ' GB RAM'} · {
+          benchmark.p95FrameMs === null ? 'Checking speed…' : benchmark.p95FrameMs.toFixed(2) + ' ms per frame'}</Body>
+      </>}
     </Panel>
     <Panel heading="Account and legal">
       <Button label="Privacy Policy" variant="quiet" onPress={() =>

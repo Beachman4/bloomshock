@@ -189,6 +189,17 @@ class PostgresTransaction implements Transaction {
     const result = await this.query('DELETE FROM ' + quote(table) + ' WHERE ' + filter + ' RETURNING 1', query.params);
     return result.rows.length > 0;
   }
+
+  async redactDeletedAccountHistory(accountId: string): Promise<void> {
+    this.write();
+    if ((await this.get('accounts', accountId, { forUpdate: true }))?.purged_at == null) throw new StoreError('constraint');
+    await this.query('DELETE FROM dare_tallies USING challenge_records WHERE dare_tallies.code = challenge_records.code AND account_id = $1', [accountId]);
+    await this.query('DELETE FROM dare_choices USING challenge_records WHERE dare_choices.code = challenge_records.code AND account_id = $1', [accountId]);
+    await this.query('DELETE FROM challenge_records WHERE account_id = $1', [accountId]);
+    await this.query('DELETE FROM ftue_entitlements WHERE account_id = $1', [accountId]);
+    await this.query('DELETE FROM recipe_discoveries WHERE account_id = $1', [accountId]);
+    await this.query('UPDATE referrals SET invitee_device_hash = NULL WHERE invitee_id = $1', [accountId]);
+  }
 }
 
 export class PostgresStore implements Store {

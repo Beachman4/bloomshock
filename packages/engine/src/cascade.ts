@@ -22,7 +22,8 @@ export function buildGardenStormPayload(header: StormHeader, { board, events }: 
         ...(event.redirect === undefined ? {} : { redirect: event.redirect }) });
     } else {
       const { cell, from, plant, plan } = event.candidate;
-      const strike = { cell, weather: plan.weather, depth: plan.depth, reaction: plan.reaction.id,
+      const risk = { shatterProbability: plan.shatterProbability, reactionClass: plan.reaction.class };
+      const strike = { cell, weather: plan.weather, depth: plan.depth, reaction: plan.reaction.id, ...risk,
         ...(from === undefined ? {} : { from }) };
       if (event.kind === 'resolution') {
         const { result } = event;
@@ -33,7 +34,7 @@ export function buildGardenStormPayload(header: StormHeader, { board, events }: 
         if (result.outcome === 'shattered') {
           const piece = board.pieces.find(item => isFlora(item) && item.plant.id === plant.id);
           if (!piece || !isFlora(piece)) throw new EngineError('MISSING_PLANT', 'Shatter snapshot requires the resolved board.');
-          preShatterSnapshots.push({ plantId: plant.id, cells: piece.cells, artId: artFor(plant.id), strikes: plant.strikes });
+          preShatterSnapshots.push({ plantId: plant.id, cells: piece.cells, artId: artFor(plant.id), strikes: plant.strikes, ...risk });
           // A failed second strike has only one accepted strike. Its payout can disclose weight too.
           if (revealed) settlements.push({ plantId: plant.id, provenance: plant.provenance ?? 'ordinary',
             netSuncoins: result.defenderSuncoins });

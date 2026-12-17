@@ -57,6 +57,9 @@ it('runs the archived layout on five 4s + 2s clocks and compares the decision sc
   }
   expect(Date.now() - now).toBe(30_000);
   expect(screen.getByText('You beat @Kira by +12%')).toBeTruthy();
+  expect(screen.getByText('Your score')).toBeTruthy();
+  expect(screen.getByText('Scored on your choices')).toBeTruthy();
+  expect(screen.queryByText('Decision score')).toBeNull();
   click('Copy result');
   await act(async () => {});
   expect(copy.mock.calls[0]?.[0]).toContain('30-second Ghost Dare');

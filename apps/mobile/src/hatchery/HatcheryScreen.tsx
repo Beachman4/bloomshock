@@ -21,6 +21,7 @@ import { displayName } from '../renderer/species';
 import { colors } from '../theme';
 import { Body, Button, CurrencyGlyph, CurrencyText, Label, Notice, Screen, Sheet, Surface, Title } from '../ui';
 import { perchCompanion, practiceCompanions, usePerchedCompanion } from './companion';
+import { PeakShareButton } from '../share/PeakShareButton';
 import {
   copyCap, decodeBalances, decodeBanner, decodeCraftReceipt, decodeHatchReceipt, fundingLabel, petArt, petName,
   practiceBanner, previewFunding, pullCounts, rarities, refundLabel, rosterVersions, type Disclosure, type HatchBanner, type PullCount,
@@ -358,6 +359,8 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
         {pull.refunded ? <Body><CurrencyText>{refundLabel(pull, offline) ?? 'Pull refunded'}</CurrencyText></Body> : <>
           <SpecimenImage artId={petArt(pull.petId)} size={56} />
           <Body>{petName(pull.petId)} · ★{pull.stars}</Body>
+          {!offline && pull.rarity === 'mythic' && <PeakShareButton label="Share Mythic hatch"
+            peak={{ kind: 'hatch', name: petName(pull.petId), artId: petArt(pull.petId), stars: pull.stars }} />}
         </>}
       </View>)}
       {revealed < results.length && <Button label="Reveal all" onPress={() => setRevealed(results.length)} />}

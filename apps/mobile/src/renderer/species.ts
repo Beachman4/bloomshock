@@ -1,8 +1,21 @@
 ﻿import { artRecipes, reactionIds, type ArtRecipe, type Rarity, type ReactionId } from '@bloomshock/art-pipeline';
 
-import { canonicalArtIdV1, REACTIONS, STRIKE_MATH } from '@bloomshock/engine';
+import { canonicalArtIdV1, REACTIONS, SPECIES_RULES, STRIKE_MATH } from '@bloomshock/engine';
 
 const recipes = new Map<string, ArtRecipe>(artRecipes.map(recipe => [recipe.id, recipe]));
+
+const abilityTags: Record<(typeof SPECIES_RULES)[keyof typeof SPECIES_RULES], string> = {
+  double_arc: 'Arcs lightning to up to two wet neighbors.',
+  clockwise_wind: 'Turns the storm wind clockwise.',
+  diagonal_arc: 'Arcs lightning to wet plants diagonally.',
+  shelter_downwind: 'Shelters the bed downwind.',
+  stop_frost: 'Stops frost from spreading past it.',
+  draw_arc: 'Draws nearby lightning arcs when wet.',
+};
+
+export function speciesAbility(artId: string): string | undefined {
+  if (Object.hasOwn(SPECIES_RULES, artId)) return abilityTags[SPECIES_RULES[artId as keyof typeof SPECIES_RULES]];
+}
 
 export function speciesArtId(speciesId: string, rarity: Rarity): string {
   if (recipes.has(speciesId)) return speciesId;

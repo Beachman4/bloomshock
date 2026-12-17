@@ -3,6 +3,7 @@ import { WEB_BASE_URL } from './web-url';
 export type PublicLink =
   | { kind: 'sos'; token: string }
   | { kind: 'replay'; code: string }
+  | { kind: 'hold'; code: string }
   | { kind: 'invite'; code: string }
   | { kind: 'daily'; day: number; code: string }
   | { kind: 'ranked'; entryTicket: string };
@@ -27,6 +28,7 @@ export function parsePublicLink(raw: string): PublicLink | undefined {
   if (!value || !codePattern.test(value) || extra !== undefined) return;
   if (route === 's' && code === undefined) return { kind: 'sos', token: value };
   if (route === 'r' && code === undefined) return { kind: 'replay', code: value };
+  if (route === 'h' && code === undefined) return { kind: 'hold', code: value };
   if (route === 'invite' && code === undefined && publicInviter(value)) return { kind: 'invite', code: value };
   if (route === 'd' && code && codePattern.test(code) && /^[1-9][0-9]{0,9}$/.test(value)) {
     return { kind: 'daily', day: Number(value), code };

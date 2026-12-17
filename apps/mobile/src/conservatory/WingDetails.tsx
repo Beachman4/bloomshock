@@ -5,14 +5,14 @@ import { Body, Button, Icon, Label, Surface } from '../ui';
 import { putUpWing, useWings } from './useWings';
 import { wingCount, wings, wingUnlocked } from './wings';
 
-export function WingDetails() {
-  const progress = useWings();
+export function WingDetails({ account }: { readonly account: string }) {
+  const progress = useWings(account);
   return <>
     <Body muted>Earn a new look for your glasshouse. Wings are only for show.</Body>
     {wingIds.map(wing => {
       const { name, look, task, goal } = wings[wing];
-      const open = wingUnlocked(progress, wing);
       const up = progress.chosen === wing;
+      const open = up || wingUnlocked(progress, wing);
       return <Surface key={wing} tone={up ? 'raised' : 'panel'} style={[styles.wing, up && styles.up]}>
         <View style={styles.heading}>
           <Icon name={open ? 'dome' : 'shield'} color={open ? colors.gold : colors.muted} />
@@ -21,7 +21,7 @@ export function WingDetails() {
         </View>
         <Body muted>{look}</Body>
         {open ? <Button compact label={up ? 'Take it down' : 'Put it up'} accessibilityLabel={`${up ? 'Take down' : 'Put up'} ${name}`}
-          variant={up ? 'secondary' : 'primary'} onPress={() => putUpWing(up ? undefined : wing)} /> : <Body>{task} to unlock it.</Body>}
+          variant={up ? 'secondary' : 'primary'} onPress={() => putUpWing(account, up ? undefined : wing)} /> : <Body>{task} to unlock it.</Body>}
       </Surface>;
     })}
   </>;

@@ -5,6 +5,13 @@ import { boardScene } from '../src/renderer/scene';
 import { wingIds, wingIronwork } from '../src/renderer/wing-ironwork';
 
 vi.mock('../src/platform/native-storage', async () => ({ storage: (await import('../src/platform/storage')).memoryStorage() }));
+vi.mock('../src/game/native-store', async () => {
+  const { storage } = await import('../src/platform/native-storage');
+  const { ApiClient } = await import('../src/net/api');
+  const { ServerClock } = await import('../src/net/clock');
+  const { createCosmeticsSync } = await import('../src/net/cosmetics');
+  return { cosmetics: createCosmeticsSync(storage, new ApiClient(new ServerClock(Date.now))) };
+});
 
 const everything = reachMilestone(reachMilestone(reachMilestone(reachMilestone(noWings, { gauntletCleared: true }),
   { recipes: ['a', 'b', 'c'], storm: { day: 1, score: 10 } }), { storm: { day: 2, score: 10 } }), { storm: { day: 3, score: 10 } });
@@ -47,27 +54,35 @@ describe('Glasshouse wings', () => {
 
   it('survives a restart, and ignores a damaged save or a wing that was never earned', () => {
     const storage = memoryStorage();
-    expect(readWings(storage)).toEqual(noWings);
+    expect(readWings(storage, 'a')).toEqual(noWings);
     const up = chooseWing(everything, 'gilded_filigree');
-    saveWings(storage, up);
-    expect(readWings(storage)).toEqual(up);
-    saveWings(storage, { ...noWings, chosen: 'brass_skylight' });
-    expect(readWings(storage)).toEqual(noWings);
-    storage.set('conservatory.wings.v1', '{"gauntletCleared":"yes"}');
-    expect(readWings(storage)).toEqual(noWings);
+    saveWings(storage, 'a', up);
+    expect(readWings(storage, 'a')).toEqual(up);
+    expect(readWings(storage, 'b')).toEqual(noWings);
+    storage.set('conservatory.wings.v1', JSON.stringify(up));
+    expect(readWings(storage, 'b')).toEqual(noWings);
+    saveWings(storage, 'a', { ...noWings, chosen: 'brass_skylight' });
+    expect(readWings(storage, 'a')).toEqual(noWings);
+    storage.set('conservatory.wings.v1:a', '{"gauntletCleared":"yes"}');
+    expect(readWings(storage, 'a')).toEqual(noWings);
   });
 
   it('records milestones and the chosen wing through the saved store', async () => {
-    const { putUpWing, recordWingMilestone, useWings } = await import('../src/conservatory/useWings');
+    const { putUpWing, recordWingMilestone } = await import('../src/conservatory/useWings');
+    const { perchCompanion } = await import('../src/hatchery/companion');
+    const { cosmetics } = await import('../src/game/native-store');
     const { storage } = await import('../src/platform/native-storage');
-    putUpWing('brass_skylight');
-    expect(useWings.getState()).toEqual(noWings);
-    recordWingMilestone({ gauntletCleared: true });
-    putUpWing('brass_skylight');
-    expect(readWings(storage).chosen).toBe('brass_skylight');
-    putUpWing(undefined);
-    expect(useWings.getState().chosen).toBeUndefined();
-    expect(readWings(storage)).toEqual({ ...noWings, gauntletCleared: true });
+    putUpWing('practice', 'brass_skylight');
+    expect(cosmetics.read('practice').saved).toEqual({});
+    recordWingMilestone('practice', { gauntletCleared: true });
+    putUpWing('practice', 'brass_skylight');
+    perchCompanion('practice', 'pet_m_01');
+    expect(cosmetics.read('practice').saved).toMatchObject({ activeWing: 'brass_skylight', perchedPetId: 'pet_m_01' });
+    expect(cosmetics.read('fresh').saved).toEqual({});
+    expect(readWings(storage, 'fresh')).toEqual(noWings);
+    putUpWing('practice', undefined);
+    expect(cosmetics.read('practice').saved.activeWing).toBeNull();
+    expect(readWings(storage, 'practice')).toEqual({ ...noWings, gauntletCleared: true });
   });
 
   it('leaves every bed, hit target and tray exactly where it was', () => {

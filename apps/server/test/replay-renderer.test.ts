@@ -34,6 +34,29 @@ const strikeLog = encodeStrikeLog(initial);
 const ffmpegError = spawnSync('ffmpeg', ['-version'], { windowsHide: true }).error as NodeJS.ErrnoException | undefined;
 const ffmpegAvailable = ffmpegError?.code !== 'ENOENT';
 
+it.skipIf(!ffmpegAvailable)('exports visibly different plant silhouettes in the same replay scene', async () => {
+  const storage = await mkdtemp(join(tmpdir(), 'replay-species-'));
+  const config = loadConfig({ NODE_ENV: 'test', REPLAY_STORAGE_DIR: storage });
+  const render = createReplayRenderer(config);
+  const signal = new AbortController().signal;
+  try {
+    const frames: Buffer[] = [];
+    for (const species of ['night_sail', 'rainspoon']) {
+      await render(encodeStrikeLog({ ...initial, species: { orchid: species }, steps: initial.steps.slice(0, 1) }), species, signal);
+      frames.push(execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.30', '-i', join(storage, species + '.mp4'),
+        '-frames:v', '1', '-vf', 'crop=400:420:160:260', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1_000_000 }));
+    }
+    const [sail, spoon] = frames;
+    let differentPixels = 0;
+    for (let i = 0; i < sail!.length; i += 3) {
+      const difference = Math.abs(sail![i]! - spoon![i]!) + Math.abs(sail![i + 1]! - spoon![i + 1]!) +
+        Math.abs(sail![i + 2]! - spoon![i + 2]!);
+      if (difference > 44) differentPixels++;
+    }
+    expect(differentPixels).toBeGreaterThan(9_000);
+  } finally { await rm(storage, { recursive: true }); }
+}, 60_000);
+
 it('matches mobile cues and engine results for all V1 step kinds', () => {
   const scripted = initial.steps[0]!;
   const mixed: ReplayStep[] = [

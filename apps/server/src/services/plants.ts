@@ -178,14 +178,23 @@ export function liveStormOptions(epoch: Pick<OfflineEpoch, 'seed' | 'season' | '
   };
 }
 
-function replayEpoch(state: OfflineState, epoch: OfflineEpoch, accountId: string, online: boolean, armed: readonly number[]) {
+export function gardenArt(plants: ReadonlyMap<string, PlantsRow>): NonNullable<StormOptions['openGardenArt']> {
+  return plant => {
+    const row = plants.get(plant.id);
+    if (!row) throw new StoreError('constraint');
+    return canonicalArtIdV1(row.species_id, row.rarity);
+  };
+}
+
+function replayEpoch(state: OfflineState, epoch: OfflineEpoch, accountId: string, online: boolean, armed: readonly number[],
+  openGardenArt: ReturnType<typeof gardenArt>) {
   if (!online && state.queue.length === 0) {
-    const { events, ...next } = replayOffline(state, [epoch], { userId: accountId, overnightRiskHold: armed });
+    const { events, ...next } = replayOffline(state, [epoch], { userId: accountId, overnightRiskHold: armed, openGardenArt });
     return { next, events: events.map(entry => entry.event) };
   }
   const pending = new Set(state.queue.map(entry => entry.plantId));
   const { board, events } = resolveStorm(state.board, epoch.storm, {
-    ...liveStormOptions(epoch, accountId, epoch.atMs),
+    ...liveStormOptions(epoch, accountId, epoch.atMs), openGardenArt,
     strikeGate: ({ cell, plant, plan }) => {
       if (pending.has(plant.id)) return 'queue';
       if (online) return 'apply';
@@ -278,6 +287,22 @@ export async function persistStorm(tx: Transaction, deps: AppDeps, account: Acco
   const payload: GardenStormPayload = { ...projected, settlements: projected.settlements.map(item => ({
     ...item, netSuncoins: payouts.get(item.plantId)!,
   })) };
+  if (events.some(event => event.kind === 'resolution')) {
+    const before = new Map<string, GardenStormPayload['preShatterSnapshots'][number]>();
+    const cellsByPlant = new Map(board.pieces.filter(isFlora).map(piece => [piece.plant.id, piece.cells]));
+    const art = gardenArt(plants);
+    for (const event of events) {
+      if (event.kind !== 'resolution') continue;
+      const { plant, plan } = event.candidate;
+      const cells = cellsByPlant.get(plant.id);
+      if (cells && !before.has(plant.id)) before.set(plant.id, { plantId: plant.id, cells, artId: art(plant),
+        strikes: plant.strikes, shatterProbability: plan.shatterProbability, reactionClass: plan.reaction.class });
+    }
+    const replay = { ...payload, preStormSnapshots: [...before.values()] };
+    const previous = await tx.get('garden_replays', account.id);
+    if (!previous) await tx.insert('garden_replays', { account_id: account.id, replay });
+    else if (previous.replay.resolvedAtMs <= atMs) await tx.update('garden_replays', account.id, { replay });
+  }
   deferEvent(tx, deps.clock, { accountId: account.id, topic: 'garden.storm', payload });
   return payload;
 }
@@ -285,7 +310,8 @@ export async function persistStorm(tx: Transaction, deps: AppDeps, account: Acco
 /** Call before changing the board, renewing presence, or settling garden actions. */
 export const replayPageSize = 240;
 
-function canSkipOfflineTail(state: OfflineState, accountId: string, armed: readonly number[], start: number): boolean {
+function canSkipOfflineTail(state: OfflineState, accountId: string, armed: readonly number[], start: number,
+  openGardenArt: ReturnType<typeof gardenArt>): boolean {
   const atMs = start * weatherEpochMs;
   if (state.board.pieces.some(piece => isFlora(piece) && !piece.plant.terminal && (piece.plant.readyAtMs ?? 0) > atMs)) return false;
   const inversions = [undefined, ...Object.keys(REACTIONS) as ReactionId[]];
@@ -297,7 +323,7 @@ function canSkipOfflineTail(state: OfflineState, accountId: string, armed: reado
         const epoch: OfflineEpoch = {
           id: start, atMs, seed: 0n, storm, season, ...(inversion === undefined ? {} : { inversion }),
         };
-        const { next: result, events } = replayEpoch(state, epoch, accountId, false, armed);
+        const { next: result, events } = replayEpoch(state, epoch, accountId, false, armed, openGardenArt);
         // A resolution always consumes a check, independent of its random outcome.
         // Existing queue entries are retained by reference when the engine has no change.
         if (events.some(event => event.kind === 'resolution') ||
@@ -315,6 +341,7 @@ export async function resolveDueWeather(tx: Transaction, deps: AppDeps, accountI
   const account = accounts.get(accountId)!;
   const now = deps.clock.now();
   const loaded = await loadBoard(tx, accountId);
+  const openGardenArt = gardenArt(loaded.plants);
   if ([...loaded.plants.keys()].some(id => !initial.plants.has(id))) {
     throw Object.assign(new Error('The garden changed while acquiring raid locks.'), { code: '40001' });
   }
@@ -348,7 +375,7 @@ export async function resolveDueWeather(tx: Transaction, deps: AppDeps, accountI
     if (currentId - first >= replayPageSize && raidTransitions.length === 0 && historical.length === 0 &&
         !intervals.some(interval => interval.starts_at <= currentId * weatherEpochMs && interval.expires_at > first * weatherEpochMs) &&
         (account.last_foreground_at === null || account.last_foreground_at < first * weatherEpochMs - presenceLeaseMs) &&
-        canSkipOfflineTail(state, accountId, armed, first)) {
+        canSkipOfflineTail(state, accountId, armed, first, openGardenArt)) {
       lastDue = currentId;
       break;
     }
@@ -380,7 +407,7 @@ export async function resolveDueWeather(tx: Transaction, deps: AppDeps, accountI
         return { ...piece, plant: { ...plantFromRow(row), weatherFrozen: row.weather_frozen || row.state === 'COMMITTED' || frozen } };
       }) };
       const online = wasOnline(account, intervals, epoch.atMs);
-      const { next, events } = replayEpoch({ ...state, board }, epoch, accountId, online, armed);
+      const { next, events } = replayEpoch({ ...state, board }, epoch, accountId, online, armed, openGardenArt);
       const { weather, wind } = epoch.storm;
       await persistStorm(tx, deps, account, loaded.plants, { board: next.board, events }, epoch.atMs,
         online && weather !== 'clear' ? { source: 'epoch', identity: [epoch.id], weather, wind } : undefined);

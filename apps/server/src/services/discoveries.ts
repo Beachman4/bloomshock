@@ -54,9 +54,13 @@ type Discovery = { account_id: string; plant_id: string; discovered_at: number }
 type Batch = Map<string, Map<string, Discovery>>;
 const pending = new WeakMap<Transaction, Batch>();
 
-export function eligibleSpecimen(account: AccountsRow, row: PlantsRow) {
+export function eligibleDiscoveryAccount(account: AccountsRow) {
   return !account.internal_test && !/^(internal|test)(?:$|[-_:])/i.test(account.cohort_id) &&
-    account.deleted_at === null && account.ejected_at === null && row.account_id === account.id &&
+    account.deleted_at === null && account.ejected_at === null;
+}
+
+export function eligibleSpecimen(account: AccountsRow, row: PlantsRow) {
+  return eligibleDiscoveryAccount(account) && row.account_id === account.id &&
     (row.kind === 'flora' || row.kind === 'titan') && !/^(ftue|tutorial|fixture)_/.test(row.species_id) &&
     !row.exhibition_only && row.provenance !== 'experiment';
 }

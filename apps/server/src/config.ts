@@ -57,6 +57,8 @@ export interface Config {
   readonly adminApiKey: string;
   readonly moderationOperatorSecret: string;
   readonly dailyStormAttestationSecret?: string;
+  readonly testerBuildToken?: string;
+  readonly testerOnlyGuests?: boolean;
   readonly dailyStormRequireAttestation: boolean;
   readonly seasonOneStartMs?: number;
   readonly asnDbPath?: string;
@@ -165,6 +167,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const revenueCatWebhookAuth = env.REVENUECAT_WEBHOOK_AUTH ?? '';
   const admobSsvSecret = env.ADMOB_SSV_SECRET ?? '';
   const adminApiKey = env.ADMIN_API_KEY ?? '';
+  const testerBuildToken = env.TESTER_BUILD_TOKEN;
+  const testerOnlyGuests = flag(env, 'TESTER_ONLY_GUESTS');
+  if ((testerOnlyGuests || testerBuildToken !== undefined) &&
+      (!testerBuildToken || !/^[A-Za-z0-9_-]{32,256}$/.test(testerBuildToken))) {
+    throw new Error('TESTER_BUILD_TOKEN requires 32 to 256 URL-safe characters');
+  }
   if (adminApiKey && [jwtSecret, serverSecret, revenueCatWebhookAuth, moderationOperatorSecret, admobSsvSecret,
     env.DAILY_STORM_ATTESTATION_SECRET, env.PUSH_SIGNING_KEY].includes(adminApiKey)) {
     throw new Error('ADMIN_API_KEY must be distinct');
@@ -197,6 +205,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     revenueCatAllowSandbox: flag(env, 'REVENUECAT_ALLOW_SANDBOX'), moderationOperatorSecret, gachaRegions,
     gachaCountryHeader, gachaTrustedProxyIps, ...(gachaLaunchRegion ? { gachaLaunchRegion } : {}),
     dailyStormRequireAttestation: flag(env, 'DAILY_STORM_REQUIRE_ATTESTATION'),
+    ...(testerBuildToken ? { testerBuildToken, testerOnlyGuests } : {}),
     ...(env.DAILY_STORM_ATTESTATION_SECRET ? { dailyStormAttestationSecret: env.DAILY_STORM_ATTESTATION_SECRET } : {}),
     ...(env.SEASON_ONE_START_MS ? {
       seasonOneStartMs: integer(env, 'SEASON_ONE_START_MS', 0, 8_640_000_000_000_000 - seasonDurationMs),

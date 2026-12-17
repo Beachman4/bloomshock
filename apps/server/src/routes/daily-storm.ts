@@ -18,7 +18,9 @@ export const dailyStormRoutes: RoutePlugin = async (app, { deps }) => {
   }, async request => {
     const account = requireAuth(request);
     const mode = request.body.mode ?? 'ranked';
-    const device = mode === 'ranked' ? await rankedDevice(deps, account.id, request.body.attestation) : null;
+    const header = request.headers['x-device-attestation'];
+    const proof = request.body.attestation ?? (typeof header === 'string' ? header : header?.join(','));
+    const device = mode === 'ranked' ? await rankedDevice(deps, account.id, proof) : null;
     return revealStorm(deps, account.id, mode, request.body.day, device, request.body.entryTicket);
   });
   app.post<{ Body: { attemptId?: string; placements: readonly TrayPlacement[] } }>('/v1/daily-storm/placement', {

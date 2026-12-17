@@ -51,6 +51,7 @@ export interface OfflineState {
 export interface OfflineOptions {
   readonly userId: string;
   readonly overnightRiskHold?: readonly CellId[];
+  readonly openGardenArt?: StormOptions['openGardenArt'];
 }
 
 export interface OfflineEvent {
@@ -104,6 +105,7 @@ export function replayOffline(initial: OfflineState, epochs: readonly OfflineEpo
     }
     const result = resolveStorm(state.board, epoch.storm, {
       ...rollOptions(epoch, options.userId, epoch.atMs),
+      ...(options.openGardenArt ? { openGardenArt: options.openGardenArt } : {}),
       strikeGate: candidate => {
         if (candidate.plan.depth === 2 && candidate.plan.reaction.class === 'bad') return 'skip';
         return candidate.plan.depth <= WEATHER.offlineStackCap || armed.has(candidate.cell) ? 'apply' : 'queue';

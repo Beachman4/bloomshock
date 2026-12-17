@@ -149,7 +149,7 @@ it('catches up on a visibility change and exposes a selectable copy fallback', a
   click('Start practice');
   vi.setSystemTime(timestamp + DAILY_STORM.totalSeconds * 1_000);
   fireEvent(document, new Event('visibilitychange'));
-  expect(screen.getByText('Score')).toBeTruthy();
+  expect(screen.getByText('Your score')).toBeTruthy();
   click('Copy result');
   await act(async () => {});
   const text = screen.getByRole('textbox', { name: /select and copy/i }) as HTMLTextAreaElement;

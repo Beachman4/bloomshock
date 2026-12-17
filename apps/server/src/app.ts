@@ -73,7 +73,7 @@ export function buildApp(runtime: AppDeps) {
   });
   app.register(cors, {
     origin: [...config.corsOrigins],
-    allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', 'Last-Event-ID'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', 'Last-Event-ID', 'X-Device-Attestation', 'X-Bloomshock-Tester-Build'],
     exposedHeaders: ['X-Server-Time-Ms'],
   });
   app.register(websocket);

@@ -1,4 +1,4 @@
-import type { ChallengeRecord, StrikeWeather } from '@bloomshock/engine';
+import type { ChallengeRecord, GardenStormPayload, StrikeWeather } from '@bloomshock/engine';
 import { table } from './definition.js';
 
 export interface FirstFrontRow {
@@ -48,6 +48,9 @@ export interface ChallengeRecordsRow {
 
 const owner = { type: 's', reference: ['accounts', 'id'] } as const;
 export const launchTables = {
+  garden_replays: table<{ account_id: string; replay: GardenStormPayload }>()({
+    key: ['account_id'], columns: { account_id: owner, replay: { type: 'j' } },
+  }),
   first_front: table<FirstFrontRow>()({
     key: ['account_id'],
     columns: {
@@ -67,6 +70,10 @@ export const launchTables = {
   recipe_counters: table<RecipeCountersRow>()({
     key: ['recipe_id'],
     columns: { recipe_id: { type: 's' }, last_serial: { type: 'n', default: 0 } },
+  }),
+  retired_recipe_serials: table<{ recipe_id: string; serial: number }>()({
+    key: ['recipe_id', 'serial'], appendOnly: true,
+    columns: { recipe_id: { type: 's', reference: ['recipe_counters', 'recipe_id'] }, serial: { type: 'n' } },
   }),
   recipe_discoveries: table<RecipeDiscoveriesRow>()({
     key: ['account_id', 'recipe_id'],

@@ -37,16 +37,18 @@ export interface ApiRequest {
   readonly body?: unknown;
   readonly idempotencyKey?: string;
   readonly signal?: AbortSignal;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
-export interface GuestSession { readonly accountId: string; readonly token: string }
+export interface GuestSession { readonly accountId: string; readonly token: string; readonly internalTest?: boolean }
 
 export const decodeGuest: Decoder<GuestSession> = value => {
   const data = record(value);
   if (typeof data?.accountId !== 'string' || !data.accountId || typeof data.token !== 'string' || !data.token) {
     throw new ApiProtocolError('Couldn’t sign you in. Try again.');
   }
-  return { accountId: data.accountId, token: data.token };
+  return { accountId: data.accountId, token: data.token,
+    ...(typeof data.internalTest === 'boolean' ? { internalTest: data.internalTest } : {}) };
 };
 
 type HeaderSource = Pick<Headers, 'get'>;
@@ -84,7 +86,8 @@ export class ApiClient {
   }
 
   prepare(path: ApiPath, request: ApiRequest = {}, accept = 'application/json') {
-    const headers = new Headers({ Accept: accept });
+    const headers = new Headers(request.headers);
+    headers.set('Accept', accept);
     if (this.token) headers.set('Authorization', `Bearer ${this.token}`);
     if (request.idempotencyKey) headers.set('Idempotency-Key', request.idempotencyKey);
     if (request.body !== undefined) headers.set('Content-Type', 'application/json');
@@ -179,11 +182,17 @@ export class ApiClient {
     }
   }
 
-  async guest(deviceKey: string, signal?: AbortSignal, utcOffsetMinutes = -new Date(this.clock.wallTime()).getTimezoneOffset()) {
+  async guest(deviceKey: string, signal?: AbortSignal, utcOffsetMinutes = -new Date(this.clock.wallTime()).getTimezoneOffset(),
+    testerBuild?: { readonly marker?: string }) {
+    const testerUnavailable = () => new ApiError(403, 'TESTER_IDENTITY_REQUIRED',
+      'Online play needs an API that recognizes this tester build.');
+    if (testerBuild && !testerBuild.marker) throw testerUnavailable();
     const session = await this.request('/v1/auth/guest', decodeGuest, {
-      method: 'POST', body: { deviceKey, utcOffsetMinutes },
+      method: 'POST', body: { deviceKey: testerBuild ? 'tester:' + deviceKey : deviceKey, utcOffsetMinutes },
+      ...(testerBuild?.marker ? { headers: { 'X-Bloomshock-Tester-Build': testerBuild.marker } } : {}),
       ...(signal ? { signal } : {}),
     });
+    if (testerBuild && session.internalTest !== true) throw testerUnavailable();
     this.token = session.token;
     this.accountId = session.accountId;
     return session;

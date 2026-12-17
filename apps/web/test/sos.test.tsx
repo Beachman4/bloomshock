@@ -368,7 +368,7 @@ describe('SOS', () => {
   it('describes install clicks for each artifact in the privacy copy', () => {
     render(<App path="/privacy" />);
     expect(screen.getByText(/recognize a returning browser/)).toBeTruthy();
-    expect(screen.getByText(/On SOS, replay, and Daily Storm pages we record link opens, SOS help attempts, finished practice runs, and clicks on install links/)).toBeTruthy();
-    expect(screen.getByText(/Install links on demo SOS pages never include the SOS code/)).toBeTruthy();
+    expect(screen.getByText(/install-link clicks on SOS, replay, Daily Storm, and hold-dare pages/)).toBeTruthy();
+    expect(screen.getByText(/Install links on demo SOS and dare pages omit the share code/)).toBeTruthy();
   });
 });

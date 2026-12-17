@@ -70,8 +70,8 @@ describe.each(['memory', 'pglite'] as const)('Wave 1A on %s', store => {
       expect((await h.store.read(tx => tx.get('plants', heavy)))!.weight_grams).toBeGreaterThanOrEqual(50_000);
       // A wet, mature Mythic directly behind the Sprint is also a possible conducted arc target.
       await h.store.transaction(tx => tx.update('plants', mythic, { ready_at: now, strikes: ['rain'], checks_used: 1 }));
-      const fire = (handRevision: number, key = h.deps.ids.next()) =>
-        post('garden/first-front/fire', { handRevision, jarIndex: 0, wind: 'N' }, key);
+      const fire = (handRevision: number, key = h.deps.ids.next(), discard = false) =>
+        post('garden/first-front/fire', { handRevision, jarIndex: 0, wind: 'N', ...(discard ? { discard: true } : {}) }, key);
       expect((await fire(0)).json().error.code).toBe('JAR_COOLDOWN');
       h.clock.advance(25_000);
       const [first, repeat, stale] = await Promise.all([fire(0, 'one'), fire(0, 'one'), fire(0, 'two')]);
@@ -93,7 +93,9 @@ describe.each(['memory', 'pglite'] as const)('Wave 1A on %s', store => {
         h.clock.advance(delay - 1);
         expect((await fire(revision)).json().error.code).toBe('JAR_COOLDOWN');
         h.clock.advance(1);
-        const fired = await fire(revision);
+        const initial = await fire(revision);
+        if (initial.statusCode !== 200) expect(initial.json().error.code).toBe('NO_ELIGIBLE_STRIKES');
+        const fired = initial.statusCode === 200 ? initial : await fire(revision, undefined, true);
         expect(fired.statusCode, fired.body).toBe(200);
         expect(fired.json().storm.weather).toBe(FIRST_FRONT.deck[revision]);
       }
@@ -108,6 +110,90 @@ describe.each(['memory', 'pglite'] as const)('Wave 1A on %s', store => {
       expect((await post('daily-storm/reveal')).statusCode).toBe(200);
       expect((await post('daily-storm/reveal')).json().error.code).toBe('ATTEMPT_UNAVAILABLE');
       expect((await post('garden/bottle-storm', { action: 'capture' })).statusCode).toBe(200);
+    } finally { await h.close(); }
+  }, 30_000);
+
+  it('preserves a jar until a Sprint Seed can be struck on the tutorial exit board and saves the private replay', async () => {
+    const h = await createHarness({ store, clock: raidClock() });
+    try {
+      const who = await h.guest();
+      const other = await h.guest();
+      const { post, sync } = client(h, who);
+      await epoch(h, h.clock.now(), 'clear');
+      const claim = (await post('ftue/claim')).json();
+      const plant = (seedId: string, bed: number) => post('garden/plant', { seedId, bedId: who.accountId + ':bed:0' + bed });
+      expect((await plant(claim.welcomeMythicSeedId, 3)).statusCode).toBe(200);
+      expect((await plant(claim.acceleratedSproutSeedId, 4)).statusCode).toBe(200);
+      h.clock.advance(25_000);
+      const fire = (index: number, discard = false, handRevision = 0) => post('garden/first-front/fire', {
+        handRevision, jarIndex: index, wind: 'N', ...(discard ? { discard: true } : {}),
+      });
+      const latest = (player = who) => h.authed(player, { method: 'GET', url: '/v1/garden/replays/latest' });
+      for (let jar = 0; jar < 3; jar++) expect((await fire(jar)).json().error.code).toBe('NO_ELIGIBLE_STRIKES');
+      const empty = await sync();
+      expect(empty.garden).toMatchObject({ rows: 2, columns: 2, firstFront: { handRevision: 0, remaining: 12 } });
+      expect((await latest()).json()).toEqual({ replay: null });
+      const sprint = empty.inventory.seeds.find((seed: { source: string }) => seed.source === 'first_front');
+      const planted = await plant(sprint.seedId, 1);
+      expect(planted.statusCode, planted.body).toBe(200);
+      h.clock.advance(20_000);
+      const fired = await fire(0);
+      expect(fired.statusCode, fired.body).toBe(200);
+      expect(fired.json().storm.beats).toContainEqual(expect.objectContaining({ kind: 'resolution', outcome: 'accepted' }));
+      const saved = await latest();
+      expect(saved.json()).toMatchObject({ replay: { ...fired.json().storm,
+        preStormSnapshots: [{ plantId: planted.json().plantId, strikes: [] }] } });
+      expect(saved.body).not.toMatch(/epochSeed|epoch_seed|weightGrams|candidate/);
+      expect((await latest(other)).json()).toEqual({ replay: null });
+      h.clock.advance(25_000);
+      const discarded = await fire(0, true, 1);
+      expect(discarded.json()).toMatchObject({ firstFront: { handRevision: 2, remaining: 10 }, storm: { beats: [] } });
+      expect((await latest()).json()).toEqual(saved.json());
+    } finally { await h.close(); }
+  }, 30_000);
+
+  it('does not reserve a rack behind First Front across UTC midnight', async () => {
+    const clock = raidClock();
+    clock.set((utcDay(clock.now()) + 1) * testDay - 5 * weatherEpochMs);
+    const h = await createHarness({ store, clock });
+    try {
+      const who = await h.guest();
+      const { post, sync } = client(h, who);
+      await epoch(h, clock.now(), 'clear');
+      await post('ftue/claim');
+      await sync();
+      for (const weather of ['rain', 'lightning', 'frost', 'blood_moon', 'aurora'] as const) {
+        clock.advance(weatherEpochMs);
+        await epoch(h, clock.now(), weather);
+        if (weather === 'blood_moon') expect((await sync()).garden.stormRacks).toEqual([]);
+      }
+      expect((await sync()).garden).toMatchObject({ firstFront: { active: true }, stormRacks: [] });
+      expect(await h.store.read(tx => tx.find('storm_racks', { account_id: who.accountId }))).toEqual([]);
+    } finally { await h.close(); }
+  }, 30_000);
+
+  it('runs live species passives against the authoritative open garden', async () => {
+    const h = await createHarness({ store, clock: raidClock() });
+    try {
+      const who = await h.guest();
+      const { post, sync } = client(h, who);
+      await epoch(h, h.clock.now(), 'clear');
+      await post('ftue/claim');
+      const thistle = await addFruit(h.deps, who, { species_id: 'sp_rare_01', rarity: 'rare', strikes: [], checks_used: 0 });
+      expect(thistle.bed_id).toBe(who.accountId + ':bed:01');
+      const back = await addFruit(h.deps, who, { species_id: 'brinewick', rarity: 'common', strikes: [], checks_used: 0 });
+      expect(back.bed_id).toBe(who.accountId + ':bed:03');
+      const frostAt = h.clock.now() + weatherEpochMs;
+      await epoch(h, frostAt, 'frost');
+      h.clock.set(frostAt - 1_000);
+      await sync();
+      h.clock.set(frostAt);
+      const live = await sync();
+      const storm = live.events.find((event: { topic: string }) => event.topic === 'garden.storm').payload as GardenStormPayload;
+      const cells = storm.beats.flatMap(beat => beat.kind === 'resolution' ? [beat.cell] : []);
+      expect(cells).toContain(0);
+      expect(cells).not.toContain(2);
+      expect(await h.store.read(tx => tx.get('plants', back.id))).toMatchObject({ strikes: [], checks_used: 0 });
     } finally { await h.close(); }
   }, 30_000);
 
@@ -135,6 +221,9 @@ describe.each(['memory', 'pglite'] as const)('Wave 1A on %s', store => {
       const initial = await sync();
       const sprint = initial.inventory.seeds.find((seed: { source: string }) => seed.source === 'first_front');
       const planted = await post('garden/plant', { seedId: sprint.seedId, bedId: who.accountId + ':bed:01' });
+      await h.store.transaction(tx => tx.update('first_front', who.accountId, {
+        hand: [], draw_index: FIRST_FRONT.deck.length, hand_revision: FIRST_FRONT.deck.length, completed_at: h.clock.now(),
+      }));
       const day = utcDay(h.clock.now());
       const away = async (weather: Weather[]) => {
         for (const type of weather) {

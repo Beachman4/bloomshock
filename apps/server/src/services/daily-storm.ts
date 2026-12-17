@@ -67,6 +67,10 @@ export async function rankedDevice(deps: AppDeps, accountId: string, proof: stri
     return null;
   }
   if (proof === undefined && !deps.config.dailyStormRequireAttestation) return null;
+  proof = proof?.trim();
+  if (proof && (proof.length > 16_384 || /[\r\n,]/.test(proof))) {
+    throw new HttpError(403, 'ATTESTATION_REQUIRED', 'We couldn’t verify this device, so ranked is off.');
+  }
   let device: string | null = null;
   if (resolver && proof) device = await resolver(accountId, proof);
   else if (secret && proof) {

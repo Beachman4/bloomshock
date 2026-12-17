@@ -10,6 +10,7 @@ import { storage } from '../platform/native-storage';
 import { serialName } from '../renderer/serial';
 import { displayName, speciesArtId } from '../renderer/species';
 import { TrophyCloche } from '../renderer/TrophyCloche';
+import { PeakShareButton } from '../share/PeakShareButton';
 import { colors, space } from '../theme';
 import { Badge, Body, Icon, Label, Notice, OddsRow, Screen, Surface, Title } from '../ui';
 import { decodeAlmanac, emptyAlmanac, families, familyNames, readAlmanac, readFinds, recipeStrikes, recipeTotal, saveAlmanac,
@@ -27,6 +28,8 @@ function DiscoveryCard({ discovery, find }: { readonly discovery: Discovery; rea
       {strikes && <View style={styles.strikes}>{strikes.map((weather, index) => <Icon key={index} name={weather} size={16} />)}</View>}
       <Body muted style={styles.small}>{new Date(discovery.discoveredAtMs).toLocaleDateString()}</Body>
     </View>
+    {serial === 1 && <PeakShareButton label="Share #0001"
+      peak={{ kind: 'discovery', name, ...(find?.artId ? { artId: find.artId } : {}) }} />}
   </Surface>;
 }
 
@@ -42,10 +45,12 @@ export default function AlmanacScreen() {
   const query = useQuery({ queryKey: ['almanac', accountId, cursor], enabled: online, staleTime: 15_000,
     queryFn: async ({ signal }) => {
       const almanac = await api.request('/v1/almanac', decodeAlmanac, { signal });
-      if (accountId) saveAlmanac(storage, accountId, almanac);
-      recordWingMilestone({ recipes: almanac.discoveries.map(item => item.recipeId) });
+      if (accountId) {
+        saveAlmanac(storage, accountId, almanac);
+        recordWingMilestone(accountId, { recipes: almanac.discoveries.map(item => item.recipeId) });
+      }
       return almanac;
-    }, placeholderData: previous => previous });
+    }, placeholderData: (previous, query) => query?.queryKey[1] === accountId ? previous : undefined });
   const dares = useQuery({ queryKey: sentDaresKey(accountId), enabled: online, staleTime: 15_000,
     queryFn: ({ signal }) => api.request('/v1/garden/dares', decodeSentDares, { signal }) });
   const almanac = query.data ?? cached ?? emptyAlmanac;
@@ -61,7 +66,7 @@ export default function AlmanacScreen() {
     <Title>Almanac</Title>
     <Body>{almanac.discoveries.length} of {recipeTotal} recipes found</Body>
     <Body muted>The first gardener to finish a recipe gets #0001 for good. Everyone after gets the next number.</Body>
-    {!online && <Notice>{cached || finds.size ? 'Showing your last saved Almanac.' : 'Go online to claim serial numbers.'} Recipes only count in your online garden.</Notice>}
+    {!online && <Notice>{cached || finds.size ? 'Showing your last saved Almanac.' : 'Go online to claim world numbers.'} Recipes only count in your online garden.</Notice>}
     {online && query.isError && <Notice>The Almanac isn’t loading. {cached ? 'Showing your last saved copy.' : 'Try again soon.'}</Notice>}
     {online && query.isPending && !cached && <Body muted>Opening the Almanac…</Body>}
     {almanac.foundingDiscovery && <Surface tone="raised" style={styles.founding}>

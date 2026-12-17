@@ -5,7 +5,7 @@ import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 're
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { utcDay, WEATHER, type GardenStormPayload, type StrikeWeather, type Wind } from '@bloomshock/engine';
+import { canonicalArtIdV1, utcDay, WEATHER, type GardenStormPayload, type StrikeWeather, type Wind } from '@bloomshock/engine';
 import { strikeCues, weatherCue } from '../audio/events';
 import { playCue } from '../audio/manager';
 import { useAmbience, useAudioFocus, useScreenAudio } from '../audio/useAudio';
@@ -28,9 +28,11 @@ import { ConservatoryCanvas } from '../renderer/ConservatoryCanvas';
 import { SpecimenImage, warmSpecimenSnapshot } from '../renderer/SpecimenImage';
 import { spriteKey, visibleGridLabel } from '../renderer/scene';
 import { serialName } from '../renderer/serial';
-import { displayName, speciesArtId } from '../renderer/species';
+import { displayName, speciesAbility, speciesArtId } from '../renderer/species';
 import type { CanvasDropPoint, CanvasPop, CanvasStrike } from '../renderer/types';
 import { ReplayPlayer } from '../replay/ReplayPlayer';
+import { decodeLatestReplay } from '../replay/latest';
+import { PeakShareButton } from '../share/PeakShareButton';
 import { starterOffer } from '../shop/starter-offer';
 import { storage } from '../platform/native-storage';
 import { Body, Button, Countdown, CurrencyGlyph, Icon, Label, Notice, Screen, Sheet, Surface, SurfaceBackdrop, Title } from '../ui';
@@ -38,7 +40,7 @@ import { colors, space } from '../theme';
 import { BottleDetails, ForecastDetails, inspectSpecimenArt, inspectSpecimenSize, LoginDecision, RewardedButton, SpecimenDetails } from './Details';
 import { decodeGardenStorm, isLocalStormFresh, localStorm, localStormId, takeStorm, withWaitingPlants } from './cascade';
 import { HarvestHold } from './HarvestHold';
-import { jarOdds, oddsPops, oddsSummary } from './jar-odds';
+import { jarOdds, oddsPops, oddsSummary, type JarOdds } from './jar-odds';
 import { useReducedMotion } from './preferences';
 import { dareCodes, replantSeed, shatterLosses, type ShatterLoss } from './shatter';
 import { ShatterCard } from './ShatterCard';
@@ -52,7 +54,8 @@ import { amount, boardView, compass, latestStrike, occupiedBeds, openBedsLabel, 
 const emptyEvents: readonly Record<string, unknown>[] = [];
 const noBeds: readonly { number: number; cell: number }[] = [];
 // Any of these means the hand on screen is out of date.
-const staleJars = new Set(['STALE_HAND', 'JAR_UNAVAILABLE', 'JAR_COOLDOWN', 'FIRST_FRONT_ENDED', 'RACK_UNAVAILABLE', 'QUEUED_STRIKE_PENDING']);
+const staleJars = new Set(['STALE_HAND', 'JAR_UNAVAILABLE', 'JAR_COOLDOWN', 'FIRST_FRONT_ENDED', 'RACK_UNAVAILABLE',
+  'QUEUED_STRIKE_PENDING', 'NO_ELIGIBLE_STRIKES']);
 const discoveryFreshMs = 60_000;
 type Page = 'forecast' | 'inspect' | 'bottle' | 'bellJar' | 'replay' | 'trophy' | 'reed' | 'wings';
 
@@ -84,7 +87,10 @@ function SeedTile({ seed, selected, reduced, onPress, drop }: {
   </GestureDetector>;
 }
 
-interface TrophyFeedback { readonly name: string; readonly appraisal: number; readonly suncoins: number; readonly preserved?: boolean }
+interface TrophyFeedback {
+  readonly name: string; readonly appraisal: number; readonly suncoins: number; readonly preserved?: boolean;
+  readonly artId?: string; readonly glassBreaker?: boolean;
+}
 function trophyFromReceipt(receipt: Record<string, unknown> | undefined, name: string): TrophyFeedback | undefined {
   const body = record(receipt?.harvest) ?? receipt;
   const trophy = record(body?.trophy);
@@ -178,6 +184,7 @@ export function ConservatoryScreen() {
   const prompt = selectPrompt(state);
   const jar = selectBellJar(state);
   const selected = seeds?.find(seed => seed.id === seedId);
+  const selectedAbility = selected && speciesAbility(seedArt(selected));
   const plant = garden?.plants.find(item => item.plantId === selection?.plantId);
   const [onlineStrike, setOnlineStrike] = useState<readonly CanvasStrike[]>();
   const [onlinePop, setOnlinePop] = useState<readonly CanvasPop[]>();
@@ -186,6 +193,8 @@ export function ConservatoryScreen() {
   const online = state.mode === 'server' && state.connection === 'online';
   const [starterAccount, setStarterAccount] = useState<string>();
   const account = online ? state.server?.accountId : undefined;
+  const replay = useQuery({ queryKey: ['latest-garden-replay', account], enabled: page === 'replay' && !!account,
+    staleTime: 0, queryFn: ({ signal }) => api.request('/v1/garden/replays/latest', decodeLatestReplay, { signal }) });
   const firstHarvest = state.server?.firstHarvestAtMs;
   useEffect(() => {
     if (!account || firstHarvest === undefined) return;
@@ -255,7 +264,8 @@ export function ConservatoryScreen() {
   const recipeAccount = state.server?.accountId;
   useEffect(() => {
     if (!recipeAccount) return;
-    recordWingMilestone({ recipes: [...readAlmanac(storage, recipeAccount)?.discoveries ?? [], ...readFinds(storage, recipeAccount)].map(item => item.recipeId) });
+    recordWingMilestone(recipeAccount, { recipes: [...readAlmanac(storage, recipeAccount)?.discoveries ?? [],
+      ...readFinds(storage, recipeAccount)].map(item => item.recipeId) });
   }, [recipeAccount, serverCursor]);
   const liveSource = offline ? 'demo:' + demo.userId
     : online && !state.server?.snapshot.catchingUp ? state.server?.accountId : undefined;
@@ -308,7 +318,7 @@ export function ConservatoryScreen() {
       if (action.type === 'plant') { setSeedId(undefined); sound(['garden_plant']); }
       if (action.type === 'move') sound(['garden_move']);
       if (action.type === 'unleashBottle') playCue('jar_uncork');
-      if (action.type === 'fireFirstFront' || action.type === 'fireStormRack') {
+      if ((action.type === 'fireFirstFront' && !action.discard) || action.type === 'fireStormRack') {
         playCue('jar_uncork');
         // Normally the sync has already delivered this storm. If it hasn't, play it from the receipt.
         const storm = decodeGardenStorm(receipt?.storm);
@@ -323,8 +333,9 @@ export function ConservatoryScreen() {
       if (action.type === 'harvest' || action.type === 'preserve' || (action.type === 'resolvePrompt' && action.choice === 'harvest')) {
         const after = gardenStore.getState();
         const local = after.demo.trophies.length > before.demo.trophies.length ? after.demo.trophies.at(-1) : undefined;
-        const name = target ? displayName(target.kind === 'titan' ? 'starfruit_titan' : speciesArtId(target.speciesId, target.rarity)) :
-          local ? displayName(speciesArtId(local.speciesId, 'mythic')) : 'Plant';
+        const artId = target ? (target.kind === 'titan' ? 'starfruit_titan' : speciesArtId(target.speciesId, target.rarity)) :
+          local ? speciesArtId(local.speciesId, 'mythic') : undefined;
+        const name = artId ? displayName(artId) : 'Plant';
         const feedback = local ? { name, appraisal: local.appraisal, suncoins: after.demo.suncoins - before.demo.suncoins } :
           trophyFromReceipt(receipt, name);
         haptic('success');
@@ -332,7 +343,10 @@ export function ConservatoryScreen() {
         sound(appraisalPop
           ? [action.type === 'preserve' ? 'cloche_place' : 'harvest_coins', 'multiplier_pop']
           : [action.type === 'preserve' ? 'cloche_place' : 'harvest_coins']);
-        if (feedback) { setTrophy(feedback); setPage('trophy'); }
+        if (feedback) {
+          setTrophy({ ...feedback, ...(artId ? { artId } : {}), glassBreaker: (target?.weightGrams ?? 0) >= 250_000 });
+          setPage('trophy');
+        }
       } else if (action.type === 'plant' || action.type === 'move') haptic('select');
     }).catch(value => {
       setError(value instanceof Error ? value.message : 'That didn’t work. Try again.');
@@ -381,11 +395,20 @@ export function ConservatoryScreen() {
   };
 
   const jarBoard = useMemo(() => offline ? demo.offline.board : garden && boardView(garden), [offline, demo.offline.board, garden]);
-  const readJar = (weather: StrikeWeather) => jarBoard
-    ? jarOdds(jarBoard, weather, jarWind, state.nowMs, firstFront ? 'first_front' : 'ordinary') : [];
+  const jarSpecies = useMemo(() => new Map(garden?.plants.map(plant => [plant.plantId, plant.speciesId])), [garden]);
+  const jarPreviews = new Map<StrikeWeather, readonly JarOdds[]>();
+  const readJar = (weather: StrikeWeather) => {
+    const cached = jarPreviews.get(weather);
+    if (cached) return cached;
+    const odds = jarBoard ? jarOdds(jarBoard, weather, jarWind, state.nowMs, firstFront ? 'first_front' : 'ordinary',
+      offline ? undefined : plant => canonicalArtIdV1(jarSpecies.get(plant.id) ?? 'flora', plant.rarity)) : [];
+    jarPreviews.set(weather, odds);
+    return odds;
+  };
   const bedName = (cell: number) => `Bed ${garden?.beds.find(bed => bed.cell === cell)?.number ?? cell + 1}`;
-  const pet = usePerchedCompanion(offline ? practiceCompanions : state.server?.accountId);
-  const wing = useWings(value => value.chosen);
+  const cosmeticsAccount = (offline ? undefined : state.server?.accountId) ?? practiceCompanions;
+  const pet = usePerchedCompanion(cosmeticsAccount);
+  const wing = useWings(cosmeticsAccount).chosen;
   const mood = companionMood(frame);
   const companion = useMemo(() => pet ? { artId: petArt(pet), mood } : undefined, [pet, mood]);
 
@@ -406,7 +429,8 @@ export function ConservatoryScreen() {
   const layout = garden?.rows === 4 ? '4x4' : garden?.rows === 3 ? '3x4' : '2x2';
   const summary = garden ? visibleGridLabel(layout, unlocked, occupiedBeds(garden.beds, garden.plants)) : undefined;
   const title = { forecast: 'Storm forecast', inspect: name, bottle: 'Storm Bottling', bellJar: 'Bell Jar',
-    replay: 'Strike replay', trophy: trophy?.preserved ? 'Plant preserved' : 'Harvest trophy', reed: 'Aim the Copper Reed', wings: 'Glasshouse wings' };
+    replay: 'Strike replay', trophy: trophy?.glassBreaker && !trophy.preserved ? 'Glass-Breaker Harvest'
+      : trophy?.preserved ? 'Plant preserved' : 'Harvest trophy', reed: 'Aim the Copper Reed', wings: 'Glasshouse wings' };
   const showPage = page && (page !== 'inspect' || !!plant);
   const showCard = loss && !frame && !stormPending && !showPage;
   return <Screen scroll={false} compact gutter={space.md}>
@@ -457,12 +481,14 @@ export function ConservatoryScreen() {
         <StormRack firstFront={firstFront} racks={racks} nowMs={now} wind={jarWind} onWind={setJarWind} reducedMotion={reducedMotion}
           disabled={state.pending || !!frame?.playing || stormPending || !!loss || !!prompt} perform={perform}
           note={prompt ? 'Answer the waiting strike first.' : undefined} onArm={setArmedJar}
+          hasTargets={weather => readJar(weather).length > 0}
           describe={weather => oddsSummary(readJar(weather), bedName)} />
         {seeds?.length ? <View style={styles.tray}>
           <View style={styles.header}>
             <Label>Seed tray</Label>
             <Body muted style={styles.small}>{selected ? 'Pick an empty bed' : 'Tap a seed or drag it to a bed'}</Body>
           </View>
+          {selectedAbility && <Body style={styles.small}>{selectedAbility}</Body>}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} removeClippedSubviews={false}
             contentContainerStyle={styles.seedRow}>
             {seeds.map(seed => <SeedTile key={seed.id} seed={seed} selected={seed.id === seedId} onPress={onSeed}
@@ -526,7 +552,7 @@ export function ConservatoryScreen() {
     {showPage && page && page !== 'inspect' && <Sheet visible title={title[page]} onClose={close}>
       {error ? <Notice tone="danger">{error}</Notice> : null}
       {page === 'forecast' && <ForecastDetails forecast={forecast} now={now} />}
-      {page === 'wings' && <WingDetails />}
+      {page === 'wings' && <WingDetails account={cosmeticsAccount} />}
       {page === 'bottle' && <BottleDetails bottle={offline ? demo.bottle : state.server?.bottle} jar={selectBottledStorm(state)}
         forecast={forecast} now={now} pending={state.pending} perform={perform} close={close} />}
       {page === 'bellJar' && <>
@@ -539,11 +565,20 @@ export function ConservatoryScreen() {
         </View>) : <Body muted>{jar === null ? 'Checking your Bell Jar…' : 'No seeds saved.'}</Body>}
         <Button label="Open Seed Shop" variant="quiet" onPress={() => { close(); router.push('/shop'); }} />
       </>}
-      {page === 'replay' && (demo.replayLog ? <ReplayPlayer encoded={demo.replayLog} width={radius}
-        height={Math.round(canvasHeight * 0.88)} reducedMotion={reducedMotion} /> : <Body muted>No replay saved yet.</Body>)}
+      {page === 'replay' && (offline ? demo.replayLog
+        ? <ReplayPlayer encoded={demo.replayLog} width={radius} height={Math.round(canvasHeight * 0.88)} reducedMotion={reducedMotion} />
+        : <Body muted>No replay saved yet.</Body>
+        : !account ? <Notice>Connect to open your latest replay.</Notice>
+        : replay.isFetching ? <Body muted>Opening your latest replay…</Body>
+        : replay.isError ? <><Notice>{replay.error.message}</Notice>
+          <Button label="Try again" variant="secondary" onPress={() => { void replay.refetch(); }} /></>
+        : replay.data ? <ReplayPlayer key={replay.data.stormId} storm={replay.data} width={radius}
+          height={Math.round(canvasHeight * 0.88)} reducedMotion={reducedMotion} />
+        : <Body muted>No replay saved yet.</Body>)}
       {page === 'trophy' && trophy && <>
         <Label>{trophy.name}</Label>
         <Title style={{ color: colors.copper }}>{amount(trophy.appraisal)} <CurrencyGlyph kind="appraisal" /></Title>
+        <PeakShareButton label="Share trophy" peak={{ kind: 'trophy', ...trophy }} />
         {!trophy.preserved && <>
           <Body><CurrencyGlyph kind="suncoins" /> {amount(trophy.suncoins)} earned</Body>
           <RewardedButton placement="harvest_bonus" />

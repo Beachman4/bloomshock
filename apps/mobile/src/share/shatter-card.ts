@@ -49,7 +49,7 @@ export function drawShatterCard(canvas: SkCanvas, text: ShatterCardText, fonts: 
   });
   write('BLOOMSHOCK', 112, fonts.label, 38, '#d4a459');
   write(text.dare ? 'HOLD?' : 'GONE', 800, fonts.title, 150, text.dare ? '#e5bc74' : '#f47b87');
-  const value = text.appraisal === undefined ? text.name : `${text.name} · ${text.appraisal.toLocaleString('en-US')} appraisal`;
+  const value = text.appraisal === undefined ? text.name : `${text.name} · ✦ ${text.appraisal.toLocaleString('en-US')}`;
   write(value, 862, fonts.label, 46, '#f1eadb');
   write(`${text.shatterPercent}% chance to shatter`, 938, fonts.label, 52, '#f0ad79');
   write(text.link, 1002, fonts.label, 34, '#bdbfb1');

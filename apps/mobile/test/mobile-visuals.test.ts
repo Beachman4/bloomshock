@@ -6,6 +6,8 @@ import { rasterBoard } from '../src/renderer/board-image';
 import { ConservatoryCanvas } from '../src/renderer/ConservatoryCanvas';
 import { SpecimenImage } from '../src/renderer/SpecimenImage';
 import { speciesArtId } from '../src/renderer/species';
+import { PeakShareButton } from '../src/share/PeakShareButton';
+import type { Peak } from '../src/share/peak';
 import SettingsScreen from '../src/social/SettingsScreen';
 import { GardenTour } from '../src/tour/GardenTour';
 import { ScrollFade } from '../src/ui/scroll-fade';
@@ -21,6 +23,7 @@ const native = vi.hoisted(() => ({
   alert: vi.fn<(title: string, message?: string, buttons?: { text: string; onPress?: () => void }[]) => void>(),
   openURL: vi.fn(),
   deleteAccount: vi.fn(),
+  share: vi.fn(),
 }));
 
 vi.mock('react-native', () => ({
@@ -28,6 +31,7 @@ vi.mock('react-native', () => ({
   View: ({ children, ...props }: { children?: ReactNode }) => { native.views(props); return createElement('div', {}, children); },
   Pressable: (props: object) => { native.cell(props); return null; },
   Alert: { alert: native.alert }, Linking: { openURL: native.openURL },
+  Platform: { OS: 'ios' }, Share: { share: native.share },
   Switch: () => null, TextInput: () => null,
   StyleSheet: {
     create: (value: object) => value,
@@ -51,6 +55,8 @@ vi.mock('@shopify/react-native-skia', () => ({
   Skia: { Surface: { Make: native.surface }, Color: (color: string) => color },
 }));
 vi.mock('expo-asset', () => ({}));
+vi.mock('expo', () => ({ requireOptionalNativeModule: () => null }));
+vi.mock('expo-crypto', () => ({ CryptoDigestAlgorithm: { SHA256: 'SHA-256' }, digestStringAsync: async () => 'card-key' }));
 vi.mock('expo-file-system', () => ({}));
 vi.mock('expo-router', () => ({ useRouter: () => ({}) }));
 vi.mock('../src/ads/native-adapter', () => ({}));
@@ -103,6 +109,7 @@ vi.mock('../src/renderer/storm', () => ({
 vi.mock('../src/renderer/daily-art', () => ({
   conservatoryFallback: 10, dailyBedImage: 11, dailySpecimenImages: { brinewick: 12, starfruit_titan: 13 },
 }));
+vi.mock('../src/share/peak-image', () => ({ peakImage: () => ({ uri: 'file:///card.png' }) }));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -190,4 +197,27 @@ it('offers the canonical legal links and only deletes the account after destruct
   actions!.find(action => action.text === 'Delete account')!.onPress!();
   expect(native.deleteAccount).toHaveBeenCalledOnce();
   await vi.waitFor(() => expect(native.alert).toHaveBeenLastCalledWith('Account deleted', 'Your Bloomshock account has been deleted.'));
+});
+
+const peakShares: readonly [string, Peak, string][] = [
+  ['Share replay card', { kind: 'replay', weather: 'Lightning', strikes: 3 }, 'Strike replay'],
+  ['Share trophy', { kind: 'trophy', name: 'Starfruit Heirloom', appraisal: 1_627_972, glassBreaker: true }, 'Glass-Breaker Harvest'],
+  ['Share #0001', { kind: 'discovery', name: 'Stormvein Orchid' }, '#0001 World Discovery'],
+  ['Share Gauntlet clear', { kind: 'gauntlet', score: 8_001, instruments: ['Echo Coil'] }, 'Gauntlet cleared'],
+  ['Share Mythic hatch', { kind: 'hatch', name: 'Luna Moth', artId: 'luna_moth', stars: 1 }, 'Mythic hatch'],
+  ['Share raid victory', { kind: 'raid', suncoins: 600, cleanCuts: 3 }, 'Raid victory'],
+];
+it.each(peakShares)('opens native sharing in one tap on %s', async (label, peak, headline) => {
+  const html = renderToStaticMarkup(createElement(PeakShareButton, { label, peak }));
+  expect(html).toContain(label);
+  native.button.mock.lastCall![0].onPress();
+  await vi.waitFor(() => expect(native.share).toHaveBeenCalledExactlyOnceWith({
+    message: expect.stringMatching(new RegExp(`Bloomshock · ${headline}[^]*https://bloomshock.the9grounds.com/get$`)),
+    url: 'file:///card.png',
+  }));
+});
+
+it('keeps profiler stats hidden when settings first opens', () => {
+  const markup = renderToStaticMarkup(createElement(SettingsScreen));
+  expect(markup).not.toMatch(/Graphics level|GB RAM|ms per frame/);
 });

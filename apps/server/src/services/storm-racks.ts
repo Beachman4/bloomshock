@@ -2,7 +2,7 @@ import { selectStormRack, STORM_RACK, utcDay } from '@bloomshock/engine';
 import { HttpError } from '../errors.js';
 import type { AppDeps } from '../runtime.js';
 import type { AccountsRow, Reader, StormRacksRow, Transaction } from '../store/index.js';
-import { checkJar, type JarInput } from './first-front.js';
+import { checkJar, firstFrontActive, type JarInput } from './first-front.js';
 import { presenceSince, wasOnline } from './presence.js';
 import { ensureWeatherEpoch, weatherEpochMs } from './weather.js';
 
@@ -30,6 +30,8 @@ export async function reserveStormRack(tx: Transaction, deps: AppDeps, account: 
   if (last - first + 1 < STORM_RACK.minJars) return none;
   const tutorial = await tx.get('ftue_entitlements', account.id);
   if (!tutorial) return none;
+  // First Front owns the jar UI. Leave missed epochs to ordinary weather until the player can see any new rack.
+  if (firstFrontActive(await tx.get('first_front', account.id), now)) return none;
   const start = Math.max(first, Math.floor(tutorial.claimed_at / weatherEpochMs) + 1);
   if (last - start + 1 < STORM_RACK.minJars) return none;
   const key = { account_id: account.id, day: utcDay(now) };

@@ -1,5 +1,6 @@
 import { chooseDare } from '../services/challenges.js';
-import { dareImage, publicDaily, publicDare, publicReplay, publicSos, recordAccountDeletionRequest, recordWebTelemetry } from '../services/public.js';
+import { darePng } from '../services/dare-image.js';
+import { dareImage, publicDaily, publicDare, publicProfile, publicReplay, publicSos, recordAccountDeletionRequest, recordWebTelemetry } from '../services/public.js';
 import type { AccountDeletionRequest } from '../services/public.js';
 import type { RoutePlugin } from './types.js';
 
@@ -8,6 +9,13 @@ const code = { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' };
 export const publicRoutes: RoutePlugin = async (app, { deps }) => {
   type Params = { code: string };
   const params = { type: 'object', required: ['code'], properties: { code } };
+  for (const path of ['/v1/public/profile/:handle', '/v1/public/dome/:handle']) {
+    app.get<{ Params: { handle: string } }>(path, { schema: { params: { type: 'object', required: ['handle'],
+      properties: { handle: { type: 'string', pattern: '^[A-Za-z0-9_]{3,20}$' } } } } }, async (request, reply) => {
+      reply.header('Cache-Control', 'private, no-store');
+      return publicProfile(deps, request.params.handle, request.account?.id);
+    });
+  }
   app.get<{ Params: Params }>('/v1/public/dare/:code', { schema: { params } }, async (request, reply) => {
     reply.header('Cache-Control', 'private, no-store');
     return publicDare(deps, request.params.code, request.account?.id);
@@ -28,6 +36,10 @@ export const publicRoutes: RoutePlugin = async (app, { deps }) => {
     reply.header('Cache-Control', 'private, no-store').header('Content-Security-Policy', "default-src 'none'")
       .type('image/svg+xml');
     return dareImage(await publicDare(deps, request.params.code, request.account?.id));
+  });
+  app.get<{ Params: Params }>('/v1/public/og/dare/:code.png', { schema: { params } }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store').type('image/png');
+    return darePng(await publicDare(deps, request.params.code, request.account?.id));
   });
   app.post<{ Body: AccountDeletionRequest }>('/v1/public/account-deletion-request', {
     config: { externalAuthorization: true, strictRateLimit: 'account-deletion' },

@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { inflateSync } from 'node:zlib';
 import { BELL_JAR, dailyStormDecisionScore, resolveStorm } from '@bloomshock/engine';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { collectDiscovery, recipeIds } from '../src/services/discoveries.js';
+import { loadConfig } from '../src/config.js';
 import { loadBoard, persistStorm } from '../src/services/plants.js';
 import { currentShopEpoch, getShop, resolveStockHourV1, shopEpochMs, shopJobs } from '../src/services/shop.js';
 import { weatherEpochId, weatherEpochMs } from '../src/services/weather.js';
@@ -82,6 +84,35 @@ async function ad(h: Harness, who: Guest, placement: string, plantId?: string) {
 }
 
 describe.each(['memory', 'pglite'] as const)('Wave 2A on %s', store => {
+  it('isolates a verified tester on the same device and preserves production #0001', async () => {
+    const marker = 'internal-tester-build-marker-fixture-01';
+    const config = loadConfig({ NODE_ENV: 'test', TESTER_BUILD_TOKEN: marker });
+    const h = await createHarness({ store, overrides: { config } });
+    try {
+      const deviceKey = 'shared-test-and-release-installation-fixture';
+      const issue = (token: string) => h.app.inject({ method: 'POST', url: '/v1/auth/guest',
+        headers: { 'x-bloomshock-tester-build': token }, payload: { deviceKey } });
+      expect((await issue('unverified')).statusCode).toBe(403);
+      const tester = (await issue(marker)).json<Guest & { internalTest: boolean }>();
+      expect(tester.internalTest).toBe(true);
+      const production = await h.guest(deviceKey);
+      expect(production.accountId).not.toBe(tester.accountId);
+      expect((await issue(marker)).json().accountId).toBe(tester.accountId);
+      const id = weatherEpochId(h.clock.now());
+      await h.store.transaction(tx => tx.insert('weather_epochs', { id, starts_at: id * weatherEpochMs,
+        epoch_seed: 'f'.repeat(64), weather: 'lightning', wind: 'N' }));
+      for (const player of [tester, production]) {
+        const sync = await h.authed(player, { method: 'GET', url: '/v1/sync/delta' });
+        expect(sync.statusCode, sync.body).toBe(200);
+        expect(await h.store.read(tx => tx.find('plants', { account_id: player.accountId })))
+          .toMatchObject([{ strikes: ['rain', 'lightning'] }]);
+      }
+      expect(await h.store.read(tx => tx.find('recipe_discoveries'))).toMatchObject([
+        { account_id: production.accountId, recipe_id: recipeIds[0], serial: 1 },
+      ]);
+    } finally { await h.close(); }
+  }, 30_000);
+
   it('keeps #0001 for ordinary play and flushes catch-up discoveries in the same sync', async () => {
     const h = await createHarness({ store });
     try {
@@ -144,6 +175,14 @@ describe.each(['memory', 'pglite'] as const)('Wave 2A on %s', store => {
       const svg = await h.app.inject('/v1/public/og/dare/' + code + '.svg');
       expect(svg.headers['content-type']).toContain('image/svg+xml');
       expect(svg.body).toContain('25% shatter risk');
+      expect(svg.body).toContain('Value ');
+      const png = await h.app.inject('/v1/public/og/dare/' + code + '.png');
+      expect(png.headers['content-type']).toBe('image/png');
+      const image = png.rawPayload;
+      expect(image.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+      expect([image.readUInt32BE(16), image.readUInt32BE(20)]).toEqual([1200, 630]);
+      expect(image.toString('ascii', 37, 41)).toBe('IDAT');
+      expect(inflateSync(image.subarray(41, 41 + image.readUInt32BE(33))).length).toBe(630 * (3 * 1200 + 1));
       for (const response of [preview, svg]) {
         expect(response.body).not.toMatch(/outcome|weightGrams|weight_grams|accepted|shattered|netSuncoins/i);
         expect(response.body).not.toContain(who.accountId);
@@ -157,6 +196,7 @@ describe.each(['memory', 'pglite'] as const)('Wave 2A on %s', store => {
       expect(await h.store.read(tx => tx.get('challenge_records', code))).toEqual(record);
       await h.store.transaction(tx => tx.update('accounts', who.accountId, { privacy_enabled: true }));
       expect((await h.app.inject(url)).statusCode).toBe(404);
+      expect((await h.app.inject('/v1/public/og/dare/' + code + '.png')).statusCode).toBe(404);
     } finally { await h.close(); }
   });
 

@@ -93,7 +93,7 @@ it.skipIf(!connectionString)('rolls back a failed 009, then migrates and round-t
     })).rejects.toThrow('fail before commit');
     expect((await pool.query("SELECT to_regclass('first_front') AS table_name, to_regtype('ad_placement') AS ad")).rows)
       .toEqual([{ table_name: null, ad: null }]);
-    expect((await migrate(pool)).at(-1)).toBe('010_wave2a.sql');
+    expect((await migrate(pool)).slice(-2)).toEqual(['010_wave2a.sql', '011_round4.sql']);
     expect(await migrate(pool)).toEqual([]);
     const h = await createHarness({ overrides: { store: new PostgresStore(pool) } });
     try { await verifyLaunch(h); } finally { await h.close(); }

@@ -1,4 +1,4 @@
-import { isFlora, plantAppraisal, type Plant, type ReactionId } from '@bloomshock/engine';
+import { canonicalArtIdV1, isFlora, plantAppraisal, type Plant, type ReactionClass, type ReactionId } from '@bloomshock/engine';
 import { containsProfanity } from '../moderation/filter.js';
 import { decodeStrikeLog, replayStrikeLog } from './replay-log.js';
 
@@ -33,27 +33,33 @@ export function replayTimeline(encoded: string) {
     ? rawSpecies : 'specimen';
   const speciesName = speciesId.replaceAll('_', ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase());
 
-  const snapshot = (plant: Plant | undefined, reactions: readonly ReactionId[], shattered = false) => ({
+  const artId = canonicalArtIdV1(speciesId, initial?.rarity ?? 'common');
+  type Resolution = { reaction: ReactionId | null; reactionClass: ReactionClass; shatterProbability: number;
+    outcome: 'accepted' | 'intercepted' | 'shattered' };
+  const snapshot = (plant: Plant | undefined, reactions: readonly ReactionId[], shattered = false, latest?: Resolution) => ({
     appraisal: plant && !shattered ? plantAppraisal(plant) : 0,
     weightGrams: plant?.weightGrams ?? 0,
-    stacks: plant?.strikes.length ?? 0, reactions, shattered,
+    stacks: plant?.strikes.length ?? 0, reactions, shattered, latest,
   });
   const states = [snapshot(initial, [])];
   let plant = initial;
   const reactions: ReactionId[] = [];
   let shattered = false;
   for (const cue of cues) {
+    let latest: Resolution | undefined;
     for (const event of cue.result.events) {
       if (event.kind !== 'resolution' || event.candidate.plant.id !== featured) continue;
       const reaction = event.candidate.plan.reaction.id;
       if (reaction) reactions.push(reaction);
+      latest = { reaction, reactionClass: event.candidate.plan.reaction.class,
+        shatterProbability: event.candidate.plan.shatterProbability, outcome: event.result.outcome };
       plant = event.result.plant;
       shattered = event.result.outcome === 'shattered';
     }
-    states.push(snapshot(plant, [...reactions], shattered));
+    states.push(snapshot(plant, [...reactions], shattered, latest));
   }
   const final = states.at(-1)!;
-  return { cues, states, speciesName, durationMs, frames: durationMs * replayFps / 1000,
+  return { cues, states, artId, speciesName, durationMs, frames: durationMs * replayFps / 1000,
     kind: final.shattered ? 'shatter' as const : 'harvest' as const,
     eventLog: { speciesId, speciesName, appraisal: final.appraisal, weightGrams: final.weightGrams,
       strikes: cues.map(cue => cue.weather).filter(weather => weather !== 'clear'), reactions: [...final.reactions] },

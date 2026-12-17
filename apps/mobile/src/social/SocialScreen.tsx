@@ -8,8 +8,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { GuildCup } from '../competition/Competition';
 import { api, gardenStore, useGarden } from '../game/native-store';
 import { decodeFtueReceipt } from '../game/server-sync';
+import { petArt, petName } from '../hatchery/hatchery';
 import { MODERATION_EMAIL, WEB_BASE_URL } from '../links/web-url';
 import { ApiError, ApiProtocolError, ApiUnavailableError, type ApiPath } from '../net/api';
+import { practiceCosmetics } from '../net/cosmetics';
 import { boolean, integer, object, text } from '../net/decode-fields';
 import { storage } from '../platform/native-storage';
 import { showFirstFrame } from '../platform/first-frame';
@@ -20,7 +22,9 @@ import { colors, fonts } from '../theme';
 import { Body, Button, Countdown, Currency, CurrencyGlyph, CurrencyText, Label, Notice, OddsRow, NpcName, OfflineLabel, Screen, ScrollFade, SegmentedTabs, Sheet, Surface, SurfaceBackdrop, Title, useScrollEdges } from '../ui';
 import { TrophyCloche } from '../renderer/TrophyCloche';
 import { readFinds, trophySerials } from '../almanac/almanac';
+import { wings } from '../conservatory/wings';
 import { AlertPreferences } from './AlertPreferences';
+import { useProfileCosmetics } from './useProfileCosmetics';
 import {
   decodeAuction, decodeAuctionBrowse, decodePublicAuction, decodeReferral, decodeSocialProfile, eligibility,
   hourMs, listingFee, moderationHours, parseSuncoins, type AuctionView, type SocialProfile,
@@ -77,6 +81,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
   const ftueClaimed = useGarden(state => state.server?.profile.ftueClaimed === true);
   const snapshot = useGarden(state => state.server?.snapshot);
   const wallet = useGarden(state => state.server?.snapshot.suncoins ?? 0);
+  const { activeWing, perchedPetId } = useProfileCosmetics(offline ? practiceCosmetics : accountId);
   const queryClient = useQueryClient();
   const serials = useMemo(() => trophySerials(accountId && !offline ? readFinds(storage, accountId) : []), [accountId, offline, snapshot?.cursor]);
   const [pane, setPane] = useState<Pane>('Trophy Dome');
@@ -409,6 +414,11 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
           <View style={styles.headingRow}><Label>Trophy Dome</Label>
             <Button label="Almanac" icon="star" variant="secondary" compact onPress={() => router.push('/almanac')} /></View>
           <Body muted>Plants you’ve preserved. Greenhouse Pass adds {SKU_REGISTRY.bs_gh_pass_999.entitlements.exhibitionRows.count} display shelves.</Body>
+          {activeWing && <Body>{wings[activeWing].name} · Glasshouse wing</Body>}
+          {perchedPetId && <View style={styles.inline}>
+            <SpecimenImage artId={petArt(perchedPetId)} size={44} />
+            <Body>{petName(perchedPetId)} · Perched companion</Body>
+          </View>}
           {me?.greenhousePassUntilMs != null && me.greenhousePassUntilMs > now && <Body>Your Greenhouse shelves are open.</Body>}
           {!offline && !snapshot?.hasOwnedTrophies && <Body muted>Showing trophies saved on this device.</Body>}
           {hero ? trophyCard(hero, true) : <Body muted>{ftueClaimed && heirloomReceipt.isPending ? 'Loading your Heirloom…' : 'Preserve a specimen in the garden to display it here.'}</Body>}

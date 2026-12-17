@@ -34,6 +34,7 @@ it('shows portrait media, honest rank and reactions, then falls back if loading 
   expect(video.height).toBe(1280);
   expect(video.playsInline && video.controls).toBe(true);
   expect(screen.getByText('#3 of 17')).toBeTruthy();
+  expect(screen.getByText('Trophy value')).toBeTruthy();
   expect(screen.getByText('1.25 kg')).toBeTruthy();
   expect(screen.getByText('Conducted', { exact: false })).toBeTruthy();
   fireEvent.error(video);
@@ -86,9 +87,9 @@ it('passes the replay referral through the configured OneLink template', async (
   expect(destination.searchParams.get('af_sub1')).toBe('w42');
 });
 
-it('shows Unranked when the API sends a position without an entrant count', async () => {
+it('shows Not ranked when the API sends a position without an entrant count', async () => {
   setup(json(200, { ...data, rank: { position: 3 } }));
-  expect(await screen.findByText('Unranked')).toBeTruthy();
+  expect(await screen.findByText('Not ranked')).toBeTruthy();
 });
 
 it('shows a labelled sample with a real visual when the API is offline', async () => {
@@ -96,7 +97,7 @@ it('shows a labelled sample with a real visual when the API is offline', async (
   expect(await screen.findByText('Sample specimen')).toBeTruthy();
   expect(screen.getByText(/here’s a sample/i)).toBeTruthy();
   expect(screen.getByRole('img', { name: /stormvein orchid/i })).toBeTruthy();
-  expect(screen.getByText('Unranked')).toBeTruthy();
+  expect(screen.getByText('Not ranked')).toBeTruthy();
 });
 
 it('plays the fallback in strike order and returns to the outcome frame at seven seconds', () => {
