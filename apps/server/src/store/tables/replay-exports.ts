@@ -15,7 +15,7 @@ export interface ReplayExportsRow {
   error: string | null;
 }
 
-interface ReplayExportUsageRow {
+export interface ReplayExportUsageRow {
   account_id: string;
   day: number;
   count: number;
