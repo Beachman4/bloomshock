@@ -1,6 +1,23 @@
 import type { ExpoConfig } from 'expo/config';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+// Load monorepo-root .env.local / .env as fallback for local `eas build` / `expo config`
+// invocations inside apps/mobile (never overrides CI / EAS cloud env vars).
+for (const name of ['.env.local', '.env']) {
+  const file = join(__dirname, '..', '..', name);
+  if (!existsSync(file)) continue;
+  for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z_0-9]*)\s*=\s*(.*?)\s*$/);
+    if (!match) continue;
+    const key = match[1];
+    let value = match[2];
+    if (!key || value === undefined) continue;
+    if (process.env.BLOOMSHOCK_TESTER_BUILD === '0' && /^(EXPO_PUBLIC_TESTER_MARKER|BLOOMSHOCK_TESTER_)/i.test(key)) continue;
+    if (/^(["']).*\1$/.test(value)) value = value.slice(1, -1);
+    process.env[key] ??= value;
+  }
+}
 
 function googleReversedScheme(clientId: string | undefined): string | undefined {
   const match = /^([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\.apps\.googleusercontent\.com$/.exec(clientId?.trim() ?? '');
