@@ -34,6 +34,7 @@ export type AuctionStatus = "open" | "disputed" | "sold" | "unsold";
 export type DisputeDecision = "honor" | "void";
 export type PurchaseStore = "apple" | "google";
 export type PurchaseStatus = "verified" | "refunded";
+export type OAuthProvider = "google" | "apple";
 
 export const enumValues = {
   currency: ["suncoins","dewdrops","legacy","essence","dust","hatch_ticket","guild_voucher","appraisal","purchased_debt"],
@@ -79,6 +80,7 @@ export const enumValues = {
   replay_export_status: ["queued", "ready", "failed"],
   ad_placement: AD_PLACEMENTS,
   ad_reward_status: AD_REWARD_STATUSES,
+  oauth_provider: ["google", "apple"],
 } as const;
 
 export interface Column {

@@ -1,5 +1,5 @@
 import { table } from './definition.js';
-import type { Currency, Json, Reaction, ReplayKind, SeasonRules, Subledger, TelemetryFamily } from './definition.js';
+import type { Currency, Json, OAuthProvider, Reaction, ReplayKind, SeasonRules, Subledger, TelemetryFamily } from './definition.js';
 
 export interface AccountsRow {
   id: string;
@@ -166,6 +166,13 @@ export interface AccountDeletionRequestsRow {
   overdue_alerted_at: number | null;
 }
 
+export interface OauthIdentitiesRow {
+  provider: OAuthProvider;
+  provider_sub: string;
+  account_id: string;
+  linked_at: number;
+}
+
 export const coreTables = {
   service_locks: table<{ name: string }>()({
     key: ['name'],
@@ -231,6 +238,16 @@ export const coreTables = {
     last_foreground_at: { type: "n", nullable: true },
     },
     unique: [{"columns":["device_key_hash"]},{"columns":["invite_code"]},{"columns":["handle"],"lowercase":true}],
+  }),
+  oauth_identities: table<OauthIdentitiesRow>()({
+    key: ['provider', 'provider_sub'],
+    columns: {
+      provider: { type: 'oauth_provider' },
+      provider_sub: { type: 's' },
+      account_id: { type: 's', reference: ['accounts', 'id'] },
+      linked_at: { type: 'n' },
+    },
+    unique: [{ columns: ['account_id', 'provider'] }],
   }),
   quiet_hours_history: table<{
     account_id: string; replaced_at: number; quiet_start_minute: number; quiet_duration_minutes: number; quiet_offset_minutes: number;

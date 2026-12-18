@@ -1,6 +1,6 @@
 import type { RaidTellKind } from '@bloomshock/art-pipeline';
 import { isFlora, plantAppraisal, RAID, REACTION_CLASSES, STRIKE_MATH, WEATHER } from '@bloomshock/engine';
-import { Redirect } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -9,6 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { raidCutCues, stormCues, weatherCue } from '../audio/events';
 import { playCue } from '../audio/manager';
 import { useAmbience, useAudioFocus, useLiveSiren, useScreenAudio } from '../audio/useAudio';
+import { logoutRevenueCat } from '../billing/revenuecat';
 import { HarvestHold } from '../conservatory/HarvestHold';
 import { useReducedMotion } from '../conservatory/preferences';
 import { useBreakage } from '../conservatory/useBreakage';
@@ -22,17 +23,19 @@ import { selectForecast, selectFtueComplete } from '../game/store';
 import { MINUTE_MS } from '../game/weather';
 import { clearTutorialDestination, readTutorialDestination } from '../links/route-screen';
 import { dailyEntryAfterTutorialKey } from '../links/routes';
+import { queryClient } from '../net/query';
 import { haptic } from '../platform/haptics';
 import { showFirstFrame } from '../platform/first-frame';
 import { storage } from '../platform/native-storage';
 import { requestPushAfterFtue } from '../platform/notifications';
+import { isAppleOAuthAvailable, requestAppleIdToken, requestGoogleIdToken, type OAuthProvider } from '../platform/oauth';
 import { prepareRaidPreview, prewarmVinePictures, RaidVines, type RaidPreviewArt } from '../raid/Vines';
 import { ConservatoryCanvas, type CanvasDropPoint, type ConservatoryOccupant } from '../renderer/ConservatoryCanvas';
 import { useTotalPulse } from '../renderer/AppraisalPop';
 import { boardCellAt, boardScene } from '../renderer/scene';
 import { PeakShareButton } from '../share/PeakShareButton';
 import { colors, fonts, space } from '../theme';
-import { Body, Button, Currency, CurrencyGlyph, formatCountdown, Label, Notice, NpcName, SurfaceBackdrop, Title } from '../ui';
+import { Body, Button, Currency, CurrencyGlyph, formatCountdown, Label, Notice, NpcName, Sheet, SurfaceBackdrop, Title } from '../ui';
 import { weatherNames, windNames } from '../ui/weather';
 import { cancelQueuedGardenTour, queueGardenTour } from '../tour/tour';
 import { BedSpotlight, ConductedBadge, Consignment, HeadBotanistPortrait, IncomingWind, prewarmConsignment, StarfruitSeed, TutorialProgress } from './Details';
@@ -67,6 +70,7 @@ function Draggable({ onDrop, children, reduced }: PropsWithChildren<{
 }
 
 export default function Tutorial() {
+  const router = useRouter();
   const state = useGarden(state => state);
   const { width, fontScale } = useWindowDimensions();
   const stage = useRef<View>(null);
@@ -78,6 +82,10 @@ export default function Tutorial() {
   const markBoardPainted = useCallback(() => setBoardPainted(true), []);
   const [error, setError] = useState('');
   const [requesting, setRequesting] = useState(false);
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState('');
+  const [appleAvailable, setAppleAvailable] = useState(false);
   const [dailyEntry] = useState(() => storage.getString(dailyEntryAfterTutorialKey));
   const [landing, setLanding] = useState<CanvasDropPoint>();
   const reduced = useReducedMotion();
@@ -197,6 +205,27 @@ export default function Tutorial() {
       setError(value instanceof Error ? value.message : 'Couldn’t open your garden. Try again.');
     });
   }, [dispatch]);
+  useEffect(() => {
+    let mounted = true;
+    void isAppleOAuthAvailable().then(available => { if (mounted) setAppleAvailable(available); }).catch(() => undefined);
+    return () => { mounted = false; };
+  }, []);
+  const restoreWith = useCallback((provider: OAuthProvider) => {
+    if (restoring) return;
+    setRestoring(true);
+    setRestoreError('');
+    void (async () => {
+      const credential = provider === 'apple' ? await requestAppleIdToken() : await requestGoogleIdToken();
+      if (!credential) return;
+      await gardenStore.getState().signInWithOAuth(provider, credential.idToken, credential.nonce);
+      await logoutRevenueCat();
+      queryClient.clear();
+      setRestoreOpen(false);
+      router.replace('/');
+    })().catch(value => {
+      setRestoreError(value instanceof Error ? value.message : 'Couldn’t restore your garden. Try again.');
+    }).finally(() => setRestoring(false));
+  }, [restoring, router]);
   const lightningReady = step === 'lightning' && !firstStormFrame;
   const motion = useAnimatedStyle(() => ({ transform: [{ scale: interpolate(pullback.value, [0, 1], [1.05, 1]) }] }));
   const visibleEvents = useMemo(() => firstStormFrame === 'frost' ? garden.events.filter(event => event.weather !== 'rain')
@@ -390,6 +419,8 @@ export default function Tutorial() {
             <Button label="Plant Starfruit in Bed 1" disabled={!stageLayout} icon={<StarfruitSeed />} accessibilityHint="Tap or drag the seed onto Bed 1"
               onPress={() => tutorial({ kind: 'plant' })} />
           </Draggable>
+          <Button compact variant="quiet" label="Already have a garden? Restore"
+            onPress={() => { setRestoreError(''); setRestoreOpen(true); }} />
         </>}
         {step === 'first_storm' && <>
           <View style={styles.curator}>
@@ -474,6 +505,12 @@ export default function Tutorial() {
         </ScrollView>
       </View>
     </View>
+    <Sheet visible={restoreOpen} title="Restore your garden" onClose={() => { if (!restoring) setRestoreOpen(false); }}>
+      <Body muted>Sign in with the account linked to your garden to skip the tutorial and pick up where you left off.</Body>
+      {restoreError ? <Notice tone="danger">{restoreError}</Notice> : null}
+      <Button label="Sign in with Google" variant="secondary" disabled={restoring} onPress={() => restoreWith('google')} />
+      {appleAvailable && <Button label="Sign in with Apple" variant="secondary" disabled={restoring} onPress={() => restoreWith('apple')} />}
+    </Sheet>
   </SafeAreaView>;
 }
 

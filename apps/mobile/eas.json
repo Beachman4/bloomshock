@@ -1,0 +1,25 @@
+{
+  "cli": {
+    "version": ">= 14.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "production": {
+      "environment": "production",
+      "env": {
+        "APP_ENV": "production",
+        "NODE_ENV": "production",
+        "BLOOMSHOCK_TESTER_BUILD": "0"
+      },
+      "ios": {
+        "resourceClass": "m-medium"
+      },
+      "android": {
+        "buildType": "app-bundle"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

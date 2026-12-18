@@ -21,6 +21,25 @@ export const sunGlyph = '\u2600\uFE0E';
 export const amount = (value: number) => Math.round(value).toLocaleString();
 export type Range = readonly [number, number];
 
+export type GraftCandidate = Pick<PlantView, 'plantId' | 'kind' | 'state' | 'readyAtMs'> & {
+  readonly gene?: PlantView['gene'] | undefined;
+};
+
+export function eligibleGraftPartners<P extends readonly GraftCandidate[]>(
+  plants: P,
+  plantId: string,
+  nowMs: number,
+): P[number][] {
+  const partners: P[number][] = [];
+  for (const other of plants) {
+    if (other.plantId !== plantId && (other.kind === 'titan' || other.kind === 'flora') &&
+        other.state !== 'COMMITTED' && other.readyAtMs <= nowMs && other.gene !== 'ghost') {
+      partners.push(other);
+    }
+  }
+  return partners;
+}
+
 function isLiving(state: PlantView['state']) {
   return state === 'GROWING' || state === 'LOCKED' || state === 'COMMITTED';
 }

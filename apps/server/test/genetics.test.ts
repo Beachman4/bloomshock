@@ -1,5 +1,6 @@
 import { GENES, utcDay } from '@bloomshock/engine';
 import { describe, expect, it } from 'vitest';
+import { purgeDeletedAccounts } from '../src/services/account-deletion.js';
 import { placeNpcBid } from '../src/services/auction.js';
 import { assignGene, herbariumGoals, HERBARIUM_GOALS, roofBreakerBucket } from '../src/services/genetics.js';
 import { awardMysteryBulb } from '../src/services/daily-storm.js';
@@ -174,6 +175,41 @@ describe.each(['memory', 'pglite'] as const)('Genes / Variants on the server (%s
         expect(trophy!.appraisal).toBeGreaterThan(trophy!.base_appraisal!);
         expect(trophy!.appraisal).toBeLessThanOrEqual(trophy!.base_appraisal! * 3 + 1);
       }
+    } finally { await h.close(); }
+  }, 30_000);
+
+  it('scrubs cultivated_by on trophies owned by another account on deleteAccount and redacts retained plant genes on purge', async () => {
+    const h = await createHarness({ store });
+    try {
+      const grower = await h.guest();
+      const buyer = await h.guest();
+      const now = h.clock.now();
+      expect((await h.authed(grower, { method: 'POST', url: '/v1/profile/handle', payload: { handle: 'GrowerAlpha' } })).statusCode).toBe(200);
+      const [plant] = await h.store.read(tx => tx.find('plants', { account_id: grower.accountId }));
+      await h.store.transaction(async tx => {
+        await tx.update('plants', plant!.id, {
+          gene: 'half_moon', gene_pattern: 2, gene_source: 'roll', peak_shatter_pp: 45, state: 'HARVEST', terminal_at: now,
+        });
+        await tx.insert('trophies', {
+          id: 'traded-trophy', account_id: buyer.accountId, plant_id: plant!.id, species_id: 'sp_common_01',
+          appraisal: 1_200, base_appraisal: 600, provenance: 'earned', created_at: now,
+          gene: 'half_moon', gene_pattern: 2, gene_source: 'roll', storms_survived: 2, peak_shatter_pp: 45,
+          weight_grams: 4_000, cultivated_by: 'GrowerAlpha', serial: 3,
+        });
+      });
+      const deleted = await h.authed(grower, { method: 'DELETE', url: '/v1/accounts/me', payload: { confirm: true } });
+      expect(deleted.statusCode, deleted.body).toBe(200);
+      expect(await h.store.read(tx => tx.get('trophies', 'traded-trophy'))).toMatchObject({
+        account_id: buyer.accountId, cultivated_by: null, gene: 'half_moon', serial: 3,
+      });
+      h.clock.advance(31 * 86_400_000);
+      await purgeDeletedAccounts(h.deps);
+      expect(await h.store.read(tx => tx.get('trophies', 'traded-trophy'))).toMatchObject({
+        account_id: buyer.accountId, cultivated_by: null,
+      });
+      expect(await h.store.read(tx => tx.get('plants', plant!.id))).toMatchObject({
+        species_id: 'deleted_specimen', gene: null, gene_pattern: null, gene_source: null, peak_shatter_pp: 0,
+      });
     } finally { await h.close(); }
   }, 30_000);
 });

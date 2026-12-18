@@ -7,6 +7,16 @@ import { loadBilling } from './adapter';
 const subscriptionId = 'bs_gh_pass_999';
 let identityWork = Promise.resolve();
 
+export async function logoutRevenueCat(): Promise<void> {
+  if (!NativeModules?.RNPurchases) return;
+  const call = identityWork.then(async () => {
+    const { default: Purchases } = await import('react-native-purchases');
+    if (await Purchases.isConfigured()) await Purchases.logOut();
+  }).catch(() => undefined);
+  identityWork = call;
+  await call;
+}
+
 export function revenueCatBilling(accountId: string | undefined) {
   const key = Platform.OS === 'android' ? process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY
     : Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY : undefined;

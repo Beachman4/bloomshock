@@ -27,6 +27,7 @@ import { speciesArtId } from '../renderer/SpecimenImage';
 import { WEB_BASE_URL } from '../links/web-url';
 import { displayName } from '../renderer/species';
 import { speciesRarity } from '../social/trophies';
+import { isReportableHandle, PlayerSafetySheet, SafetyIconButton } from '../social/PlayerSafetySheet';
 import { ArtworkSnapshot } from '../shop/StoreArtwork';
 import { RaidVines } from './Vines';
 
@@ -192,6 +193,7 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
   const [pactTarget, setPactTarget] = useState<string>();
   const [ownHandle, setOwnHandle] = useState(() => randomBotanicalHandle());
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [safetyHandle, setSafetyHandle] = useState<string | null>(null);
   const op = useRef(false);
   const revision = useRef(0);
   const timeoutHandled = useRef('');
@@ -330,8 +332,14 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
     await Share.share({ message: WEB_BASE_URL + '/s/' + link.token });
   });
 
+  const playerHandle = state.server?.profile.handle;
+
   const recovery = (item: Revenge) => <View key={item.receiptId} style={styles.revenge}>
-    <Body>{item.handle ?? 'Rival'}{item.assist ? ' · A friend helped' : ''}</Body>
+    <View style={styles.heroRow}>
+      <Body style={styles.fill}>{item.handle ?? 'Rival'}{item.assist ? ' · A friend helped' : ''}</Body>
+      {isReportableHandle(item.handle, playerHandle) &&
+        <SafetyIconButton handle={item.handle} onPress={setSafetyHandle} />}
+    </View>
     <Body muted>{item.beaconPlantId ? 'They have a plant you can raid.' : 'Nothing to raid yet. Check back soon.'}</Body>
     <Countdown endsAtMs={item.beaconPlantId ? item.hardExpiresAtMs : item.expiresAtMs} nowMs={now} label="Time left for revenge" />
     <Button label="Get revenge" variant="secondary" disabled={!item.beaconPlantId || busy}
@@ -340,7 +348,6 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
 
   const shieldReason = !inbox?.shields ? 'You’re out of shields.' : undefined;
   const sosReason = raid?.extended ? 'A friend already bought you extra time.' : undefined;
-  const playerHandle = state.server?.profile.handle;
   const replay = decodeReplay(raid?.replay);
   const cutOutcomes = replay?.cutOutcomes ?? raid?.cutOutcomes ?? [];
   const raidWinnings = raid?.immediate ?? raid?.amount ?? 0;
@@ -367,7 +374,9 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
         <Title style={[styles.fill, inbound ? styles.red : undefined]}>
           {title}{inbound && commitAt !== undefined && <Body style={styles.sirenTimer}> {formatCountdown(commitAt, now)}</Body>}
         </Title>
-        {npc && <NpcBadge />}
+        {npc ? <NpcBadge /> : isReportableHandle(raid?.handle, playerHandle) ? (
+          <SafetyIconButton handle={raid.handle} onPress={setSafetyHandle} />
+        ) : null}
       </View>
     </>}
     {error ? <Notice tone="danger">{error}</Notice> : null}
@@ -398,7 +407,11 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
           <Badge label="Day-1 Rival" tone="gold" />
         </View>
         {npcPrefix.test(targets.weeklyNemesis.handle) ? <NpcName name={targets.weeklyNemesis.handle} style={styles.name} />
-          : <Body style={styles.name}>{targets.weeklyNemesis.handle}</Body>}
+          : <View style={styles.heroRow}>
+              <Body style={[styles.name, styles.fill]}>{targets.weeklyNemesis.handle}</Body>
+              {isReportableHandle(targets.weeklyNemesis.handle, playerHandle) &&
+                <SafetyIconButton handle={targets.weeklyNemesis.handle} onPress={setSafetyHandle} />}
+            </View>}
         <Body muted>Track your Weekly Nemesis and cut their exposed storm blooms for bonus Suncoins.</Body>
         <Button compact icon="bolt" label="Match & Raid Rival" disabled={busy || !playerHandle || !inbox?.charges}
           onPress={() => { void queue(); }} />
@@ -414,9 +427,13 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
               setMessage(`Trap set on vine ${trapSlot + 1}.`);
             })} />)}
       </Panel>}
-      {!!inbox?.inbound.length && <Panel heading="Inbound raids">{inbox.inbound.map(item => <Button key={item.id}
-        label={(item.handle ?? 'Rival') + ' · ' + raidStatusLabels[item.status]} variant="secondary"
-        onPress={() => router.push({ pathname: '/raid/[id]', params: { id: item.id } })} />)}</Panel>}
+      {!!inbox?.inbound.length && <Panel heading="Inbound raids">{inbox.inbound.map(item => <View key={item.id} style={styles.heroRow}>
+        <View style={styles.fill}><Button
+          label={(item.handle ?? 'Rival') + ' · ' + raidStatusLabels[item.status]} variant="secondary"
+          onPress={() => router.push({ pathname: '/raid/[id]', params: { id: item.id } })} /></View>
+        {isReportableHandle(item.handle, playerHandle) &&
+          <SafetyIconButton handle={item.handle} onPress={setSafetyHandle} />}
+      </View>)}</Panel>}
       {!![...(inbox?.outbound ?? []), ...(inbox?.npcRaids ?? [])].length && <Panel heading="Your raids">
         {[...(inbox?.outbound ?? []), ...(inbox?.npcRaids ?? [])].map(item => {
           const name = item.handle ?? item.rival ?? 'Raid';
@@ -434,12 +451,17 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
       <Button label="Find a rival" disabled={busy || !playerHandle || !inbox?.charges} onPress={() => { void queue(); }} />
       {targets?.targets.map(target => {
         const art = speciesArtId(target.speciesId, speciesRarity(target.speciesId));
-        return <Panel key={target.plantId} heading={target.handle}>
+        return <Panel key={target.plantId}>
+          <View style={styles.heroRow}>
+            <Label style={styles.fill}>{target.handle}</Label>
+            {isReportableHandle(target.handle, playerHandle) &&
+              <SafetyIconButton handle={target.handle} onPress={setSafetyHandle} />}
+          </View>
           <View style={styles.heroRow}>
             <RaidTargetArtwork artId={art} />
             <Body style={styles.fill}>{displayName(art)} · {target.stacks} storms stacked · Exposed</Body>
           </View>
-          <Button label="Raid this plant" variant="secondary" disabled={busy || !playerHandle} onPress={() => { void queue(target.plantId); }} />
+          <Button label="Raid this plant" variant="secondary" disabled={busy || !playerHandle || !inbox?.charges} onPress={() => { void queue(target.plantId); }} />
         </Panel>;
       })}
       {breakTarget && <Button label="Break Pact & raid" variant="secondary" disabled={busy} onPress={() => {
@@ -468,7 +490,11 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
       </Panel>
       {!!targets?.wanted.length && <Panel heading="Wanted Posters">{targets.wanted.map(wanted => <View key={wanted.id} style={styles.revenge}>
         <Label style={styles.red}>OATHBREAKER</Label>
-        <Body>{wanted.handle} · Bounty Hunter reward</Body>
+        <View style={styles.heroRow}>
+          <Body style={styles.fill}>{wanted.handle} · Bounty Hunter reward</Body>
+          {isReportableHandle(wanted.handle, playerHandle) &&
+            <SafetyIconButton handle={wanted.handle} onPress={setSafetyHandle} />}
+        </View>
         <Countdown endsAtMs={wanted.expiresAtMs} nowMs={now} />
       </View>)}</Panel>}
       <Panel heading="Standing Guard">
@@ -533,6 +559,7 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
       <Body muted>• Cut up to {RAID.maxCuts} glowing vines in {RAID.miniGameSeconds}s ({RAID.cutPercents.join('% → ')}%), or tap Run now before hitting a Trap vine.</Body>
       <Body muted>• Steady glow = Real vine · Flicker = Decoy · Tremor = Trap (vines can occasionally bluff).</Body>
     </Sheet>
+    <PlayerSafetySheet handle={safetyHandle} onClose={() => setSafetyHandle(null)} />
   </Screen>;
 }
 

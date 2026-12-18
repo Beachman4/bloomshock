@@ -13,6 +13,7 @@ export function SeasonPassPanel({ priceLabel, canPurchase, onPurchase }: {
   readonly onPurchase: () => void;
 }) {
   const now = useGarden(state => state.nowMs);
+  const online = useGarden(state => state.mode === 'server' && state.connection === 'online');
   const meta = useMetaRewards();
   const actions = useMetaRewardActions();
   const [expanded, setExpanded] = useState(false);
@@ -24,7 +25,7 @@ export function SeasonPassPanel({ priceLabel, canPurchase, onPurchase }: {
 
   async function claim(track: 'free' | 'premium', tier: number, label: string, drops?: number, tickets?: number, suncoins?: number) {
     const key = `${track}:${tier}`;
-    if (busyKey) return;
+    if (!online || busyKey) return;
     setBusyKey(key);
     setNote('');
     try {
@@ -79,18 +80,20 @@ export function SeasonPassPanel({ priceLabel, canPurchase, onPurchase }: {
         <View style={styles.tierNumBox}>
           <Label style={row.tier <= sp.earnedTier ? styles.gold : undefined}>{row.tier}</Label>
         </View>
-        <Pressable disabled={!freeReady || !!busyKey}
+        <Pressable disabled={!online || !freeReady || !!busyKey}
           onPress={() => void claim('free', row.tier, row.free.label, row.free.promoDewdrops, row.free.hatchTickets, row.free.suncoins)}
           style={[styles.rewardCell, freeReady && styles.cellReady, row.free.claimed && styles.cellClaimed]}>
           <Body numberOfLines={2} style={styles.cellText}>{row.free.label}</Body>
-          <Label style={styles.cellStatus}>{row.free.claimed ? '✓ Claimed' : freeReady ? 'Tap to claim' : 'Locked'}</Label>
+          <Label style={styles.cellStatus}>
+            {row.free.claimed ? '✓ Claimed' : freeReady ? (online ? 'Tap to claim' : 'Connect to claim') : 'Locked'}
+          </Label>
         </Pressable>
-        <Pressable disabled={!premReady || !!busyKey}
+        <Pressable disabled={!online || !premReady || !!busyKey}
           onPress={() => void claim('premium', row.tier, row.premium.label, row.premium.promoDewdrops, row.premium.hatchTickets, row.premium.suncoins)}
           style={[styles.rewardCell, styles.premCell, premReady && styles.cellReady, row.premium.claimed && styles.cellClaimed]}>
           <Body numberOfLines={2} style={styles.cellText}>{row.premium.label}</Body>
           <Label style={styles.cellStatus}>
-            {row.premium.claimed ? '✓ Claimed' : premReady ? 'Tap to claim' : sp.hasPremium ? 'Locked' : '🔒 Pass'}
+            {row.premium.claimed ? '✓ Claimed' : premReady ? (online ? 'Tap to claim' : 'Connect to claim') : sp.hasPremium ? 'Locked' : '🔒 Pass'}
           </Label>
         </Pressable>
       </View>;

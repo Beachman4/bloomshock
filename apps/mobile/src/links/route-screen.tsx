@@ -62,14 +62,19 @@ export function TutorialGate({ children }: { children: ReactNode }) {
       }
       router.replace('/ftue');
     };
-    const stop = navigation.addListener('ready', go);
+    const stopReady = navigation.addListener('ready', go);
+    const stopFocus = screen.addListener('focus', () => { if (navigation.isReady()) go(); });
     const frame = requestAnimationFrame(() => { if (navigation.isReady()) go(); });
-    return () => { stop(); cancelAnimationFrame(frame); };
+    return () => { stopReady(); stopFocus(); cancelAnimationFrame(frame); };
   }, [complete, navigation, params, pathname, router, screen, setInviter]);
   return complete ? children : null;
 }
 
-export function routeScreen(load: () => Promise<{ default: ComponentType }>, tutorial = true) {
+export function routeScreen(
+  load: () => Promise<{ default: ComponentType }>,
+  options: boolean | { readonly tutorial?: boolean } = true,
+) {
+  const tutorial = typeof options === 'boolean' ? options : (options.tutorial ?? true);
   const Screen = lazy(load);
   return function RouteScreen() {
     const content = <Suspense fallback={null}><Screen /></Suspense>;

@@ -5,6 +5,7 @@ import type { AppDeps } from '../runtime.js';
 import type { Reader, Transaction } from '../store/index.js';
 import { darePreview, publicChallenge } from './challenges.js';
 import { isBlocked } from './moderation.js';
+import { deferPostHog } from './posthog.js';
 
 /**
  * Zero-stake "SURVIVE or SHATTER?" community predictions on shared Hold links.
@@ -84,8 +85,9 @@ export function votePoll(deps: AppDeps, code: string, prediction: Prediction, an
   return deps.store.transaction(async (tx: Transaction) => {
     const source = await pollSource(tx, code, viewerId);
     if (viewerId && viewerId === source.ownerId) throw new HttpError(409, 'OWN_POLL', 'Send this to a friend so they can guess.');
+    const now = deps.clock.now();
     const key = { code, voter_hash: voterHash(deps, code, anonymous, viewerId) };
-    const inserted = await tx.insertIfAbsent('hold_poll_votes', { ...key, prediction, voted_at: deps.clock.now() });
+    const inserted = await tx.insertIfAbsent('hold_poll_votes', { ...key, prediction, voted_at: now });
     let locked: Prediction = prediction;
     if (inserted) {
       await tx.insertIfAbsent('hold_poll_tallies', { code });
@@ -93,6 +95,19 @@ export function votePoll(deps: AppDeps, code: string, prediction: Prediction, an
       await tx.update('hold_poll_tallies', code, {
         survive_count: current.survive_count + Number(prediction === 'survive'),
         shatter_count: current.shatter_count + Number(prediction === 'shatter'),
+      });
+      const distinctId = viewerId ?? (/^[A-Za-z0-9_-]{1,128}$/.test(anonymous) ? anonymous : 'poll:' + key.voter_hash);
+      deferPostHog(tx, {
+        distinct_id: distinctId,
+        event: 'poll_voted',
+        timestamp: new Date(now).toISOString(),
+        properties: {
+          code,
+          source: source.source,
+          prediction,
+          outcome: source.outcome,
+          correct: prediction === source.outcome,
+        },
       });
     } else {
       const prior = await tx.get('hold_poll_votes', key);

@@ -28,7 +28,9 @@ import { metaRewardsRoutes } from './routes/meta-rewards.js';
 import type { AppDeps } from './runtime.js';
 import { StoreError } from './store/index.js';
 import { matchesSecret } from './services/moderation.js';
+import { createOAuthVerifier } from './services/oauth-verify.js';
 import { replayNotFound } from './services/replay-exports.js';
+import { bindPostHog, createPostHogClient } from './services/posthog.js';
 
 export type { AppDeps } from './runtime.js';
 
@@ -38,7 +40,10 @@ export function buildApp(runtime: AppDeps) {
     lazyConnect: true, maxRetriesPerRequest: 1, connectTimeout: 2_000, commandTimeout: 2_000,
   }) : undefined;
   const limiter = runtime.limiter ?? (redis ? new RedisRateLimiter(redis) : new MemoryRateLimiter());
-  const deps = { ...runtime, limiter };
+  const oauthVerifier = runtime.oauthVerifier ?? createOAuthVerifier(config, clock);
+  const posthog = runtime.posthog ?? createPostHogClient(config, clock);
+  const deps = { ...runtime, limiter, oauthVerifier, posthog };
+  bindPostHog(deps.store, posthog);
   if (config.environment === 'production' &&
     (deps.store.kind === 'memory' || !config.databaseUrl || !config.jwtSecret || !config.serverSecret || !config.revenueCatWebhookAuth)) {
     throw new Error('Production requires Postgres and configured authentication secrets.');
@@ -65,6 +70,7 @@ export function buildApp(runtime: AppDeps) {
     },
   });
   if (redis) app.addHook('onClose', async () => { redis.disconnect(); });
+  app.addHook('onClose', async () => { await posthog.close(); });
 
   app.addHook('onRequest', async (request, reply) => {
     const time = String(clock.now());

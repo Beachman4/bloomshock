@@ -2,11 +2,68 @@ import type { ExpoConfig } from 'expo/config';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+function googleReversedScheme(clientId: string | undefined): string | undefined {
+  const match = /^([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\.apps\.googleusercontent\.com$/.exec(clientId?.trim() ?? '');
+  return match?.[1] ? `com.googleusercontent.apps.${match[1]}` : undefined;
+}
+
 // SDK 54's embedded exporter resolves its entry relative to the app directory.
 process.env.EXPO_NO_METRO_WORKSPACE_ROOT = '1';
 
 const backgroundColor = '#0A0D10';
-const host = new URL(process.env.EXPO_PUBLIC_WEB_BASE_URL?.trim() || 'https://bloomshock.the9grounds.com').hostname;
+const host = new URL(process.env.EXPO_PUBLIC_WEB_BASE_URL?.trim() || 'https://bloomshock.app').hostname;
+const admobSkAdNetworkItems = [
+  'cstr6suwn9.skadnetwork',
+  '22mmun2rn5.skadnetwork',
+  '2fnua5tdw4.skadnetwork',
+  '2u9pt9hc89.skadnetwork',
+  '3qcr597p9d.skadnetwork',
+  '3qy4746246.skadnetwork',
+  '3rd42ekr43.skadnetwork',
+  '3sh42y64q3.skadnetwork',
+  '4468km3ulz.skadnetwork',
+  '44jx6755aq.skadnetwork',
+  '47vhws6wlr.skadnetwork',
+  '4dzt52r2t5.skadnetwork',
+  '4fzdc2evr5.skadnetwork',
+  '578prtvx9j.skadnetwork',
+  '7ug5zh24hu.skadnetwork',
+  '8c4e2ghe7u.skadnetwork',
+  '8s468mfl3y.skadnetwork',
+  '97r2b46745.skadnetwork',
+  '9t245vhmpl.skadnetwork',
+  'a2p9lx4jpn.skadnetwork',
+  'c3frkrj4fj.skadnetwork',
+  'c6k4g5qg8m.skadnetwork',
+  'cp8zw746q7.skadnetwork',
+  'e5fvkxwrpn.skadnetwork',
+  'f38h382jlk.skadnetwork',
+  'gta9lk7p23.skadnetwork',
+  'hs6bdukanm.skadnetwork',
+  'k674qkevps.skadnetwork',
+  'kbd757ywx3.skadnetwork',
+  'kbmxgpxpgc.skadnetwork',
+  'klf5c3l5u5.skadnetwork',
+  'ludvb6z3bs.skadnetwork',
+  'mlmmfzh3r3.skadnetwork',
+  'n38lu8286q.skadnetwork',
+  'p78axxw29g.skadnetwork',
+  'ppxm28t8ap.skadnetwork',
+  's39g8k73mm.skadnetwork',
+  'su67r6k2v3.skadnetwork',
+  't38b2kh725.skadnetwork',
+  'tl55sbb4fm.skadnetwork',
+  'uw77j35x4d.skadnetwork',
+  'v4nxqhlyqp.skadnetwork',
+  'v72qych5uu.skadnetwork',
+  'v9wttpbfk9.skadnetwork',
+  'vutu7akeur.skadnetwork',
+  'wg4vff78zm.skadnetwork',
+  'wzmmz9fp6w.skadnetwork',
+  'y5ghdn5j9k.skadnetwork',
+  'yclnxrl5pm.skadnetwork',
+  'ydx93a7ass.skadnetwork',
+];
 const identifier = 'com.the9grounds.bloomshock';
 const debugSigning = process.env.BLOOMSHOCK_TESTER_SIGNING === '1';
 const testerBuild = process.env.BLOOMSHOCK_TESTER_BUILD === undefined
@@ -17,6 +74,8 @@ const storeBuild = !testerBuild && !debugSigning && (process.env.APP_ENV === 'pr
   process.env.EAS_BUILD_PROFILE === 'production' || process.env.NODE_ENV === 'production');
 const androidAppId = (process.env.ADMOB_ANDROID_APP_ID || process.env.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID)?.trim();
 const iosAppId = (process.env.ADMOB_IOS_APP_ID || process.env.EXPO_PUBLIC_ADMOB_IOS_APP_ID)?.trim();
+const googleIosScheme = googleReversedScheme(process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID);
+const googleAndroidScheme = googleReversedScheme(process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID);
 
 if (storeBuild) {
   const buildPlatform = process.env.EAS_BUILD_PLATFORM;
@@ -51,7 +110,7 @@ if (!Number.isSafeInteger(versionCode) || versionCode < 1 || versionCode > 2_100
 const config: ExpoConfig = {
   name: 'Bloomshock',
   slug: 'bloomshock',
-  version: '0.1.0',
+  version: '1.0.0',
   scheme: 'bloomshock',
   orientation: 'portrait',
   userInterfaceStyle: 'dark',
@@ -66,11 +125,16 @@ const config: ExpoConfig = {
   },
   ios: {
     bundleIdentifier: identifier,
-    buildNumber: '11',
+    buildNumber: '16',
+    supportsTablet: false,
+    usesAppleSignIn: true,
     associatedDomains: [`applinks:${host}`],
     infoPlist: {
       NSPhotoLibraryAddUsageDescription: 'Save Bloomshock share cards to your Photos.',
       ITSAppUsesNonExemptEncryption: false,
+      ...(googleIosScheme ? {
+        CFBundleURLTypes: [{ CFBundleURLSchemes: ['bloomshock', identifier, googleIosScheme] }],
+      } : {}),
     },
   },
   android: {
@@ -87,17 +151,27 @@ const config: ExpoConfig = {
       'android.permission.WRITE_EXTERNAL_STORAGE',
     ],
     adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', backgroundColor },
-    intentFilters: [{
-      action: 'VIEW', autoVerify: true, category: ['BROWSABLE', 'DEFAULT'],
-      data: ['/s/', '/r/', '/d/', '/h/', '/invite/'].map(pathPrefix => ({ scheme: 'https', host, pathPrefix })),
-    }],
+    intentFilters: [
+      {
+        action: 'VIEW', autoVerify: true, category: ['BROWSABLE', 'DEFAULT'],
+        data: ['/s/', '/r/', '/d/', '/h/', '/invite/'].map(pathPrefix => ({ scheme: 'https', host, pathPrefix })),
+      },
+      ...(googleAndroidScheme ? [{
+        action: 'VIEW', category: ['BROWSABLE', 'DEFAULT'],
+        data: [{ scheme: googleAndroidScheme, pathPrefix: '/oauth2redirect' }],
+      }] : []),
+    ],
   },
   plugins: [
     ['react-native-google-mobile-ads', {
       androidAppId: androidAppId || 'ca-app-pub-3940256099942544~3347511713',
       iosAppId: iosAppId || 'ca-app-pub-3940256099942544~1458002511',
       delayAppMeasurementInit: true,
+      userTrackingUsageDescription: 'Allow Bloomshock to use your device identifier to measure ad performance and deliver relevant rewarded ads.',
+      skAdNetworkItems: admobSkAdNetworkItems,
     }],
+    'expo-apple-authentication',
+    'expo-web-browser',
     'expo-router',
     'expo-font',
     'expo-notifications',

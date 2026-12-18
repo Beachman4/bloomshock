@@ -3,6 +3,8 @@ import type { RandomSource } from '@bloomshock/engine';
 import type { Config } from './config.js';
 import type { PushSegmentIndex } from './push-segments.js';
 import type { ReplayObjectStore } from './services/replay-r2.js';
+import type { OAuthVerifier } from './services/oauth-verify.js';
+import type { PostHogClient } from './services/posthog.js';
 import type { Json, Store } from './store/index.js';
 
 export interface Clock { now(): number }
@@ -40,4 +42,6 @@ export interface AppDeps {
   readonly admobKeyProvider?: () => Promise<ReadonlyMap<string, KeyObject>>;
   readonly resolveGachaRegion?: (ip: string) => Promise<string | null>;
   readonly verifyDailyStormDevice?: (accountId: string, attestation: string) => Promise<string | null>;
+  readonly oauthVerifier?: OAuthVerifier;
+  readonly posthog?: PostHogClient;
 }

@@ -154,4 +154,6 @@ it('can still guess in an embedded browser that blocks cookies', async () => {
   await tick(4_000);
   expect(JSON.parse(String(posts()[0]?.[1].body))).toEqual({ predict: 'shatter' });
   expect(screen.getByText('It shattered!')).toBeTruthy();
+  const install = screen.getByRole('link', { name: /Grow your own in Bloomshock/ }) as HTMLAnchorElement;
+  expect(install.getAttribute('href')).toBe('/get');
 });

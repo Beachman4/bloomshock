@@ -10,9 +10,9 @@ import { artReactions, displayName, speciesAbility, speciesArtId } from '../rend
 import { windTravelIcon } from '../renderer/storm-geometry';
 import { SpecimenImage } from '../renderer/SpecimenImage';
 import { useGainEntrance } from '../renderer/AppraisalPop';
-import { Badge, Body, Button, Countdown, CurrencyText, Icon, Label, Notice, OddsRow, Sheet, Surface, Title } from '../ui';
+import { Badge, Body, Button, Countdown, CurrencyGlyph, CurrencyText, Icon, Label, Notice, OddsRow, Sheet, Surface, Title } from '../ui';
 import { colors } from '../theme';
-import { amount, compass, inspectValues, occupiedBeds, rangeLabel, sunGlyph, type PlantView } from './view';
+import { amount, compass, eligibleGraftPartners, inspectValues, occupiedBeds, rangeLabel, sunGlyph, type PlantView } from './view';
 import { HarvestHold } from './HarvestHold';
 import { reactionsFromStrikes } from './occupants';
 import { actualShatterPercent } from './risk';
@@ -38,6 +38,7 @@ export function inspectSpecimenArt(plant: PlantView) {
 
 /** Ghost fragility is already inside every shatter number shown; this line says so out loud. */
 export const ghostFragilityNote = 'Ghost · fragile +10% shatter (included)';
+export const ghostSterileNote = 'Ghost specimens are sterile and can’t be grafted.';
 
 type Forecast = ReturnType<typeof localForecast>;
 export type Perform = (action: GardenAction, success?: () => void) => void;
@@ -198,6 +199,7 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
   const warming = readyAtMs > now;
   const committed = plant.state === 'COMMITTED';
   const locked = state.pending || warming || committed;
+  const sterileGhost = gene === 'ghost';
   const live = state.mode === 'server';
   const lantern = garden.lanternBedId === plant.bedId;
   const fertilizerCount = live
@@ -279,7 +281,7 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
       {!committed && <RewardedButton placement="incubator_boost" plantId={plantId} />}
     </Surface>}
     {isPlant && !warming && strikes.length >= RAID.beaconStacks && <Notice>
-      Raid exposure ({strikes.length} storms) — rivals can raid up to {RAID.reservePercent}% of this plant’s {sunGlyph} Suncoins until you Harvest.
+      Raid exposure ({strikes.length} storms) — rivals can raid up to {RAID.reservePercent}% of this plant’s <CurrencyGlyph kind="suncoins" /> Suncoins until you Harvest.
     </Notice>}
     {isPlant ? <>
       {model && <>
@@ -339,26 +341,26 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
           disabled={state.pending} variant="quiet" onPress={() => perform({ type: 'setOvernight', bed: bed.number, enabled: !bed.overnightRiskHold })} />
       </View>}
       {live && <View style={styles.destination}>
-        <Body muted>Preserve displays this plant forever in your Trophy Dome (no {sunGlyph} payout). Graft fuses two grown plants into one.</Body>
+        <Body muted>Preserve displays this plant forever in your Trophy Dome (no <CurrencyGlyph kind="suncoins" /> payout). Graft fuses two grown plants into one.</Body>
         <View style={styles.twoButtons}>
           <Button label={preserve ? 'Preserve now' : 'Preserve'} variant="quiet" disabled={locked || preserve && model?.repayment === undefined}
             onPress={() => preserve ? perform({ type: 'preserve', plantId }, close) : setPreserve(true)} />
-          <Button label="Graft" variant="quiet" disabled={locked} onPress={() => setGraft(value => !value)} />
+          <Button label="Graft" variant="quiet" disabled={locked || sterileGhost} onPress={() => setGraft(value => !value)} />
         </View>
+        {sterileGhost && <Body muted>{ghostSterileNote}</Body>}
       </View>}
       {preserve && <Body muted>{model?.repayment === undefined ? 'You can’t preserve this yet. Check back soon.'
-        : `You’ll pay back ${model.repayment.toLocaleString()} ${sunGlyph} that raiders took.`}</Body>}
-      {graft && <>
+        : <>You’ll pay back {model.repayment.toLocaleString()} <CurrencyGlyph kind="suncoins" /> that raiders took.</>}</Body>}
+      {graft && !sterileGhost && <>
         <Label>Pick a plant to graft with</Label>
         <Body muted>Grafting uses up both plants. You also pay back what raiders took.</Body>
-        {garden.plants.filter(other => other.plantId !== plantId && (other.kind === 'titan' || other.kind === 'flora') &&
-          other.state !== 'COMMITTED' && other.readyAtMs <= now).map(other =>
+        {eligibleGraftPartners(garden.plants, plantId, now).map(other =>
           <View key={other.plantId}>
             <Button label={displayName(speciesArtId(other.speciesId, other.rarity))} variant="secondary"
               disabled={state.pending} onPress={() => setGraftPartner(other.plantId)} />
             {graftPartner === other.plantId && (model?.repayment === undefined || other.releasedTransfers === undefined
               ? <Body muted>You can’t graft these yet. Check back soon.</Body>
-              : <Button label={`Graft · Pay back ${amount(model.repayment + other.releasedTransfers)} ${sunGlyph}`}
+              : <Button label={<>Graft · Pay back {amount(model.repayment + other.releasedTransfers)} <CurrencyGlyph kind="suncoins" /></>}
                 disabled={locked} onPress={() => perform({ type: 'graft', plantId, partnerPlantId: other.plantId }, close)} />)}
           </View>)}
       </>}

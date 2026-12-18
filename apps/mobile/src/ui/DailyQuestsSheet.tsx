@@ -11,6 +11,7 @@ import { emitRewardBurst } from './RewardBurst';
 export function DailyQuestsSheet({ visible, onClose }: { readonly visible: boolean; readonly onClose: () => void }) {
   const router = useRouter();
   const state = useGarden(value => value);
+  const online = state.mode === 'server' && state.connection === 'online';
   const meta = useMetaRewards();
   const actions = useMetaRewardActions();
   const [busy, setBusy] = useState(false);
@@ -20,7 +21,7 @@ export function DailyQuestsSheet({ visible, onClose }: { readonly visible: boole
   const now = state.nowMs;
 
   async function claimWelcome(day: number, label: string, tickets?: number, drops?: number) {
-    if (busy) return;
+    if (!online || busy) return;
     setBusy(true);
     setFeedback('');
     try {
@@ -43,6 +44,7 @@ export function DailyQuestsSheet({ visible, onClose }: { readonly visible: boole
   const seasonEarned = meta.data.seasonPass.earnedTier;
 
   return <Sheet visible={visible} title="Daily Quests & Welcome" onClose={() => { setFeedback(''); onClose(); }} scrollCue>
+    {!online && <Notice>You’re offline. Connect to claim Welcome Calendar and daily rewards.</Notice>}
     {feedback ? <Notice>{feedback}</Notice> : null}
 
     <Surface tone="raised" style={styles.card}>
@@ -81,7 +83,7 @@ export function DailyQuestsSheet({ visible, onClose }: { readonly visible: boole
       <View style={styles.calendar}>
         {meta.data.welcome.days.map(entry => {
           const claimable = entry.unlocked && !entry.claimed;
-          return <Pressable key={entry.day} disabled={!claimable || busy}
+          return <Pressable key={entry.day} disabled={!online || !claimable || busy}
             onPress={() => void claimWelcome(entry.day, entry.label, entry.hatchTickets, entry.promoDewdrops)}
             style={[styles.dayTile, entry.claimed && styles.dayClaimed, claimable && styles.dayReady]}>
             <Label style={[styles.dayNum, claimable && styles.gold]}>D{entry.day}</Label>
@@ -91,7 +93,8 @@ export function DailyQuestsSheet({ visible, onClose }: { readonly visible: boole
           </Pressable>;
         })}
       </View>
-      {nextWelcome && <Button label={`Claim Day ${nextWelcome.day} · ${nextWelcome.label}`} icon="gift" disabled={busy}
+      {nextWelcome && <Button label={online ? `Claim Day ${nextWelcome.day} · ${nextWelcome.label}` : 'Connect to claim'}
+        icon="gift" disabled={!online || busy}
         onPress={() => void claimWelcome(nextWelcome.day, nextWelcome.label, nextWelcome.hatchTickets, nextWelcome.promoDewdrops)} />}
     </Surface>
 
@@ -112,10 +115,12 @@ export function DailyQuestsSheet({ visible, onClose }: { readonly visible: boole
       </View>
       <View style={styles.shortcuts}>
         <Button fill compact variant={meta.data.dailyGift.claimed ? 'quiet' : 'secondary'}
-          label={meta.data.dailyGift.claimed ? 'Daily Gift Claimed' : 'Claim Free Gift'}
+          disabled={!online && !meta.data.dailyGift.claimed}
+          label={meta.data.dailyGift.claimed ? 'Daily Gift Claimed' : online ? 'Claim Free Gift' : 'Connect to claim'}
           onPress={() => { onClose(); router.push('/(tabs)/shop'); }} />
         <Button fill compact variant={meta.data.gauntletDaily.claimed ? 'quiet' : 'secondary'}
-          label={meta.data.gauntletDaily.claimed ? 'Gauntlet Done' : 'Gauntlet Chest'}
+          disabled={!online && !meta.data.gauntletDaily.claimed}
+          label={meta.data.gauntletDaily.claimed ? 'Gauntlet Done' : online ? 'Gauntlet Chest' : 'Connect to claim'}
           onPress={() => { onClose(); router.push('/gauntlet'); }} />
       </View>
     </Surface>

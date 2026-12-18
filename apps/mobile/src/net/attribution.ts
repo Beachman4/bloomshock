@@ -1,4 +1,4 @@
-import { WEB_BASE_URL } from '../links/web-url';
+import { LEGACY_WEB_BASE_URL, WEB_BASE_URL } from '../links/web-url';
 import type { StringStorage } from '../platform/storage';
 import { ApiProtocolError, record, type ApiClient } from './api';
 
@@ -42,7 +42,9 @@ export function createInstallAttribution({ api, storage, provider }: {
   const enabled = () => installMeasurementEnabled(storage);
   return {
     rememberLaunch(url: string) {
-      if (/^bloomshock:\/\//i.test(url) || url.startsWith(WEB_BASE_URL + '/')) launchUrl ??= url;
+      if (/^bloomshock:\/\//i.test(url) || url.startsWith(WEB_BASE_URL + '/') || url.startsWith(LEGACY_WEB_BASE_URL + '/')) {
+        launchUrl ??= url;
+      }
     },
     sync(accountId: string) {
       if (!enabled() || storage.getString(recordedKey) || api.authenticatedAccountId !== accountId) return Promise.resolve();

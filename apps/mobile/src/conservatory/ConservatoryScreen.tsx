@@ -162,6 +162,12 @@ export function ConservatoryScreen() {
   const [trophy, setTrophy] = useState<TrophyFeedback>();
   const [reed, setReed] = useState<{ seed: Seed; bed: number }>();
   const inFlight = useRef(false);
+  const pageRef = useRef<Page | undefined>(page);
+  pageRef.current = page;
+  const trophyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => {
+    if (trophyTimer.current) clearTimeout(trophyTimer.current);
+  }, []);
   const [stageBox, setStageBox] = useState({ width: Math.max(1, Math.floor(windowWidth)), height: Math.max(240, Math.floor(windowHeight * 0.56)) });
 
   const firstFront = selectFirstFront(state);
@@ -222,7 +228,11 @@ export function ConservatoryScreen() {
   const prompt = selectPrompt(state);
   const selected = seeds?.find(seed => seed.id === seedId);
   const selectedAbility = selected && speciesAbility(seedArt(selected));
-  const plant = garden?.plants.find(item => item.plantId === selection?.plantId);
+  const plant = garden?.plants.find(item => item.plantId === selection?.plantId)
+    ?? (selection?.plantId?.startsWith('optimistic:')
+      ? garden?.plants.find(item => (item.state === 'GROWING' || item.state === 'LOCKED' || item.state === 'COMMITTED') &&
+        item.cells.includes(selection.cell))
+      : undefined);
   const [onlineStrike, setOnlineStrike] = useState<readonly CanvasStrike[]>();
   const [onlinePop, setOnlinePop] = useState<readonly CanvasPop[]>();
   const priorOccupants = useRef(living);
@@ -363,17 +373,28 @@ export function ConservatoryScreen() {
 
   const perform = useCallback((action: GardenAction, success?: () => void) => {
     if (inFlight.current) return;
-    inFlight.current = true;
+    const isPlant = action.type === 'plant';
+    const isMove = action.type === 'move';
+    if (!isPlant) inFlight.current = true;
     setError('');
     const before = gardenStore.getState();
     const targetId = action.type === 'resolvePrompt' ? selectPrompt(before)?.plantId :
       action.type === 'harvest' || action.type === 'preserve' ? action.plantId : undefined;
     const target = targetId ? selectGarden(before)?.plants.find(item => item.plantId === targetId) : undefined;
     const genetic = target && 'gene' in target ? target as { gene?: GeneVariant; genePattern?: GenePattern; peakShatterPercent?: number } : undefined;
-    void before.dispatch(action).then(receipt => {
+    const flight = before.dispatch(action);
+    if (isPlant) {
+      setSeedId(undefined);
       success?.();
-      if (action.type === 'plant') { setSeedId(undefined); sound(['garden_plant']); }
-      if (action.type === 'move') sound(['garden_move']);
+      sound(['garden_plant']);
+      haptic('select');
+    } else if (isMove) {
+      success?.();
+      sound(['garden_move']);
+      haptic('select');
+    }
+    void flight.then(receipt => {
+      if (!isPlant && !isMove) success?.();
       if (action.type === 'speedUp') {
         playCue('reward_comp');
         haptic('success');
@@ -394,6 +415,7 @@ export function ConservatoryScreen() {
       if (action.type === 'captureBottle') sound(['cloche_place']);
       if (action.type === 'buyBellJar') sound(['shop_buy']);
       if (action.type === 'harvest' || action.type === 'preserve' || (action.type === 'resolvePrompt' && action.choice === 'harvest')) {
+        const fromModal = pageRef.current === 'inspect' || action.type === 'resolvePrompt';
         const after = gardenStore.getState();
         const local = after.demo.trophies.length > before.demo.trophies.length ? after.demo.trophies.at(-1) : undefined;
         const artId = target ? (target.kind === 'titan' ? 'starfruit_titan' : speciesArtId(target.speciesId, target.rarity)) :
@@ -411,14 +433,25 @@ export function ConservatoryScreen() {
             ...(genetic?.peakShatterPercent !== undefined ? { peakShatterPercent: genetic.peakShatterPercent } : {}),
             ...(!feedback.gene && genetic?.gene ? { gene: genetic.gene, ...(genetic.genePattern === undefined ? {} : { genePattern: genetic.genePattern }) } : {}),
             glassBreaker: (target?.weightGrams ?? 0) >= 250_000 || (target?.strikes.length ?? 0) >= 4 });
-          setPage('trophy');
+          if (trophyTimer.current) {
+            clearTimeout(trophyTimer.current);
+            trophyTimer.current = undefined;
+          }
+          if (fromModal) {
+            trophyTimer.current = setTimeout(() => {
+              trophyTimer.current = undefined;
+              setPage('trophy');
+            }, 180);
+          } else {
+            setPage('trophy');
+          }
         }
-      } else if (action.type === 'plant' || action.type === 'move') haptic('select');
+      }
     }).catch(value => {
       setError(value instanceof Error ? value.message : 'That didn’t work. Try again.');
       if (value instanceof ApiError && staleJars.has(value.code)) void gardenStore.getState().sync();
     })
-      .finally(() => { inFlight.current = false; });
+      .finally(() => { if (!isPlant) inFlight.current = false; });
   }, [sound, beginStorm]);
 
   const plantAt = useCallback((seed: Seed, cell: number) => {
@@ -458,8 +491,22 @@ export function ConservatoryScreen() {
     if (drop) plantAt(drop.seed, cell);
   }, [drop, plantAt]);
   const onSeed = useCallback((seed: Seed) => setSeedId(prior => prior === seed.id ? undefined : seed.id), []);
-  const close = useCallback(() => { setPage(undefined); setError(''); }, []);
-  const pick = (value: Page) => () => { setError(''); setPage(value); };
+  const close = useCallback(() => {
+    if (trophyTimer.current) {
+      clearTimeout(trophyTimer.current);
+      trophyTimer.current = undefined;
+    }
+    setPage(undefined);
+    setError('');
+  }, []);
+  const pick = (value: Page) => () => {
+    if (trophyTimer.current) {
+      clearTimeout(trophyTimer.current);
+      trophyTimer.current = undefined;
+    }
+    setError('');
+    setPage(value);
+  };
   const redirectReed = (wind: Wind) => {
     if (reed) perform({ type: 'plant', bed: reed.bed, seedId: reed.seed.id, redirect: wind }, close);
   };
@@ -595,7 +642,8 @@ export function ConservatoryScreen() {
           <Icon name={contracts?.completed ? 'check' : 'gift'} size={14} color={contracts?.completed ? colors.emerald : colors.gold} />
           <Text numberOfLines={1} style={styles.pillText}>
             {contracts
-              ? (contracts.completed ? `Shift ${contracts.completedToday}/${contracts.totalToday}` : `Harvest ${contracts.harvests}/${contracts.target} · +${contracts.reward} ☀`)
+              ? (contracts.completed ? `Shift ${contracts.completedToday}/${contracts.totalToday}`
+                : <>Harvest {contracts.harvests}/{contracts.target} · +{contracts.reward} <CurrencyGlyph kind="suncoins" /></>)
               : 'Daily Quests'}
           </Text>
         </Pressable>
@@ -742,7 +790,7 @@ export function ConservatoryScreen() {
             <View style={styles.tierCopy}>
               <Label style={isNext ? { color: colors.gold } : undefined}>{tier.grid} · {tier.label}</Label>
               <Body muted style={styles.small}>
-                {owned ? 'Unlocked' : `Unlock for ${tier.suncoins.toLocaleString()} ☀`}
+                {owned ? 'Unlocked' : <>Unlock for {tier.suncoins.toLocaleString()} <CurrencyGlyph kind="suncoins" /></>}
               </Body>
             </View>
             {owned ? <Badge label="Owned" tone="emerald" />

@@ -7,6 +7,7 @@ import type { Json, Reader, Transaction } from '../store/index.js';
 import { currentSeason } from './seasons.js';
 import { HERBARIUM_GOALS, herbariumGoals, herbariumView } from './genetics.js';
 import { countContractHarvest, progressAccountIds } from './progress.js';
+import { deferPostHog } from './posthog.js';
 import { applyPostings, lockEconomyAccounts, suncoinGrant, walletAccount, type WalletPosting } from './wallet.js';
 
 export interface MetaRewardGrant {
@@ -238,6 +239,20 @@ async function claimOnce(
       account_id: accountId, claim_key: claimKey, claimed_at: now, tx_id: txId, reward_payload: payload,
     });
     deferEvent(tx, deps.clock, { accountId, topic: 'rewards.claimed', payload: { claimKey, reward: payload } });
+    deferPostHog(tx, {
+      distinct_id: accountId,
+      event: 'meta_reward_claimed',
+      timestamp: new Date(now).toISOString(),
+      properties: {
+        claim_key: claimKey,
+        source,
+        reason,
+        suncoins: reward.suncoins ?? 0,
+        promo_dewdrops: reward.promoDewdrops ?? 0,
+        hatch_tickets: reward.hatchTickets ?? 0,
+        fertilizers: reward.fertilizers ?? 0,
+      },
+    });
     return { claimKey, alreadyClaimed: false, claimedAtMs: now, reward: payload };
   });
 }

@@ -3,14 +3,16 @@ import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { openAdPrivacyOptions, requiresAdPrivacyOptions } from '../ads/native-adapter';
+import { logoutRevenueCat } from '../billing/revenuecat';
 import { updateDevicePreferences, useDevicePreferences } from '../conservatory/preferences';
-import { api, gardenStore, useGarden } from '../game/native-store';
+import { api, gardenStore, posthog, useGarden } from '../game/native-store';
 import { DAY_MS } from '../game/weather';
 import { MODERATION_EMAIL, WEB_BASE_URL } from '../links/web-url';
-import { ApiProtocolError, record } from '../net/api';
+import { ApiError, ApiProtocolError, record } from '../net/api';
 import { attributionConsentKey, installMeasurementAllowed, installMeasurementEnabled } from '../net/attribution';
 import { queryClient } from '../net/query';
 import { storage } from '../platform/native-storage';
+import { isAppleOAuthAvailable, requestAppleIdToken, requestGoogleIdToken, type OAuthProvider } from '../platform/oauth';
 import { useGpuBenchmark, gpuTarget } from '../renderer/gpu';
 import { AlertPreferences } from '../social/AlertPreferences';
 import { Body, Button, Label, Notice, Panel, Screen, Title } from '../ui';
@@ -88,8 +90,12 @@ export default function SettingsRoute() {
   const [privacy, setPrivacy] = useState<boolean>();
   const [busy, setBusy] = useState(false);
   const [showAdPrivacyOptions, setShowAdPrivacyOptions] = useState(false);
+  const [appleAvailable, setAppleAvailable] = useState(false);
   const [message, setMessage] = useState('');
   const saving = useRef(false);
+  const linkedProviders = profile?.linkedProviders ?? [];
+  const googleLinked = linkedProviders.includes('google');
+  const appleLinked = linkedProviders.includes('apple');
   const clock = profile?.quietHours;
   const quiet: QuietHours = online && clock ? {
     startMinute: clock.startMinute, durationMinutes: clock.durationMinutes,
@@ -118,6 +124,7 @@ export default function SettingsRoute() {
   useEffect(() => {
     let mounted = true;
     void requiresAdPrivacyOptions().then(required => { if (mounted) setShowAdPrivacyOptions(required); }).catch(() => undefined);
+    void isAppleOAuthAvailable().then(available => { if (mounted) setAppleAvailable(available); }).catch(() => undefined);
     return () => { mounted = false; };
   }, []);
 
@@ -160,16 +167,95 @@ export default function SettingsRoute() {
     });
   }
 
+  function linkProvider(provider: OAuthProvider) {
+    const name = provider === 'apple' ? 'Apple' : 'Google';
+    run(async () => {
+      posthog.capture('oauth_action', { action: 'link', provider, outcome: 'started' });
+      try {
+        const credential = provider === 'apple' ? await requestAppleIdToken() : await requestGoogleIdToken();
+        if (!credential) {
+          posthog.capture('oauth_action', { action: 'link', provider, outcome: 'cancelled' });
+          return;
+        }
+        try {
+          await api.linkOAuth(provider, credential.idToken, credential.nonce);
+        } catch (error) {
+          if (error instanceof ApiError && error.code === 'OAUTH_ALREADY_LINKED') {
+            posthog.capture('oauth_action', { action: 'link', provider, outcome: 'failed' });
+            setMessage(`That ${name} account is already linked to another garden. Use Sign in with ${name} below to switch to that garden.`);
+            return;
+          }
+          throw error;
+        }
+        await gardenStore.getState().sync();
+        posthog.capture('oauth_action', { action: 'link', provider, outcome: 'succeeded' });
+        setMessage(`${name} account linked. Your garden is backed up.`);
+      } catch (error) {
+        posthog.capture('oauth_action', { action: 'link', provider, outcome: 'failed' });
+        throw error;
+      }
+    });
+  }
+
+  function confirmUnlinkProvider(provider: OAuthProvider) {
+    const name = provider === 'apple' ? 'Apple' : 'Google';
+    Alert.alert(`Unlink ${name} account?`, `This device stays signed in, but you won’t be able to restore your garden with ${name} unless you link it again.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: `Unlink ${name}`, style: 'destructive', onPress: () => run(async () => {
+        posthog.capture('oauth_action', { action: 'unlink', provider, outcome: 'started' });
+        try {
+          await api.unlinkOAuth(provider);
+          await gardenStore.getState().sync();
+          posthog.capture('oauth_action', { action: 'unlink', provider, outcome: 'succeeded' });
+          setMessage(`${name} account unlinked.`);
+        } catch (error) {
+          posthog.capture('oauth_action', { action: 'unlink', provider, outcome: 'failed' });
+          throw error;
+        }
+      }) },
+    ]);
+  }
+
+  function confirmRestoreProvider(provider: OAuthProvider) {
+    const name = provider === 'apple' ? 'Apple' : 'Google';
+    Alert.alert('Restore backed-up garden?', 'This switches this device to the garden linked to your account.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: `Sign in with ${name}`, onPress: () => run(async () => {
+        posthog.capture('oauth_action', { action: 'restore', provider, outcome: 'started' });
+        try {
+          const credential = provider === 'apple' ? await requestAppleIdToken() : await requestGoogleIdToken();
+          if (!credential) {
+            posthog.capture('oauth_action', { action: 'restore', provider, outcome: 'cancelled' });
+            return;
+          }
+          await gardenStore.getState().signInWithOAuth(provider, credential.idToken, credential.nonce);
+          posthog.capture('oauth_action', { action: 'restore', provider, outcome: 'succeeded' });
+          await logoutRevenueCat();
+          queryClient.clear();
+          setMessage('Backed-up garden restored.');
+          router.replace('/');
+        } catch (error) {
+          posthog.capture('oauth_action', { action: 'restore', provider, outcome: 'failed' });
+          throw error;
+        }
+      }) },
+    ]);
+  }
+
   function confirmAccountDeletion() {
     Alert.alert('Delete your account?', 'You’ll lose access to your garden, trophies and progress. This action is permanent.\n\n' +
       "Deleting your account doesn't cancel an App Store or Google Play subscription. Manage it in your store account.", [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete account', style: 'destructive', onPress: () => run(async () => {
         await gardenStore.getState().deleteAccount();
+        posthog.reset();
+        await logoutRevenueCat();
         queryClient.clear();
         const confirmation = 'Your Bloomshock account has been deleted.';
         setMessage(confirmation);
-        Alert.alert('Account deleted', confirmation);
+        Alert.alert('Account deleted', confirmation, [
+          { text: 'OK', onPress: () => router.replace('/ftue') },
+        ]);
       }, message => Alert.alert('Couldn’t delete your account', message)) },
     ]);
   }
@@ -254,6 +340,27 @@ export default function SettingsRoute() {
           benchmark.p95FrameMs === null ? 'Checking speed…' : benchmark.p95FrameMs.toFixed(2) + ' ms per frame'}</Body>
       </>}
     </Panel>
+    <Panel heading="Account backup & sign-in">
+      {googleLinked || appleLinked ? <View style={styles.badgeRow}>
+        {googleLinked && <View style={styles.linkedPill}><Label style={styles.linkedPillLabel}>Linked: Google</Label></View>}
+        {appleLinked && <View style={styles.linkedPill}><Label style={styles.linkedPillLabel}>Linked: Apple</Label></View>}
+      </View> : <Body muted>Guest account — link Google or Apple so a phone reset or new device never loses your garden.</Body>}
+      {online && <>
+        {googleLinked
+          ? <Button label="Unlink Google" variant="quiet" disabled={busy} onPress={() => confirmUnlinkProvider('google')} />
+          : <Button label="Link Google account" variant="secondary" disabled={busy} onPress={() => linkProvider('google')} />}
+        {appleAvailable && (appleLinked
+          ? <Button label="Unlink Apple" variant="quiet" disabled={busy} onPress={() => confirmUnlinkProvider('apple')} />
+          : <Button label="Link Apple account" variant="secondary" disabled={busy} onPress={() => linkProvider('apple')} />)}
+      </>}
+      <View style={styles.restoreSection}>
+        <Label>Restore existing garden</Label>
+        {online ? <>
+          <Button label="Sign in with Google" variant="secondary" disabled={busy} onPress={() => confirmRestoreProvider('google')} />
+          {appleAvailable && <Button label="Sign in with Apple" variant="secondary" disabled={busy} onPress={() => confirmRestoreProvider('apple')} />}
+        </> : <Body muted>Connect to restore a backed-up garden.</Body>}
+      </View>
+    </Panel>
     <Panel heading="Account and legal">
       {accountId && <View>
         <Label>Account ID</Label>
@@ -284,5 +391,10 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: colors.trace, backgroundColor: colors.deep },
   stepDisabled: { opacity: 0.4 },
   stepValue: { fontSize: 15, color: colors.gold, fontFamily: fonts.label, textAlign: 'center', flexShrink: 1 },
+  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  linkedPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 4, borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.success, backgroundColor: colors.deep },
+  linkedPillLabel: { color: colors.success, fontSize: 12, letterSpacing: 1 },
+  restoreSection: { gap: 8, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.trace },
   fill: { flex: 1 },
 });

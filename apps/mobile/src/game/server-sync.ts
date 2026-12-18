@@ -7,6 +7,7 @@ import type { BellJarReservation, Seed, SeedKind, ShopEpoch, ShopSlot } from './
 import type { localForecast } from './weather';
 import type { FirstFrontView, StormRackView } from './racks';
 import { AD_PLACEMENTS } from '@bloomshock/telemetry';
+import { OAUTH_PROVIDERS, type OAuthProvider } from '../platform/oauth-helpers';
 
 function object(value: unknown) {
   const data = record(value);
@@ -70,7 +71,7 @@ export function geneFields(data: Record<string, unknown>): { gene?: GeneVariant;
 const provenances = ['ordinary', 'first_front', 'experiment'] as const;
 const kinds = ['flora', 'titan', 'mist_fern', 'copper_reed', 'canopy'] as const satisfies readonly SeedKind[];
 
-function plant(value: unknown) {
+export function decodePlant(value: unknown) {
   const data = object(value);
   const weight = data.weightRange == null ? null : object(data.weightRange);
   const weightRange = weight ? { minKg: nonnegative(weight.minKg), maxKg: nonnegative(weight.maxKg) } : null;
@@ -95,6 +96,7 @@ function plant(value: unknown) {
     ...geneFields(data),
   };
 }
+const plant = decodePlant;
 
 function prompt(value: unknown) {
   if (value == null) return null;
@@ -232,6 +234,7 @@ export function decodeMe(value: unknown) {
     utcOffsetMinutes: integer(data.utcOffsetMinutes ?? quiet.utcOffsetMinutes),
     ...decodeSeasonOffer(data),
     handle: data.handle == null ? null : string(data.handle), inviteCode: string(data.inviteCode), privacyEnabled: data.privacyEnabled === true,
+    linkedProviders: (data.linkedProviders == null ? [] : array(data.linkedProviders, item => member(item, OAUTH_PROVIDERS))) as readonly OAuthProvider[],
     quietHours: { startMinute: nonnegative(quiet.startMinute), durationMinutes: nonnegative(quiet.durationMinutes),
       utcOffsetMinutes: integer(quiet.utcOffsetMinutes), editedAtMs: quiet.editedAtMs == null ? null : nonnegative(quiet.editedAtMs) },
     balances: {

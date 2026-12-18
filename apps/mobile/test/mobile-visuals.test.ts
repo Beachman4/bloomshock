@@ -23,6 +23,9 @@ const native = vi.hoisted(() => ({
   alert: vi.fn<(title: string, message?: string, buttons?: { text: string; onPress?: () => void }[]) => void>(),
   openURL: vi.fn(),
   deleteAccount: vi.fn(),
+  posthogReset: vi.fn(),
+  posthogCapture: vi.fn(),
+  replace: vi.fn(),
   share: vi.fn(),
 }));
 
@@ -31,7 +34,7 @@ vi.mock('react-native', () => ({
   View: ({ children, ...props }: { children?: ReactNode }) => { native.views(props); return createElement('div', {}, children); },
   Pressable: (props: object) => { native.cell(props); return null; },
   Alert: { alert: native.alert }, Linking: { openURL: native.openURL },
-  Platform: { OS: 'ios' }, Share: { share: native.share },
+  Platform: { OS: 'ios' }, NativeModules: {}, Share: { share: native.share },
   Switch: () => null, TextInput: () => null,
   StyleSheet: {
     create: (value: object) => value,
@@ -56,13 +59,14 @@ vi.mock('@shopify/react-native-skia', () => ({
 }));
 vi.mock('expo-asset', () => ({}));
 vi.mock('expo', () => ({ requireOptionalNativeModule: () => null }));
-vi.mock('expo-crypto', () => ({ CryptoDigestAlgorithm: { SHA256: 'SHA-256' }, digestStringAsync: async () => 'card-key' }));
+vi.mock('expo-crypto', () => ({ CryptoDigestAlgorithm: { SHA256: 'SHA-256' }, digestStringAsync: async () => 'card-key', randomUUID: () => 'uuid' }));
 vi.mock('expo-file-system', () => ({}));
-vi.mock('expo-router', () => ({ useRouter: () => ({}) }));
+vi.mock('expo-router', () => ({ useRouter: () => ({ replace: native.replace }) }));
 vi.mock('../src/ads/native-adapter', () => ({}));
 vi.mock('../src/game/native-store', () => ({
   api: { authenticated: true },
   gardenStore: { getState: () => ({ deleteAccount: native.deleteAccount }) },
+  posthog: { capture: native.posthogCapture, identify: vi.fn(), reset: native.posthogReset, flush: vi.fn().mockResolvedValue(undefined) },
   useGarden: (select: (state: unknown) => unknown) => select({ mode: 'server', connection: 'online', nowMs: 0,
     demo: { quietHours: { startMinute: 1380, durationMinutes: 360 } } }),
 }));
@@ -188,7 +192,7 @@ it('offers the canonical legal links and only deletes the account after destruct
   press('Terms of Service');
   press('support@the9grounds.com');
   expect(native.openURL.mock.calls.flat()).toEqual([
-    'https://bloomshock.the9grounds.com/privacy', 'https://bloomshock.the9grounds.com/terms', 'mailto:support@the9grounds.com',
+    'https://bloomshock.app/privacy', 'https://bloomshock.app/terms', 'mailto:support@the9grounds.com',
   ]);
   press('Delete account');
   expect(native.deleteAccount).not.toHaveBeenCalled();
@@ -197,7 +201,14 @@ it('offers the canonical legal links and only deletes the account after destruct
   expect(actions).toEqual(expect.arrayContaining([{ text: 'Cancel', style: 'cancel' }]));
   actions!.find(action => action.text === 'Delete account')!.onPress!();
   expect(native.deleteAccount).toHaveBeenCalledOnce();
-  await vi.waitFor(() => expect(native.alert).toHaveBeenLastCalledWith('Account deleted', 'Your Bloomshock account has been deleted.'));
+  await vi.waitFor(() => expect(native.alert).toHaveBeenLastCalledWith(
+    'Account deleted',
+    'Your Bloomshock account has been deleted.',
+    expect.arrayContaining([expect.objectContaining({ text: 'OK' })]),
+  ));
+  const [, , doneActions] = native.alert.mock.lastCall!;
+  doneActions!.find(action => action.text === 'OK')!.onPress!();
+  expect(native.replace).toHaveBeenCalledExactlyOnceWith('/ftue');
 });
 
 const peakShares: readonly [string, Peak, string][] = [
@@ -213,7 +224,7 @@ it.each(peakShares)('opens native sharing in one tap on %s', async (label, peak,
   expect(html).toContain(label);
   native.button.mock.lastCall![0].onPress();
   await vi.waitFor(() => expect(native.share).toHaveBeenCalledExactlyOnceWith({
-    message: expect.stringMatching(new RegExp(`Bloomshock · ${headline}[^]*https://bloomshock.the9grounds.com/get$`)),
+    message: expect.stringMatching(new RegExp(`Bloomshock · ${headline}[^]*https://bloomshock.app/get$`)),
     url: 'file:///card.png',
   }));
 });

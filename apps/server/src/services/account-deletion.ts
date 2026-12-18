@@ -94,7 +94,7 @@ async function purgeAccount(tx: Transaction, deps: AppDeps, account: AccountsRow
     'founding_discoveries', 'account_activity_days', 'daily_storm_ledger', 'championship_attempts', 'championship_seasons',
     'guild_cup_attempts', 'guild_cup_members', 'hatch_receipts', 'pets', 'pity', 'item_inventory',
     'shop_purchases', 'seed_inventory', 'mailbox', 'row_members', 'sister_row_invites', 'guild_members', 'blocks', 'account_claims',
-    'herbarium_entries', 'daily_gene_rolls',
+    'herbarium_entries', 'daily_gene_rolls', 'oauth_identities',
   ] as const satisfies readonly TableName[];
   for (const table of privateTables) await eraseRows(tx, table, { account_id });
   await eraseRows(tx, 'blocks', { blocked_id: account_id });
@@ -127,7 +127,8 @@ async function purgeAccount(tx: Transaction, deps: AppDeps, account: AccountsRow
     await tx.update('plants', plant.id, { species_id: 'deleted_specimen', state: 'HARVEST', weight_grams: 1, base_value: 1,
       planted_at: 0, ready_at: 0, terminal_at: now, last_strike_at: null, strikes: [], checks_used: 0, good_reactions: 0,
       cloak_until: null, overnight_risk_hold: false, glass_shell: false, overload_used: false,
-      fracture_pending: false, eclipse_frame: false, lantern_frame: false, weather_frozen: false });
+      fracture_pending: false, eclipse_frame: false, lantern_frame: false, weather_frozen: false,
+      gene: null, gene_pattern: null, gene_source: null, peak_shatter_pp: 0 });
   }
   for (const bed of await tx.find('beds', { account_id })) {
     if (retainedBeds.has(bed.id)) await tx.update('beds', bed.id, { unlocked_at: null, overnight_risk_hold: false });

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Share, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
+import { Platform, Share, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 import { GuildCup } from '../competition/Competition';
 import { randomBotanicalHandle } from '../game/meta-client';
 import { api, gardenStore, useGarden } from '../game/native-store';
@@ -25,6 +25,7 @@ import {
   decodeSocialProfile, eligibility, hourMs, listingFee, parseSuncoins, roofBreakerLabel, type AuctionGeneFilter, type AuctionView,
   type SocialProfile,
 } from './social';
+import { isReportableHandle, PlayerSafetySheet, SafetyIconButton } from './PlayerSafetySheet';
 import { decodeDomeCache, mergeTrophyEvents, speciesRarity, type DomeTrophy } from './trophies';
 
 const sections = [
@@ -44,10 +45,12 @@ const showcaseAuctions = [
   { id: 'showcase-3', speciesId: 'sp_rare_01', rarity: 'rare' as const, name: 'Glasswort Orchid', appraisal: 64_250, price: 420, seller: '[NPC] Baroness Mara' },
 ] as const;
 
+const rowUnlockMs = 2 * 24 * hourMs;
+
 const inviteRewards: Readonly<Record<number, string>> = {
-  1: '1× Hatch Ticket + 50 💧',
-  3: '2× Hatch Tickets + 150 💧',
-  5: 'Mythic Seed + 3× Hatch Tickets',
+  1: 'Bound Seed Pack',
+  3: 'Exclusive Companion Skin',
+  5: 'Conservatory Crest',
 };
 
 function Field({ style, ...props }: TextInputProps) {
@@ -84,6 +87,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
   const [trophyId, setTrophyId] = useState('');
   const [reserve, setReserve] = useState('');
   const [duration, setDuration] = useState<number>(AUCTION.minHours);
+  const [safetyHandle, setSafetyHandle] = useState<string | null>(null);
   const trophiesKey = `social.trophy-receipts.v1:${accountId}`;
   const [confirmedTrophies, setConfirmedTrophies] = useState<DomeTrophy[]>(() => {
     if (offline) return [];
@@ -93,6 +97,42 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
   const inFlight = useRef(false);
   const nextSocialAction = useRef<Task | undefined>(undefined);
   const auctionKeys = useRef(new Map<string, string>());
+  const modalHandoff = useRef<(() => void) | undefined>(undefined);
+  const handoffTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => () => {
+    if (handoffTimer.current) clearTimeout(handoffTimer.current);
+  }, []);
+
+  function flushModalHandoff() {
+    if (handoffTimer.current) {
+      clearTimeout(handoffTimer.current);
+      handoffTimer.current = undefined;
+    }
+    const next = modalHandoff.current;
+    modalHandoff.current = undefined;
+    next?.();
+  }
+
+  function scheduleAfterDismiss(next: () => void) {
+    modalHandoff.current = next;
+    if (handoffTimer.current) clearTimeout(handoffTimer.current);
+    handoffTimer.current = setTimeout(flushModalHandoff, Platform.OS === 'ios' ? 350 : 180);
+  }
+
+  function openSafety(targetHandle: string) {
+    const clean = targetHandle.trim().replace(/^@+/, '');
+    if (groupAction || listingOpen || auctionId || rulesOpen || handlePrompt) {
+      setGroupAction(undefined);
+      setListingOpen(false);
+      setAuctionId(undefined);
+      setRulesOpen(false);
+      setHandlePrompt(false);
+      scheduleAfterDismiss(() => setSafetyHandle(clean));
+    } else {
+      setSafetyHandle(clean);
+    }
+  }
 
   const profileKey = ['social-profile', accountId] as const;
   const auctionsKey = ['social-auctions', accountId] as const;
@@ -116,6 +156,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
     }, { signal }) });
 
   const me = profile.data;
+  const rowLocked = !!me && !me.rowId && !me.guestAccess && now < me.createdAtMs + rowUnlockMs;
   const rows = me ? eligibility(me, now) : [];
   const metCount = rows.filter(row => row.current >= row.target).length;
   const auctionEnabled = online && rows.length > 0 && metCount === rows.length;
@@ -148,7 +189,16 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
     if (me.handle) { void run(action); return; }
     nextSocialAction.current = action;
     setHandle(prior => prior.trim() ? prior : randomBotanicalHandle());
-    setHandlePrompt(true);
+    if (groupAction || listingOpen || auctionId || rulesOpen || safetyHandle) {
+      setGroupAction(undefined);
+      setListingOpen(false);
+      setAuctionId(undefined);
+      setRulesOpen(false);
+      setSafetyHandle(null);
+      scheduleAfterDismiss(() => setHandlePrompt(true));
+    } else {
+      setHandlePrompt(true);
+    }
   }
 
   function saveHandle() {
@@ -159,10 +209,10 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
       queryClient.setQueryData<SocialProfile>(profileKey, previous => previous ? { ...previous, handle: result } : undefined);
       await profile.refetch();
       void gardenStore.getState().sync();
-      setHandlePrompt(false);
       const action = nextSocialAction.current;
       nextSocialAction.current = undefined;
-      if (action) await action();
+      setHandlePrompt(false);
+      if (action) scheduleAfterDismiss(() => { void run(action); });
     });
   }
 
@@ -219,17 +269,20 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
               </Body>
             </View>
           </View>
-          <Badge label={me?.rowId ? 'Seated' : 'Open'} tone={me?.rowId ? 'emerald' : 'gold'} />
+          <Badge label={me?.rowId ? 'Seated' : rowLocked ? 'Unlocks Day 2' : 'Open'} tone={me?.rowId ? 'emerald' : rowLocked ? 'neutral' : 'gold'} />
         </View>
         {me?.rowId ? (
           <Button compact label="Leave Row" variant="quiet" disabled={!online || busy} onPress={() => postMembership('row/leave')} />
         ) : <>
-          <Button icon="guild" label="Join an Active Row (1 Tap)" disabled={!online || !me || busy}
+          {rowLocked && <Body muted style={styles.small}>
+            Conservatory Rows unlock on Day 2 (48 hours after joining), or right away with a friend’s invite.
+          </Body>}
+          <Button icon="guild" label="Join an Active Row (1 Tap)" disabled={!online || !me || busy || rowLocked}
             onPress={() => postMembership('row/join', {})} />
           <View style={styles.panes}>
-            <Button fill compact label="Create Row" variant="secondary" disabled={!online || !me || busy}
+            <Button fill compact label="Create Row" variant="secondary" disabled={!online || !me || busy || rowLocked}
               onPress={() => postMembership('row/create')} />
-            <Button fill compact label="Join by ID" variant="quiet" disabled={!online || !me || busy}
+            <Button fill compact label="Join by ID" variant="quiet" disabled={!online || !me || busy || rowLocked}
               onPress={() => { setGroupInput(''); setGroupAction('row/join'); }} />
           </View>
         </>}
@@ -299,6 +352,8 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
           {entry.roofBreakerBucket && <View style={[styles.roofBadge, entry.roofBreakerBucket === 'kg250' && styles.roofBadgeBig]}>
             <Label style={styles.roofText}>{roofBreakerLabel(entry.roofBreakerBucket)}</Label>
           </View>}
+          {!entry.self && isReportableHandle(entry.handle, me?.handle) &&
+            <SafetyIconButton handle={entry.handle} onPress={openSafety} />}
         </View>)}
         <Body muted style={styles.tiny}>Roof-Breakers are growing a 50 kg+ or 250 kg+ specimen that’s bursting their glasshouse.</Body>
       </Surface>}
@@ -310,7 +365,12 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
           <Button compact variant="quiet" icon="bolt" label="Open Raids" onPress={() => router.push('/raid/targets')} />
         </View>
         {nemesis.data?.handle
-          ? (/^\[NPC\]/i.test(nemesis.data.handle) ? <NpcName name={nemesis.data.handle} /> : <Body>{nemesis.data.handle}</Body>)
+          ? (/^\[NPC\]/i.test(nemesis.data.handle) ? <NpcName name={nemesis.data.handle} />
+            : <View style={styles.rowBetween}>
+                <Body style={styles.fill}>{nemesis.data.handle.startsWith('@') ? nemesis.data.handle : '@' + nemesis.data.handle}</Body>
+                {isReportableHandle(nemesis.data.handle, me?.handle) &&
+                  <SafetyIconButton handle={nemesis.data.handle} onPress={openSafety} />}
+              </View>)
           : <Body muted style={styles.small}>{offline ? 'Go online to see your Weekly Nemesis.' : 'Finding your rival…'}</Body>}
       </Surface>
     </>;
@@ -348,7 +408,12 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
               <Body muted style={styles.small}>
                 <CurrencyGlyph kind="appraisal" /> {entry.trophy.appraisal.toLocaleString()} · Bid <CurrencyGlyph kind="suncoins" /> {entry.price.toLocaleString()}
               </Body>
-              {entry.sellerHandle && (/^\[NPC\]/i.test(entry.sellerHandle) ? <NpcName name={entry.sellerHandle} /> : <Body muted style={styles.tiny}>Seller: @{entry.sellerHandle}</Body>)}
+              {entry.sellerHandle && (/^\[NPC\]/i.test(entry.sellerHandle) ? <NpcName name={entry.sellerHandle} />
+                : <View style={styles.rowBetween}>
+                    <Body muted style={[styles.tiny, styles.fill]}>Seller: @{entry.sellerHandle.replace(/^@+/, '')}</Body>
+                    {isReportableHandle(entry.sellerHandle, me?.handle) &&
+                      <SafetyIconButton handle={entry.sellerHandle} onPress={openSafety} />}
+                  </View>)}
               <Countdown endsAtMs={entry.endAt} nowMs={now} label="Closes in" />
             </View>
           </View>
@@ -400,9 +465,9 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
     const milestones = referral.data?.milestones ?? [{ count: 1, earned: false }, { count: 3, earned: false }, { count: 5, earned: false }];
     content = <>
       <Surface tone="raised" style={[styles.card, styles.heroCard]}>
-        <Label style={styles.gold}>Grow Together · Earn Hatch Tickets</Label>
+        <Label style={styles.gold}>Grow Together · Earn Referral Rewards</Label>
         <Body style={styles.small}>
-          Every invited friend immediately receives <Body style={styles.gold}>1× Welcome Hatch Ticket</Body> + an automatic seat in your Starter Row!
+          Every invited friend receives <Body style={styles.gold}>1× Welcome Hatch Ticket</Body> + a Starter Row seat — and you both unlock the Paired Trophy Frame after their first harvest.
         </Body>
         {me ? <Button icon="invite" label="Share Invite Card" disabled={busy} onPress={() => withHandle(async () => {
           const code = encodeURIComponent(me.inviteCode);
@@ -417,9 +482,9 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
           <Label style={[styles.gold, styles.fill]}>Friend Milestone Rewards</Label>
           <Badge label={`${qualified} Qualified`} tone="gold" />
         </View>
-        <Body muted style={styles.small}>Friends count toward milestones once they reach their Day 3 milestone.</Body>
+        <Body muted style={styles.small}>Friends count toward seasonal milestones after 3 active days, 20 harvests, and a completed contract.</Body>
         {milestones.map(item => {
-          const reward = inviteRewards[item.count] ?? 'Bonus Dewdrops & Hatch Tickets';
+          const reward = inviteRewards[item.count] ?? 'Seasonal Referral Reward';
           return <Surface key={item.count} style={[styles.milestoneTile, item.earned && styles.milestoneDone]}>
             <View style={styles.rowBetween}>
               <Label style={item.earned ? styles.gold : undefined}>{item.count} Friend{item.count === 1 ? '' : 's'}</Label>
@@ -444,7 +509,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
       {content}
     </Screen>
 
-    <Sheet visible={rulesOpen} title="Auction Rules" onClose={() => setRulesOpen(false)}>
+    <Sheet visible={rulesOpen} title="Auction Rules" onClose={() => setRulesOpen(false)} onDismiss={flushModalHandoff}>
       <Body muted style={styles.small}>
         • Auctions run {AUCTION.minHours}–{AUCTION.maxHours} hours with automatic proxy bidding — your max stays private.
       </Body>
@@ -456,7 +521,8 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
       </Body>
     </Sheet>
 
-    <Sheet visible={handlePrompt} title="Claim Your Handle" onClose={() => { nextSocialAction.current = undefined; setHandlePrompt(false); }}>
+    <Sheet visible={handlePrompt} title="Claim Your Handle"
+      onClose={() => { nextSocialAction.current = undefined; setHandlePrompt(false); }} onDismiss={flushModalHandoff}>
       <Body muted style={styles.small}>Pick a 3–20 character handle for Rows, Guilds, and Auctions.</Body>
       {message !== '' && <Notice>{message}</Notice>}
       <View style={styles.rowBetween}>
@@ -467,8 +533,8 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
       <Button label="Save & Continue" disabled={busy || !online || !handlePattern.test(handle.trim())} onPress={saveHandle} />
     </Sheet>
 
-    <Sheet visible={!!groupAction && !handlePrompt} title={groupAction === 'guild/create' ? 'Create Guild' : groupAction === 'guild/join' ? 'Join Guild' : 'Join Row'}
-      onClose={() => setGroupAction(undefined)}>
+    <Sheet visible={!!groupAction} title={groupAction === 'guild/create' ? 'Create Guild' : groupAction === 'guild/join' ? 'Join Guild' : 'Join Row'}
+      onClose={() => setGroupAction(undefined)} onDismiss={flushModalHandoff}>
       {message !== '' && <Notice>{message}</Notice>}
       <Field accessibilityLabel={groupAction === 'guild/create' ? 'Guild name' : 'Row or Guild ID'}
         placeholder={groupAction === 'guild/create' ? 'Guild name' : 'Row or Guild ID'}
@@ -480,7 +546,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
       }} />
     </Sheet>
 
-    <Sheet visible={listingOpen && !handlePrompt} title="List a Trophy" onClose={() => setListingOpen(false)}>
+    <Sheet visible={listingOpen} title="List a Trophy" onClose={() => setListingOpen(false)} onDismiss={flushModalHandoff}>
       {message !== '' && <Notice>{message}</Notice>}
       <Body muted style={styles.small}>Pick an earned trophy below or enter its ID.</Body>
       {confirmedTrophies.filter(trophy => trophy.mark === 'earned' && trophy.harvestReceipt).map(trophy =>
@@ -501,7 +567,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
         })} />
     </Sheet>
 
-    <Sheet visible={!!auctionId && !handlePrompt} title="Auction Details" onClose={() => setAuctionId(undefined)}>
+    <Sheet visible={!!auctionId} title="Auction Details" onClose={() => setAuctionId(undefined)} onDismiss={flushModalHandoff}>
       {message !== '' && <Notice>{message}</Notice>}
       {listing.isError && <Notice>{listing.error.message}</Notice>}
       {currentAuction && <>
@@ -514,6 +580,12 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
             <Body muted><CurrencyGlyph kind="appraisal" /> {currentAuction.trophy.appraisal.toLocaleString()}</Body>
           </View>
         </View>
+        {currentAuction.sellerHandle && (/^\[NPC\]/i.test(currentAuction.sellerHandle) ? <NpcName name={currentAuction.sellerHandle} />
+          : <View style={styles.rowBetween}>
+              <Body muted style={[styles.small, styles.fill]}>Seller: @{currentAuction.sellerHandle.replace(/^@+/, '')}</Body>
+              {isReportableHandle(currentAuction.sellerHandle, me?.handle) &&
+                <SafetyIconButton handle={currentAuction.sellerHandle} onPress={openSafety} />}
+            </View>)}
         {currentAuction.provenance && <ProvenanceCard compact card={{
           species: displayName(speciesArtId(currentAuction.trophy.speciesId, speciesRarity(currentAuction.trophy.speciesId))),
           gene: currentAuction.provenance.gene, weightGrams: currentAuction.provenance.weightGrams,
@@ -538,6 +610,8 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
           })} />
       </>}
     </Sheet>
+
+    <PlayerSafetySheet handle={safetyHandle} onClose={() => setSafetyHandle(null)} onDismiss={flushModalHandoff} />
   </>;
 }
 

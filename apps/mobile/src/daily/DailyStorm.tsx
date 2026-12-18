@@ -135,6 +135,8 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
   const edits = useRef(0);
   const restored = useRef(false);
   const queuedDrop = useRef<string | undefined>(undefined);
+  const pendingPlacement = useRef<{ attemptId: string; placements: readonly TrayPlacement[] } | undefined>(undefined);
+  const placementFlight = useRef<Promise<void> | undefined>(undefined);
   const chooseCellRef = useRef<(cell: number) => void>(() => undefined);
   const onCell = useCallback((cell: number) => chooseCellRef.current(cell), []);
   const onDrop = useCallback((cell: number) => { setLanding(undefined); chooseCellRef.current(cell); }, []);
@@ -323,6 +325,45 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
     return () => clearTimeout(timer);
   }, [practice, plan]);
 
+  const syncRankedPlacement = (attemptId: string, next: readonly TrayPlacement[], nextBoard: ReturnType<typeof dailyStormBoard>) => {
+    edits.current++;
+    setRanked(current => current && current.attemptId === attemptId && current.phase === 'placement'
+      ? { ...current, board: nextBoard } : current);
+    pendingPlacement.current = { attemptId, placements: next };
+    if (placementFlight.current) return;
+    const flush = async () => {
+      while (pendingPlacement.current) {
+        const job = pendingPlacement.current;
+        pendingPlacement.current = undefined;
+        const version = edits.current;
+        try {
+          const view = await api.request('/v1/daily-storm/placement', decodeRankedStorm, {
+            method: 'POST', body: { attemptId: job.attemptId, placements: job.placements },
+          });
+          if (view.phase !== 'placement' || (version === edits.current && !pendingPlacement.current)) {
+            setRanked(view);
+            if (view.result) setResult(view.result);
+          }
+          if (!pendingPlacement.current) {
+            setPlacementUncertain(false);
+            setError('');
+          }
+          if (view.phase !== 'placement') {
+            pendingPlacement.current = undefined;
+            break;
+          }
+        } catch (failure) {
+          if (!pendingPlacement.current) {
+            setPlacementUncertain(true);
+            setError(explain(failure));
+          }
+          break;
+        }
+      }
+    };
+    placementFlight.current = flush().finally(() => { placementFlight.current = undefined; });
+  };
+
   const rankedRequest = async (action: 'placement' | 'submit' | 'decide' | 'attempt', body: Record<string, unknown> = {}) => {
     const poll = action === 'attempt';
     if (op.current || (poll && reading.current)) return;
@@ -334,12 +375,13 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
     }
     const version = edits.current;
     try {
+      if (action === 'submit' && placementFlight.current) await placementFlight.current;
       const id = ranked?.attemptId;
       const next = await api.request(action === 'attempt' && id
         ? '/v1/daily-storm/attempt?attemptId=' + encodeURIComponent(id) as ApiPath
         : ('/v1/daily-storm/' + action) as ApiPath, decodeRankedStorm, action === 'attempt' ? {}
         : { method: 'POST', body: { attemptId: id, ...body } });
-      if (poll && version !== edits.current) return;
+      if (poll && next.phase === 'placement' && (version !== edits.current || pendingPlacement.current || placementFlight.current)) return;
       setRanked(next);
       setPlacementUncertain(false);
       if (next.result) setResult(next.result);
@@ -481,6 +523,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
       });
       storage.delete(practiceKey);
       latestPractice.current = undefined;
+      pendingPlacement.current = undefined;
       setPractice(undefined);
       setPlacements([]);
       setBoardFrame(undefined);
@@ -536,16 +579,13 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
     const changed = !prior || prior.cell !== cell || (prior.redirect !== undefined && prior.redirect !== redirect);
     const next = putPiece(placements, piece, cell, redirect);
     try {
-      dailyStormBoard(next);
-      if (ranked) void rankedRequest('placement', { placements: next }).then(view => {
-        if (view?.phase === 'placement') {
-          const placedNow = placementsFromBoard(view.board);
-          const sameKindNext = tray.find(item => item.kind === tray.find(p => p.id === piece)?.kind && !placedNow.some(p => p.pieceId === item.id))?.id;
-          setSelected(sameKindNext ?? nextTrayPiece(placedNow));
-          if (changed) sound([cue]);
-        }
-      });
-      else if (practice) {
+      const nextBoard = dailyStormBoard(next);
+      if (ranked) {
+        syncRankedPlacement(ranked.attemptId, next, nextBoard);
+        const sameKindNext = tray.find(item => item.kind === tray.find(p => p.id === piece)?.kind && !next.some(p => p.pieceId === item.id))?.id;
+        setSelected(sameKindNext ?? nextTrayPiece(next));
+        if (changed) sound([cue]);
+      } else if (practice) {
         const started = practiceWaitingForBoard ? beginPracticePlacement(practice, Date.now()) : practice;
         if (practiceWaitingForBoard) { setPracticeWaitingForBoard(false); setNow(started.updatedAtMs); }
         savePractice(placePractice(started, next, started.updatedAtMs));
@@ -615,6 +655,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
   const replay = () => {
     storage.delete(localKey);
     latestPractice.current = undefined;
+    pendingPlacement.current = undefined;
     setPractice(undefined); setRanked(undefined); setResult(undefined); setError('');
     setPlan(undefined); setCompetitionResult(undefined); setSubmitBlocked(false);
   };
@@ -823,7 +864,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
                 const placedReed = placements.find(piece => piece.pieceId === selected);
                 if (!placedReed || placedReed.redirect === wind) return;
                 const next = putPiece(placements, selected, placedReed.cell, wind);
-                if (ranked) void rankedRequest('placement', { placements: next });
+                if (ranked) syncRankedPlacement(ranked.attemptId, next, dailyStormBoard(next));
                 else if (practice) { savePractice(placePractice(practice, next, practice.updatedAtMs)); setPlacements(next); }
               }}>
               <Label>{wind}</Label>
@@ -833,7 +874,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
           {selected && used.has(selected) && <View style={styles.action}>
             <Button label="Remove" compact variant="quiet" disabled={busy || placementUncertain} onPress={() => {
               const next = placements.filter(piece => piece.pieceId !== selected);
-              if (ranked) void rankedRequest('placement', { placements: next });
+              if (ranked) syncRankedPlacement(ranked.attemptId, next, dailyStormBoard(next));
               else if (practice) { savePractice(placePractice(practice, next, practice.updatedAtMs)); setPlacements(next); }
             }} />
           </View>}

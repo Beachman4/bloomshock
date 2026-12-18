@@ -1,4 +1,6 @@
 import { flushEvents } from '../deferred-events.js';
+import { discardPostHog, flushPostHog, posthogForStore } from '../services/posthog.js';
+import type { PostHogClient } from '../services/posthog.js';
 import { StoreError } from './errors.js';
 import type { FindOptions, LockOptions, Reader, Store, Transaction } from './index.js';
 import { definition } from './tables/index.js';
@@ -206,7 +208,11 @@ class PostgresTransaction implements Transaction {
 export class PostgresStore implements Store {
   readonly kind = 'postgres';
 
-  constructor(private readonly source: ClientSource, private readonly maxRetries = 3) {}
+  constructor(
+    private readonly source: ClientSource,
+    private readonly maxRetries = 3,
+    private readonly posthog?: PostHogClient,
+  ) {}
 
   private async run<T>(write: boolean, fn: (tx: Transaction) => Promise<T>): Promise<T> {
     for (let attempt = 0; ; attempt++) {
@@ -219,8 +225,10 @@ export class PostgresStore implements Store {
         await flushEvents(tx);
         await tx.drain();
         await client.query('COMMIT');
+        flushPostHog(tx, this.posthog ?? posthogForStore(this));
         return value;
       } catch (error) {
+        discardPostHog(tx);
         await tx.drain();
         try {
           await client.query('ROLLBACK');

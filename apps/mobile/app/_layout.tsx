@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { SplashScreen, Stack } from 'expo-router';
+import { SplashScreen, Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'react-native';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { useAudioLifecycle } from '../src/audio/useAudio';
@@ -9,7 +9,8 @@ import { CompensationToast } from '../src/ads/CompensationToast';
 import { MilestoneBannerOverlay } from '../src/ui/MilestoneBanner';
 import { RewardBurstOverlay } from '../src/ui/RewardBurst';
 import { retryAdDelivery } from '../src/ads/useRewardedAd';
-import { gardenStore, telemetryDelivery } from '../src/game/native-store';
+import { gardenStore, posthog, telemetryDelivery, useGarden } from '../src/game/native-store';
+import { selectFtueComplete } from '../src/game/store';
 import { useColdStart } from '../src/links/useColdStart';
 import { queryClient } from '../src/net/query';
 import { observeForeground } from '../src/platform/app-state';
@@ -26,6 +27,23 @@ export default function Layout() {
   const routed = useColdStart();
   useGameFonts();
   const [renderArt, setRenderArt] = useState(false);
+  const pathname = usePathname();
+  const accountId = useGarden(state => state.mode === 'server' ? state.server?.accountId : undefined);
+  const hasOpened = useRef(false);
+  const wasForeground = useRef<boolean | null>(null);
+  const sessionStartedAt = useRef<number | null>(null);
+  useEffect(() => {
+    if (accountId) posthog.identify(accountId);
+  }, [accountId]);
+  useEffect(() => {
+    if (pathname) posthog.capture('$screen', { $screen_name: pathname });
+  }, [pathname]);
+  useEffect(() => {
+    const failsafe = setTimeout(() => {
+      void SplashScreen.hideAsync().catch(() => undefined);
+    }, 4_000);
+    return () => clearTimeout(failsafe);
+  }, []);
   useEffect(() => {
     if (!routed) return;
     let stop: (() => void) | undefined;
@@ -34,10 +52,30 @@ export default function Layout() {
       stop = observeForeground(active => {
         const state = gardenStore.getState();
         state.setForeground(active);
+        if (active && wasForeground.current !== true) {
+          const coldStart = !hasOpened.current;
+          hasOpened.current = true;
+          wasForeground.current = true;
+          sessionStartedAt.current = Date.now();
+          posthog.capture('app_opened', {
+            cold_start: coldStart,
+            mode: state.mode,
+            ftue_complete: selectFtueComplete(state),
+          });
+        } else if (!active && wasForeground.current === true) {
+          wasForeground.current = false;
+          const sessionDurationMs = sessionStartedAt.current !== null
+            ? Math.max(0, Date.now() - sessionStartedAt.current)
+            : 0;
+          sessionStartedAt.current = null;
+          posthog.capture('app_backgrounded', { session_duration_ms: sessionDurationMs });
+        }
         void telemetryDelivery.flush(true);
+        void posthog.flush(true);
         if (active) void state.sync().then(() => {
           if (!gardenStore.getState().foreground) return;
           void telemetryDelivery.flush(true);
+          void posthog.flush(true);
           retryAdDelivery();
         });
       });
@@ -47,6 +85,7 @@ export default function Layout() {
       if (state.foreground) {
         state.tick();
         void telemetryDelivery.flush();
+        void posthog.flush();
       }
     }, 1_000);
     const sync = setInterval(() => {

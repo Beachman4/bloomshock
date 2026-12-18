@@ -57,6 +57,10 @@ ADMOB_SSV_SECRET=
 # ADMOB_AD_UNIT_MAP=
 DAILY_STORM_ATTESTATION_SECRET=
 DAILY_STORM_REQUIRE_ATTESTATION=false
+OAUTH_GOOGLE_CLIENT_IDS=
+OAUTH_APPLE_CLIENT_IDS=
+POSTHOG_API_KEY=
+POSTHOG_HOST=https://us.i.posthog.com
 SEASON_ONE_START_MS=
 ASN_DB_PATH=
 GACHA_ALLOWED_REGIONS=
@@ -182,7 +186,9 @@ echo "[bloomshock] Building bloomshock-api:${IMAGE_TAG}..."
 docker build -f Dockerfile.api -t "bloomshock-api:${IMAGE_TAG}" -t "bloomshock-api:latest" .
 
 echo "[bloomshock] Building bloomshock-web:${IMAGE_TAG}..."
-docker build -f Dockerfile.web --build-arg VITE_ONELINK_URL --build-arg VITE_PLAY_STORE_URL --build-arg VITE_APP_STORE_URL \
+docker build -f Dockerfile.web \
+  --build-arg VITE_REPLAY_MEDIA_BASE_URL="${REPLAY_R2_PUBLIC_BASE_URL:-}" \
+  --build-arg VITE_ONELINK_URL --build-arg VITE_PLAY_STORE_URL --build-arg VITE_APP_STORE_URL \
   -t "bloomshock-web:${IMAGE_TAG}" -t "bloomshock-web:latest" .
 
 # 4. Deploy Swarm stack

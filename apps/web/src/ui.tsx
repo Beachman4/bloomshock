@@ -173,9 +173,17 @@ export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
     const code = new URLSearchParams(location.search).get('invite');
     const invite = code && validInviteCode(code) ? code : undefined;
     const { playStore, appStore, oneLink } = storeLinks(invite);
+    const storeCopy = playStore && appStore
+      ? 'Download Bloomshock on Google Play or the App Store.'
+      : playStore
+        ? 'Join Android Early Access on Google Play.'
+        : appStore
+          ? 'Download Bloomshock on the App Store.'
+          : !oneLink
+            ? 'Play the Daily Storm in your browser while Bloomshock gets ready for the app stores.'
+            : null;
     return <PageMessage title="Get Bloomshock">
-      {playStore ? <p>Join Android Early Access on Google Play.</p>
-        : !appStore && !oneLink && <p>Play the Daily Storm in your browser while Android Early Access gets ready.</p>}
+      {storeCopy && <p>{storeCopy}</p>}
       <div className="button-row">
         {invite && <a className="button primary" href={inviteAppLink(invite)}>Open my invite</a>}
         {playStore && <a className="button primary" href={playStore}>Get it on Google Play</a>}
@@ -213,6 +221,7 @@ export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
     <ul>
       <li><strong>Google LLC:</strong> Google AdMob (rewarded ads &amp; UMP consent), Google Firebase Cloud Messaging (push notifications), Google Play Services, Google Play Install Referrer, and Google Play Integrity (<a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>).</li>
       <li><strong>RevenueCat, Inc.:</strong> in-app purchase receipt verification and subscription management (<a href="https://www.revenuecat.com/privacy" target="_blank" rel="noopener noreferrer">RevenueCat Privacy Policy</a>).</li>
+      <li><strong>PostHog, Inc.:</strong> product analytics and performance diagnostics (<a href="https://posthog.com/privacy" target="_blank" rel="noopener noreferrer">PostHog Privacy Policy</a>).</li>
       <li><strong>Cloudflare, Inc. &amp; infrastructure hosting providers:</strong> DNS, TLS security, DDoS protection, server hosting, and database storage.</li>
       <li><strong>Legal &amp; safety disclosures:</strong> where required by law, subpoena, or to protect players, enforce our Terms, or prevent fraud.</li>
     </ul>
@@ -281,7 +290,7 @@ export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
   </PageMessage>;
 }
 
-export const accountDeletionSteps = 'Settings (gear icon) → Account and legal → Delete account';
+export const accountDeletionSteps = 'Gardener Profile (top-left) → Settings → Account and legal → Delete account';
 
 export function InviteLanding({ code }: { code: string }) {
   return <PageMessage title="You’re invited to Bloomshock">

@@ -33,7 +33,11 @@ export function SwipeToHarvest({ enabled, reducedMotion, onHarvest, children }: 
   const latest = useRef({ enabled, onHarvest, reducedMotion });
   latest.current = { enabled, onHarvest, reducedMotion };
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const resetTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => {
+    clearTimeout(timer.current);
+    clearTimeout(resetTimer.current);
+  }, []);
 
   const harvest = () => {
     if (cut) return;
@@ -41,7 +45,10 @@ export function SwipeToHarvest({ enabled, reducedMotion, onHarvest, children }: 
     haptic('success');
     burst.value = 0;
     burst.value = withTiming(1, { duration: latest.current.reducedMotion ? 1 : 620, easing: Easing.out(Easing.cubic) });
+    clearTimeout(timer.current);
+    clearTimeout(resetTimer.current);
     timer.current = setTimeout(() => latest.current.onHarvest(), latest.current.reducedMotion ? 0 : petalBurstMs);
+    resetTimer.current = setTimeout(() => setCut(false), 1_500);
   };
   const harvestRef = useRef(harvest);
   harvestRef.current = harvest;

@@ -3,6 +3,7 @@ import type { AdPlacement } from '@bloomshock/telemetry';
 import { isIP } from 'node:net';
 
 export const defaultPublicBaseUrl = 'https://bloomshock.the9grounds.com';
+export const defaultPosthogHost = 'https://us.i.posthog.com';
 const defaultModerationEmail = 'support@the9grounds.com';
 
 export function adUnitId(value: string) {
@@ -100,6 +101,10 @@ export interface Config {
   readonly replayRetentionMs: number;
   readonly replayFontPath?: string;
   readonly replayR2?: ReplayR2Config;
+  readonly oauthGoogleClientIds: readonly string[];
+  readonly oauthAppleClientIds: readonly string[];
+  readonly posthogApiKey?: string;
+  readonly posthogHost: string;
 }
 
 export const seasonDurationMs = 30 * 86_400_000;
@@ -241,6 +246,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const publicBaseUrl = connection(env, 'PUBLIC_BASE_URL', environment === 'production' ? ['https:'] : ['http:', 'https:']);
   if (publicBaseUrl && new URL(publicBaseUrl).origin !== publicBaseUrl) throw new Error('Invalid PUBLIC_BASE_URL');
+  const oauthClientIdPattern = /^[\x21-\x7E]{1,256}$/;
+  const oauthGoogleClientIds = [...new Set(parseList(env.OAUTH_GOOGLE_CLIENT_IDS))];
+  if (oauthGoogleClientIds.some(id => !oauthClientIdPattern.test(id))) throw new Error('Invalid OAUTH_GOOGLE_CLIENT_IDS');
+  const oauthAppleClientIds = [...new Set(parseList(env.OAUTH_APPLE_CLIENT_IDS))];
+  if (oauthAppleClientIds.some(id => !oauthClientIdPattern.test(id))) throw new Error('Invalid OAUTH_APPLE_CLIENT_IDS');
+  const posthogApiKey = env.POSTHOG_API_KEY?.trim() || undefined;
+  const rawPosthogHost = env.POSTHOG_HOST?.trim();
+  let posthogHost = defaultPosthogHost;
+  if (rawPosthogHost) {
+    let parsedPosthogHost: URL;
+    try { parsedPosthogHost = new URL(rawPosthogHost); } catch { throw new Error('Invalid POSTHOG_HOST'); }
+    const allowedProtocols = environment === 'production' ? ['https:'] : ['http:', 'https:'];
+    const normalizedPosthogHost = rawPosthogHost.replace(/\/$/, '');
+    if (!allowedProtocols.includes(parsedPosthogHost.protocol) || !parsedPosthogHost.hostname ||
+        parsedPosthogHost.username || parsedPosthogHost.password || parsedPosthogHost.origin !== normalizedPosthogHost) {
+      throw new Error('Invalid POSTHOG_HOST');
+    }
+    posthogHost = parsedPosthogHost.origin;
+  }
   const rateLimit = integer(env, 'REQUESTS_PER_MINUTE', 120);
   return {
     environment, host: env.HOST ?? '0.0.0.0', port: integer(env, 'PORT', 4000, 65_535),
@@ -281,5 +305,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pgPoolMax: integer(env, 'PG_POOL_MAX', 20, 100),
     eventReplicaLimit: integer(env, 'EVENT_REPLICA_LIMIT', 5_000, 50_000),
     configVersion: env.CONFIG_VERSION ?? 'm3-v1',
+    oauthGoogleClientIds,
+    oauthAppleClientIds,
+    ...(posthogApiKey ? { posthogApiKey } : {}),
+    posthogHost,
   };
 }

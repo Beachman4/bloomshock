@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.the9grounds.bloomshock",
+      "sha256_cert_fingerprints": [
+        "B4:C3:A9:2A:DB:D3:4F:E6:71:61:8B:FB:EE:5E:48:3E:11:6E:FF:A2:1E:0C:19:12:9C:67:10:EB:E6:B5:F3:70"
+      ]
+    }
+  }
+]

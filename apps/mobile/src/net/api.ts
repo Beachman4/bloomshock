@@ -1,8 +1,8 @@
+import { isOAuthProvider, type OAuthProvider } from '../platform/oauth-helpers';
 import { ServerClock } from './clock';
-import { WEB_BASE_URL } from '../links/web-url';
 import { definitiveStatus, durableMutation, type IntentJournal, type PendingIntent } from './intents';
 
-export const DEFAULT_API_URL = WEB_BASE_URL;
+export const DEFAULT_API_URL = 'https://bloomshock.the9grounds.com';
 export type ApiPath = `/v1/${string}` | '/health';
 export type Decoder<T> = (value: unknown) => T;
 
@@ -41,6 +41,16 @@ export interface ApiRequest {
 }
 
 export interface GuestSession { readonly accountId: string; readonly token: string; readonly internalTest?: boolean }
+export interface OAuthLinkResponse { readonly linked: boolean; readonly providers: readonly OAuthProvider[] }
+export interface OAuthUnlinkResponse { readonly unlinked: boolean; readonly providers: readonly OAuthProvider[] }
+export interface OAuthSession extends GuestSession { readonly providers: readonly OAuthProvider[] }
+
+function decodeOAuthProviders(value: unknown): OAuthProvider[] {
+  if (!Array.isArray(value) || !value.every(isOAuthProvider)) {
+    throw new ApiProtocolError('Couldn’t read linked accounts. Try again.');
+  }
+  return [...value];
+}
 
 export const decodeGuest: Decoder<GuestSession> = value => {
   const data = record(value);
@@ -49,6 +59,24 @@ export const decodeGuest: Decoder<GuestSession> = value => {
   }
   return { accountId: data.accountId, token: data.token,
     ...(typeof data.internalTest === 'boolean' ? { internalTest: data.internalTest } : {}) };
+};
+
+export const decodeOAuthLink: Decoder<OAuthLinkResponse> = value => {
+  const data = record(value);
+  if (typeof data?.linked !== 'boolean') throw new ApiProtocolError('Couldn’t link your account. Try again.');
+  return { linked: data.linked, providers: decodeOAuthProviders(data.providers) };
+};
+
+export const decodeOAuthUnlink: Decoder<OAuthUnlinkResponse> = value => {
+  const data = record(value);
+  if (typeof data?.unlinked !== 'boolean') throw new ApiProtocolError('Couldn’t unlink your account. Try again.');
+  return { unlinked: data.unlinked, providers: decodeOAuthProviders(data.providers) };
+};
+
+export const decodeOAuthSession: Decoder<OAuthSession> = value => {
+  const session = decodeGuest(value);
+  const data = record(value);
+  return { ...session, providers: decodeOAuthProviders(data?.providers) };
 };
 
 type HeaderSource = Pick<Headers, 'get'>;
@@ -192,6 +220,48 @@ export class ApiClient {
       method: 'POST', body: { deviceKey: testerBuild ? 'tester:' + deviceKey : deviceKey, utcOffsetMinutes },
       ...(marker ? { headers: { 'X-Bloomshock-Tester-Build': marker } } : {}),
       ...(signal ? { signal } : {}),
+    });
+    if (testerBuild && session.internalTest !== true) throw testerUnavailable();
+    this.token = session.token;
+    this.accountId = session.accountId;
+    return session;
+  }
+
+  async linkOAuth(provider: OAuthProvider, idToken: string, nonce?: string): Promise<OAuthLinkResponse> {
+    if (!this.token) throw new ApiError(401, 'AUTH_REQUIRED', 'Connect to link your account.');
+    return this.request('/v1/auth/oauth/link', decodeOAuthLink, {
+      method: 'POST',
+      body: { provider, idToken, ...(nonce ? { nonce } : {}) },
+    });
+  }
+
+  async unlinkOAuth(provider: OAuthProvider): Promise<OAuthUnlinkResponse> {
+    if (!this.token) throw new ApiError(401, 'AUTH_REQUIRED', 'Connect to unlink your account.');
+    return this.request(`/v1/auth/oauth/${provider}`, decodeOAuthUnlink, { method: 'DELETE' });
+  }
+
+  async signInOAuth(
+    provider: OAuthProvider,
+    idToken: string,
+    nonce?: string,
+    deviceKey?: string,
+    utcOffsetMinutes = -new Date(this.clock.wallTime()).getTimezoneOffset(),
+    testerBuild?: { readonly marker?: string },
+  ): Promise<OAuthSession> {
+    const marker = testerBuild?.marker?.trim();
+    const testerUnavailable = () => new ApiError(403, 'TESTER_IDENTITY_REQUIRED',
+      'Online play needs an API that recognizes this tester build.');
+    if (testerBuild && !marker) throw testerUnavailable();
+    const session = await this.request('/v1/auth/oauth/signin', decodeOAuthSession, {
+      method: 'POST',
+      body: {
+        provider,
+        idToken,
+        ...(nonce ? { nonce } : {}),
+        ...(deviceKey ? { deviceKey: testerBuild ? 'tester:' + deviceKey : deviceKey } : {}),
+        utcOffsetMinutes,
+      },
+      ...(marker ? { headers: { 'X-Bloomshock-Tester-Build': marker } } : {}),
     });
     if (testerBuild && session.internalTest !== true) throw testerUnavailable();
     this.token = session.token;

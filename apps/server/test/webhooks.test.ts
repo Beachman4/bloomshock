@@ -37,6 +37,15 @@ it.each(['memory', 'pglite'] as const)('transfers verified RevenueCat benefits o
     expect(received.map(response => response.json().duplicate).sort()).toEqual([false, true]);
     expect(await h.store.read(tx => tx.get('accounts', old.accountId))).toMatchObject({ greenhouse_pass_until: null, season_pass_id: null });
     expect(await h.store.read(tx => tx.get('accounts', next.accountId))).toMatchObject({ greenhouse_pass_until: expires, season_pass_id: season.id });
+    const oldCommerceEvents = await h.store.read(tx => tx.find('event_outbox', { account_id: old.accountId, topic: 'commerce.updated' }));
+    expect(oldCommerceEvents.map(row => row.payload)).toEqual([
+      { kind: 'purchase', skuId: 'bs_gh_pass_999' },
+      { kind: 'purchase', skuId: 'bs_season_1499' },
+      { kind: 'purchase', skuId: 'bs_starter_099' },
+      { kind: 'purchase', skuId: 'bs_petset_1999' },
+    ]);
+    const nextTransferEvents = await h.store.read(tx => tx.find('event_outbox', { account_id: next.accountId, topic: 'commerce.updated' }));
+    expect(nextTransferEvents.map(row => row.payload)).toEqual([{ kind: 'transfer' }]);
     expect(await h.store.read(tx => tx.find('purchases', { account_id: next.accountId }))).toHaveLength(4);
     expect(await h.store.read(tx => tx.find('seed_inventory', { account_id: next.accountId, purchased_entitlement: true }))).toHaveLength(2);
     expect(await h.store.read(tx => tx.find('item_inventory', { account_id: next.accountId, item_id: 'epic_selector' }))).toHaveLength(1);
@@ -53,6 +62,12 @@ it.each(['memory', 'pglite'] as const)('transfers verified RevenueCat benefits o
     const passRefund = await webhook({ ...event('refund-pass', 'bs_gh_pass_999', 'REFUND'), transaction_id: 'pass' });
     expect(passRefund.statusCode).toBe(200);
     expect(await h.store.read(tx => tx.get('accounts', next.accountId))).toMatchObject({ greenhouse_pass_until: null, season_pass_id: season.id });
+    const nextAllEvents = await h.store.read(tx => tx.find('event_outbox', { account_id: next.accountId, topic: 'commerce.updated' }));
+    expect(nextAllEvents.map(row => row.payload)).toEqual([
+      { kind: 'transfer' },
+      { kind: 'refund', skuId: 'bs_petset_1999' },
+      { kind: 'refund', skuId: 'bs_gh_pass_999' },
+    ]);
   } finally { await h.close(); }
 }, 30_000);
 

@@ -127,6 +127,32 @@ it('allows developer and Android tester builds and sets links from the public we
   ]));
   const { parsePublicLink } = await import('../src/links/routes');
   expect(parsePublicLink('https://preview.example.test/s/token')).toEqual({ kind: 'sos', token: 'token' });
+  expect(parsePublicLink('https://bloomshock.the9grounds.com/s/token')).toEqual({ kind: 'sos', token: 'token' });
+});
+
+it('configures iOS tablet lock, ATT/SKAdNetwork AdMob plugin fields, canonical web host, and legacy API host', async () => {
+  vi.stubEnv('APP_ENV', '');
+  vi.stubEnv('EAS_BUILD_PROFILE', '');
+  vi.stubEnv('NODE_ENV', 'test');
+  vi.stubEnv('EXPO_PUBLIC_WEB_BASE_URL', '');
+  const { default: config } = await import('../app.config');
+  const { DEFAULT_API_URL } = await import('../src/net/api');
+  expect(DEFAULT_API_URL).toBe('https://bloomshock.the9grounds.com');
+  expect(config.ios?.supportsTablet).toBe(false);
+  expect(config.ios?.associatedDomains).toEqual(['applinks:bloomshock.app']);
+  expect(config.android?.intentFilters?.[0]?.data).toEqual(expect.arrayContaining([
+    { scheme: 'https', host: 'bloomshock.app', pathPrefix: '/s/' },
+  ]));
+  const admobPlugin = config.plugins?.find(
+    (entry): entry is [string, Record<string, unknown>] => Array.isArray(entry) && entry[0] === 'react-native-google-mobile-ads',
+  );
+  expect(admobPlugin?.[1]).toMatchObject({
+    delayAppMeasurementInit: true,
+    userTrackingUsageDescription: 'Allow Bloomshock to use your device identifier to measure ad performance and deliver relevant rewarded ads.',
+  });
+  expect(admobPlugin?.[1]?.skAdNetworkItems).toEqual(expect.arrayContaining([
+    'cstr6suwn9.skadnetwork', '4fzdc2evr5.skadnetwork', '2fnua5tdw4.skadnetwork', 'ydx93a7ass.skadnetwork',
+  ]));
 });
 
 it('embeds the marker and API URL for Firebase testers with release signing', async () => {

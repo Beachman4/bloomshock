@@ -163,32 +163,6 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
     active && !memoryArchitecture);
   const stageArchitecture = useStageArchitecture(width, height, architectureLayout, active && memoryArchitecture);
   const hasBundledPlants = bundledBoardArt && sources.every(source => dailySpecimenImages[source.artId] && !source.reactions.length && !source.gene);
-  const plantKey = sources.length && !hasBundledPlants ? 'board:' + JSON.stringify([width, height,
-    layout.occupants.map(plant => [plant.id, plant.spriteRect, plant.depth]), sources.map(source => source.key)]) : '';
-  const requestPlants = useCallback(async () => {
-    const paths = await loadArtPaths();
-    const byId = new Map(sources.map(source => [source.id, source]));
-    const raster = rasterBoard(width, height, canvas => {
-      for (const plant of [...layout.occupants].reverse()) {
-        const rect = plant.spriteRect;
-        canvas.save();
-        canvas.translate(rect.x, rect.y);
-        canvas.scale(rect.width, rect.height);
-        drawSpecimen(canvas, byId.get(plant.id)!, paths);
-        canvas.restore();
-      }
-    });
-    try {
-      return recordPicture(width, height, canvas => {
-        const paint = Skia.Paint();
-        try {
-          canvas.drawImageRect(raster, Skia.XYWHRect(0, 0, raster.width(), raster.height()),
-            Skia.XYWHRect(0, 0, width, height), paint);
-        } finally { paint.dispose(); }
-      });
-    } finally { raster.dispose(); }
-  }, [width, height, layout, sources]);
-  const vectorPlants = useCachedPicture(plantKey, requestPlants, plantRasters);
   const warmSlots = useMemo(() => {
     if (!warmAtlas?.image) return undefined;
     const slots = new Map(sources.map(source => [source.id, warmAtlas.slots.get(source.key)]));
@@ -217,6 +191,33 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
       }
     });
   }, [artPaths, batch.length, hasBundledPlants, height, layout, sources, width]);
+  const needsVectorFallback = sources.length > 0 && !hasBundledPlants && !immediatePlants && batch.length < layout.occupants.length;
+  const plantKey = needsVectorFallback ? 'board:' + JSON.stringify([width, height,
+    layout.occupants.map(plant => [plant.id, plant.spriteRect, plant.depth]), sources.map(source => source.key)]) : '';
+  const requestPlants = useCallback(async () => {
+    const paths = await loadArtPaths();
+    const byId = new Map(sources.map(source => [source.id, source]));
+    const raster = rasterBoard(width, height, canvas => {
+      for (const plant of [...layout.occupants].reverse()) {
+        const rect = plant.spriteRect;
+        canvas.save();
+        canvas.translate(rect.x, rect.y);
+        canvas.scale(rect.width, rect.height);
+        drawSpecimen(canvas, byId.get(plant.id)!, paths);
+        canvas.restore();
+      }
+    });
+    try {
+      return recordPicture(width, height, canvas => {
+        const paint = Skia.Paint();
+        try {
+          canvas.drawImageRect(raster, Skia.XYWHRect(0, 0, raster.width(), raster.height()),
+            Skia.XYWHRect(0, 0, width, height), paint);
+        } finally { paint.dispose(); }
+      });
+    } finally { raster.dispose(); }
+  }, [width, height, layout, sources]);
+  const vectorPlants = useCachedPicture(plantKey, requestPlants, plantRasters);
   const fallbackPlants = immediatePlants ?? vectorPlants;
   const plantsReady = hasBundledPlants || !layout.occupants.length || !!fallbackPlants ||
     (!!image && batch.length === layout.occupants.length);
@@ -234,12 +235,13 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
   const skiaBackdrop = stageArchitecture.image ?? diskBackdrop;
   const ambientWeather = threat?.weather ?? weather;
   const hasWeather = ambientWeather !== 'clear' || weather !== 'clear';
+  const needsArtPaths = !artPaths && ((hasWeather && stage > 0) || (!hasBundledPlants && sources.length > 0 && !cachedArtPaths()));
   useEffect(() => {
-    if (!hasWeather || !stage || artPaths) return;
+    if (!needsArtPaths) return;
     let mounted = true;
     void loadArtPaths().then(paths => { if (mounted) setArtPaths(paths); }).catch(() => undefined);
     return () => { mounted = false; };
-  }, [artPaths, hasWeather, stage > 0]);
+  }, [needsArtPaths]);
   const glass = useMemo(() => {
     if (!hasWeather || !artPaths || width <= 0 || height <= 0) return undefined;
     try {

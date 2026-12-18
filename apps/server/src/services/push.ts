@@ -12,6 +12,7 @@ import type { Json, PushDispatchLogRow, PushPrefsRow, Transaction } from '../sto
 import type { PushChannel, PushPlatform, Weather } from '../store/tables/definition.js';
 import { lockAccounts } from './wallet.js';
 import { weatherEpochMs } from './weather.js';
+import { deferPostHog } from './posthog.js';
 import { reportUtcOffset } from './quiet-hours.js';
 
 export interface DeviceInput {
@@ -53,6 +54,12 @@ export function registerPushDevice(deps: AppDeps, accountId: string, input: Devi
     }
     const device = existing ? await tx.update('push_devices', existing.id, patch) :
       await tx.insert('push_devices', { id: deps.ids.next(), token: input.token, ...patch });
+    deferPostHog(tx, {
+      distinct_id: accountId,
+      event: 'push_device_registered',
+      timestamp: new Date(now).toISOString(),
+      properties: { platform: device.platform },
+    });
     return { deviceId: device.id, platform: device.platform };
   });
 }
@@ -171,6 +178,12 @@ export function recordPushOpen(deps: AppDeps, accountId: string, deviceId: strin
       await tx.update('push_dispatch_log', row.id, { opened_at: now });
       const fatigue = await updateFatigue(tx, accountId, now);
       if (fatigue) await tx.update('push_fatigue', accountId, { consecutive_ignored: 0 });
+      deferPostHog(tx, {
+        distinct_id: accountId,
+        event: 'push_opened',
+        timestamp: new Date(now).toISOString(),
+        properties: { job_id: jobId },
+      });
     }
     return { opened: true };
   });

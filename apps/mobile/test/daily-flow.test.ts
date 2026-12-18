@@ -134,7 +134,7 @@ describe('Daily Storm controller', () => {
     const result = scorePractice(finished, { dayNumber: 41, code: 'share-code' });
     const lines = result.share!.split('\n');
     expect(lines).toEqual(['Bloomshock Daily Storm #41', finished.storms.map(storm => dailyStormEmoji(storm)).join(''),
-      `${result.medal} · ${100 + result.parDelta}% of Par`, 'https://bloomshock.the9grounds.com/d/41/share-code']);
+      `${result.medal} · ${100 + result.parDelta}% of Par`, 'https://bloomshock.app/d/41/share-code']);
     const card = (score: number, par = 1_000, code = 'abc') => dailyShareCard({ dayNumber: 41, code, storms: finished.storms, score, par });
     expect(card(1_000)).toContain('\nStorm · 100% of Par\n');
     expect(card(999)).toContain('\nGold · 99% of Par\n');

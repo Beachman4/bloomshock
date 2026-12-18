@@ -271,7 +271,8 @@ it('migrates an empty Postgres schema and records a single application on rerun'
     expect(before.rows).toEqual([{ accounts: null }]);
     const expected = ['001_init.sql', '002_ad_rewards.sql', '002_push_segments.sql', '003_replay_exports.sql',
       '004_competitive_modes.sql', '005_account_deletion.sql', '006_ops.sql', '007_purchase_transfer.sql', '008_season_settlement.sql',
-      '009_wave0_launch_contracts.sql', '010_wave2a.sql', '011_round4.sql', '012_overhaul_meta.sql', '013_genetics_and_polls.sql'];
+      '009_wave0_launch_contracts.sql', '010_wave2a.sql', '011_round4.sql', '012_overhaul_meta.sql', '013_genetics_and_polls.sql',
+      '014_oauth_identities.sql'];
     expect(await migrate(source)).toEqual(expected);
     expect(await migrate(source)).toEqual([]);
     const versions = await database.query<{ version: string }>('SELECT version FROM schema_migrations ORDER BY version');

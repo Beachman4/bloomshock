@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { FIRST_FRONT, STORM_RACK } from '@bloomshock/engine';
 import { recipeIds } from '../services/discoveries.js';
 import { flushEvents } from '../deferred-events.js';
+import { discardPostHog, flushPostHog, posthogForStore } from '../services/posthog.js';
+import type { PostHogClient } from '../services/posthog.js';
 import { StoreError } from './errors.js';
 import type { FindOptions, LockOptions, Reader, Store, Transaction } from './index.js';
 import { asData, assertPatch, decode, entries, keyData, ordering } from './operations.js';
@@ -177,6 +179,8 @@ function domainChecks(table: TableName, row: Data): boolean {
       return range(row.quiet_start_minute, 0, 1439) && range(row.quiet_duration_minutes, 0, 510) &&
         range(row.utc_offset_minutes, -840, 840) && range(row.quiet_offset_minutes, -840, 840) && range(row.shield_charges, 0, 2) &&
         (row.handle === null || /^[A-Za-z0-9_]{3,20}$/.test(String(row.handle)));
+    case 'oauth_identities':
+      return typeof row.provider_sub === 'string' && row.provider_sub.trim().length > 0;
     case 'quiet_hours_history':
       return range(row.quiet_start_minute, 0, 1439) && range(row.quiet_duration_minutes, 0, 510) &&
         range(row.quiet_offset_minutes, -840, 840);
@@ -436,7 +440,7 @@ export class MemoryStore implements Store {
   private sequences = new Map<TableName, number>();
   private queue = Promise.resolve();
 
-  constructor() {
+  constructor(private readonly posthog?: PostHogClient) {
     for (const recipe_id of recipeIds) {
       const row = { recipe_id, last_serial: 0 };
       this.data.get('recipe_counters')!.set(primaryKey('recipe_counters', row), row);
@@ -452,11 +456,17 @@ export class MemoryStore implements Store {
         sequences.set(table, next);
         return next;
       });
-      const result = await fn(tx);
-      await flushEvents(tx);
-      this.data = pending;
-      this.sequences = sequences;
-      return result;
+      try {
+        const result = await fn(tx);
+        await flushEvents(tx);
+        this.data = pending;
+        this.sequences = sequences;
+        flushPostHog(tx, this.posthog ?? posthogForStore(this));
+        return result;
+      } catch (error) {
+        discardPostHog(tx);
+        throw error;
+      }
     });
     this.queue = execution.then(() => undefined, () => undefined);
     return execution;

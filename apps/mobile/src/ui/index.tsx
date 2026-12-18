@@ -210,8 +210,8 @@ export const OddsRow = memo(function OddsRow({ label, value, detail }: { label: 
   );
 });
 
-export function Sheet({ visible, title, onClose, onShow, children, footer, scrollCue = false, sound = true }: PropsWithChildren<{
-  visible: boolean; title: string; onClose: () => void; onShow?: () => void; footer?: ReactNode; scrollCue?: boolean; sound?: boolean;
+export function Sheet({ visible, title, onClose, onShow, onDismiss, children, footer, scrollCue = false, sound = true }: PropsWithChildren<{
+  visible: boolean; title: string; onClose: () => void; onShow?: () => void; onDismiss?: (() => void) | undefined; footer?: ReactNode; scrollCue?: boolean; sound?: boolean;
 }>) {
   const { edges, scrollProps } = useScrollEdges(scrollCue);
   const { bottom, left, right } = useSafeAreaInsets();
@@ -235,7 +235,7 @@ export function Sheet({ visible, title, onClose, onShow, children, footer, scrol
       if (dy >= 56 || (dy >= 24 && vy > 650)) scheduleOnRN(close);
     }), [close]);
   return (
-    <Modal visible={visible} transparent onRequestClose={close} onShow={() => {
+    <Modal visible={visible} transparent onRequestClose={close} onDismiss={onDismiss} onShow={() => {
       if (!shown.current) {
         shown.current = true;
         if (sound) playCue('ui_open');

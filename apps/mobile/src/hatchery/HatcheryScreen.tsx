@@ -435,6 +435,32 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
 
     {/* Full Apple 3.1.1 / Google Play Rates & Rules Disclosure Sheet (Item 31) */}
     <Sheet visible={ratesOpen} title="Hatchery Rates & Rules" onClose={() => setRatesOpen(false)} scrollCue>
+      {!banner && (
+        <Surface style={styles.pityCard}>
+          {!offline && disclosure.isError ? <>
+            <Notice tone="danger">{disclosure.error.message}</Notice>
+            <Button compact variant="secondary" label="Retry loading rates" onPress={() => void disclosure.refetch()} />
+          </> : !offline && !online ? (
+            <Body muted style={styles.small}>You’re offline. Connect to load live Hatchery rates and disclosures.</Body>
+          ) : (
+            <Body muted style={styles.small}>Loading Hatchery rates and rules…</Body>
+          )}
+        </Surface>
+      )}
+      {banner?.locked && (
+        <Surface style={styles.pityCard}>
+          <Notice>Set complete! Every Mythic companion in this roster is maxed at ★{GACHA.fusionCopies.length}.</Notice>
+          <Body style={styles.small}>
+            Hatching is locked while all Mythic targets are at ★{GACHA.fusionCopies.length} so you can never spend tickets or Dewdrops on maxed Mythics.
+          </Body>
+          <Body muted style={styles.tiny}>
+            Fusion copies for ★1–★{GACHA.fusionCopies.length}: {GACHA.fusionCopies.join(' / ')}. Your Hatch Tickets, Dewdrops, Essence, and Dust stay safely in your account for future rosters.
+          </Body>
+          <Body muted style={styles.tiny}>
+            Competitive Integrity: Companion perks apply exclusively in your Personal Conservatory and are strictly disabled in Daily Storm, Botanical Championship, and Guild Conservation Cup.
+          </Body>
+        </Surface>
+      )}
       {banner && !banner.locked && <>
         <Label style={styles.gold}>Current Pull Odds (Pull #{banner.n})</Label>
         <View style={styles.oddsGrid}>

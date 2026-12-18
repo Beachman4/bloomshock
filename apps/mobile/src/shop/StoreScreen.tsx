@@ -8,7 +8,7 @@ import { useRewardedAd } from '../ads/useRewardedAd';
 import { useScreenAudio } from '../audio/useAudio';
 import { revenueCatBilling } from '../billing/revenuecat';
 import { useMetaRewardActions, useMetaRewards } from '../game/meta-client';
-import { api, gardenStore, serverClock, useGarden } from '../game/native-store';
+import { api, gardenStore, posthog, serverClock, useGarden } from '../game/native-store';
 import { WEB_BASE_URL as legalSite } from '../links/web-url';
 import { ApiError, ApiProtocolError, ApiUnavailableError } from '../net/api';
 import { integer, object } from '../net/decode-fields';
@@ -123,6 +123,14 @@ function AccountStore({ accountId, embedded }: { accountId: string | undefined; 
     haptic('success');
   };
   const reserveKeys = useRef(new Map<SkuId, string>());
+  const refreshTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const onlineRef = useRef(online);
+  onlineRef.current = online;
+
+  function clearRefreshTimers() {
+    for (const timer of refreshTimers.current) clearTimeout(timer);
+    refreshTimers.current = [];
+  }
 
   const profile = useQuery({ queryKey: ['store-profile', accountId], enabled: online && !!accountId,
     queryFn: ({ signal }) => api.request('/v1/me', decodeCommerceProfile, { signal }) });
@@ -143,6 +151,7 @@ function AccountStore({ accountId, embedded }: { accountId: string | undefined; 
 
   useEffect(() => navigation.addListener('beforeRemove', () => visit.closeStore()), [navigation, visit]);
   useEffect(() => () => visit.closeStore(), [visit]);
+  useEffect(() => () => clearRefreshTimers(), []);
   useEffect(() => { if (online) setReservation(recoveredReservation(accountId)); }, [accountId, online]);
   useEffect(() => {
     if (params.offer !== 'starter' || !contextualStarter?.visible || openedStarter.current) return;
@@ -170,18 +179,21 @@ function AccountStore({ accountId, embedded }: { accountId: string | undefined; 
   }
 
   async function claimFreeDailyGift() {
-    if (giftBusy || meta.data.dailyGift.claimed) return;
+    if (!online || giftBusy || meta.data.dailyGift.claimed) return;
     setGiftBusy(true);
     setMessage('');
     try {
       const res = await metaActions.claimDailyGift();
-      const reward = meta.data.dailyGift.reward;
+      const serverReward = res.reward;
+      const fallback = meta.data.dailyGift.reward;
+      const label = typeof serverReward?.label === 'string' ? serverReward.label : fallback.label;
+      const promoDewdrops = typeof serverReward?.promoDewdrops === 'number' ? serverReward.promoDewdrops : fallback.promoDewdrops;
       if (!res.alreadyClaimed) {
-        if (reward.promoDewdrops) emitRewardBurst({ kind: 'dewdrops', amount: reward.promoDewdrops, label: 'Daily Free Gift' });
-        else emitRewardBurst({ kind: 'suncoins', amount: 1, label: reward.label });
-        emitMilestone({ title: 'Daily Free Gift Claimed!', subtitle: reward.label, icon: 'gift', sound: false });
+        if (promoDewdrops) emitRewardBurst({ kind: 'dewdrops', amount: promoDewdrops, label: 'Daily Free Gift' });
+        else emitRewardBurst({ kind: 'suncoins', amount: 1, label });
+        emitMilestone({ title: 'Daily Free Gift Claimed!', subtitle: label, icon: 'gift', sound: false });
       }
-      setMessage(`Claimed today’s gift: ${reward.label}.`);
+      setMessage(`Claimed today’s gift: ${label}.`);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Couldn’t claim today’s gift.');
     } finally {
@@ -206,7 +218,19 @@ function AccountStore({ accountId, embedded }: { accountId: string | undefined; 
   }
 
   async function refreshAccount() {
-    await Promise.all([profile.refetch(), billing.refetch(), gardenStore.getState().sync()]);
+    await Promise.all([profile.refetch(), billing.refetch(), meta.refetch(), gardenStore.getState().sync()]);
+  }
+  const refreshAccountRef = useRef(refreshAccount);
+  refreshAccountRef.current = refreshAccount;
+
+  function schedulePostPurchaseRefresh() {
+    clearRefreshTimers();
+    for (const delayMs of [1_500, 3_500, 7_000]) {
+      refreshTimers.current.push(setTimeout(() => {
+        if (!onlineRef.current) return;
+        void refreshAccountRef.current().catch(() => undefined);
+      }, delayMs));
+    }
   }
 
   function reserve(id: Reservation['sku']) {
@@ -250,6 +274,7 @@ function AccountStore({ accountId, embedded }: { accountId: string | undefined; 
     if (totem && (awaitingTotem || activeReservation?.sku !== entry.id)) return;
     if (unavailable(entry)) return;
     void run(async () => {
+      clearRefreshTimers();
       api.assertDurableActions();
       if (totem && (!activeReservation || activeReservation.expiresAtMs <= serverClock.now())) throw new Error('Your storm slot ran out. Reserve it again before you buy.');
       visit.startPayment(entry.id);
@@ -258,6 +283,9 @@ function AccountStore({ accountId, embedded }: { accountId: string | undefined; 
         return result;
       }, error => {
         visit.finishPayment(false);
+        if (error && typeof error === 'object' && 'userCancelled' in error && error.userCancelled === true) {
+          posthog.capture('purchase_cancelled', { sku_id: entry.id });
+        }
         throw error;
       });
       if (totem && activeReservation) {
@@ -272,6 +300,7 @@ function AccountStore({ accountId, embedded }: { accountId: string | undefined; 
         setMessage('Purchase complete. Your items will arrive shortly.');
       }
       await refreshAccount();
+      schedulePostPurchaseRefresh();
     });
   }
 
@@ -315,8 +344,9 @@ function AccountStore({ accountId, embedded }: { accountId: string | undefined; 
           <Body>{meta.data.dailyGift.reward.label}</Body>
         </View>
       </View>
-      <Button icon="gift" label={meta.data.dailyGift.claimed ? 'Come Back Tomorrow' : giftBusy ? 'Claiming…' : `Claim ${meta.data.dailyGift.reward.label}`}
-        disabled={meta.data.dailyGift.claimed || giftBusy} onPress={() => void claimFreeDailyGift()} />
+      <Button icon="gift"
+        label={meta.data.dailyGift.claimed ? 'Come Back Tomorrow' : !online ? 'Connect to claim' : giftBusy ? 'Claiming…' : `Claim ${meta.data.dailyGift.reward.label}`}
+        disabled={!online || meta.data.dailyGift.claimed || giftBusy} onPress={() => void claimFreeDailyGift()} />
       {contractAd.available && !profile.data?.contractSetComplete && (
         <Button compact icon="gift" label="Watch Ad · Bonus Contract Fragment" variant="secondary"
           disabled={contractAd.status === 'showing' || contractAd.status === 'loading'}
@@ -358,7 +388,7 @@ function AccountStore({ accountId, embedded }: { accountId: string | undefined; 
           {online && restriction && <Body muted style={styles.small}>{restriction}</Body>}
           <View style={styles.bundleActions}>
             <Button fill compact label={price} variant="primary" accessibilityLabel={`Buy ${catalogName(entry)} for ${price}`}
-              disabled={!online || !product || !!restriction || busy} onPress={() => showOffer(entry)} />
+              disabled={!online || !!restriction || busy} onPress={() => showOffer(entry)} />
             <Button compact label="ⓘ Hatch odds" variant="quiet" onPress={() => router.navigate('/(tabs)/hatchery')} />
           </View>
         </Surface>
@@ -386,7 +416,7 @@ function AccountStore({ accountId, embedded }: { accountId: string | undefined; 
           <Icon name={perk.icon} size={18} color={colors.gold} /><Body style={styles.perkCopy}>{perk.text}</Body>
         </View>)}
         {online && ghRestriction && <Body muted>{ghRestriction}</Body>}
-        <Button label={`Subscribe · ${ghPrice} / month`} disabled={!online || !ghProduct || !!ghRestriction || busy}
+        <Button label={`Subscribe · ${ghPrice} / month`} disabled={!online || !!ghRestriction || busy}
           onPress={() => showOffer(greenhouseEntry)} />
         <Button compact variant="quiet" label={showPassTerms ? 'Hide renewal & vault details' : 'ⓘ Renewal & Vault details'}
           onPress={() => setShowPassTerms(v => !v)} />
@@ -396,7 +426,7 @@ function AccountStore({ accountId, embedded }: { accountId: string | undefined; 
 
     <View onLayout={offerLayout(seasonEntry.id)}>
       <SeasonPassPanel priceLabel={spPrice}
-        canPurchase={online && !!spProduct && !unavailable(seasonEntry) && !busy}
+        canPurchase={online && !unavailable(seasonEntry) && !busy}
         onPurchase={() => showOffer(seasonEntry)} />
     </View>
 
@@ -448,7 +478,7 @@ function AccountStore({ accountId, embedded }: { accountId: string | undefined; 
           <Body style={styles.packName}>{catalogName(entry)}</Body>
           <Footnote style={styles.bonus}>{bonus > 0 ? `+${bonus}% extra` : 'Standard pack'}</Footnote>
           <Button compact variant={badge ? 'primary' : 'secondary'} label={price}
-            accessibilityLabel={`Buy ${catalogName(entry)} for ${price}`} disabled={!online || !product || busy}
+            accessibilityLabel={`Buy ${catalogName(entry)} for ${price}`} disabled={!online || busy}
             onPress={() => showOffer(entry)} />
         </Surface>;
       })}
@@ -459,8 +489,11 @@ function AccountStore({ accountId, embedded }: { accountId: string | undefined; 
       <Button fill compact label="Restore purchases" variant="secondary" disabled={!online || busy || storefront?.adapter.availability !== 'available'}
         onPress={() => void run(async () => {
           if (!storefront) return;
+          posthog.capture('restore_purchases_tapped');
+          clearRefreshTimers();
           await storefront.adapter.restore();
           await refreshAccount();
+          schedulePostPurchaseRefresh();
           setMessage('Restore complete. Any past purchases will show up shortly.');
         })} />
       <Button fill compact label="Subscriptions" variant="quiet" onPress={() => open(Platform.OS === 'ios'

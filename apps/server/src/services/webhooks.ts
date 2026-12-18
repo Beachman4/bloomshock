@@ -2,6 +2,7 @@ import { ECONOMY, SKU_REGISTRY, utcDay } from '@bloomshock/engine';
 import type { SkuId } from '@bloomshock/engine';
 import type { BalanceDelta } from '@bloomshock/telemetry';
 import { assertAccountActive } from '../auth.js';
+import { deferEvent } from '../deferred-events.js';
 import { HttpError } from '../errors.js';
 import { appendJob } from '../events.js';
 import { withIdempotency } from '../idempotency.js';
@@ -264,6 +265,7 @@ async function transferPurchases(deps: AppDeps, event: RevenueCatEvent, payload:
     if (!inserted) return { received: true, duplicate: true };
     if (destination) {
       await preserveStoredPasses(tx, deps, accounts.get(destination)!, now);
+      let transferred = false;
       for (const source of accounts.keys()) {
         if (!from.includes(source) || to.includes(source)) continue;
         await preserveStoredPasses(tx, deps, accounts.get(source)!, now);
@@ -279,6 +281,7 @@ async function transferPurchases(deps: AppDeps, event: RevenueCatEvent, payload:
           { lte: { granted_at: timestamp }, gt: { expires_at: now }, in: { kind: ['greenhouse_pass', 'season_pass'] } })) {
           if (grant.transferred_at !== null && grant.transferred_at >= timestamp) continue;
           await tx.update('entitlements', grant.id, { account_id: destination, transferred_at: timestamp });
+          transferred = true;
           if (grant.kind === 'greenhouse_pass') carriedGreenhouse = true;
         }
         for (const purchase of purchases) {
@@ -292,6 +295,7 @@ async function transferPurchases(deps: AppDeps, event: RevenueCatEvent, payload:
           const [conflict] = scope ? await tx.find('purchases', { account_id: destination, purchase_scope: scope }, { limit: 1 }) : [];
           await tx.update('purchases', purchase.id, { account_id: destination, purchase_scope: conflict ? null : scope,
             transferred_at: timestamp });
+          transferred = true;
           purchased += Math.min(wallet.dewdrops_purchased - purchased, purchase.purchased_dewdrops);
           for (const grant of active) {
             if (grant.kind === 'selector_dust') {
@@ -326,6 +330,9 @@ async function transferPurchases(deps: AppDeps, event: RevenueCatEvent, payload:
         await syncPasses(tx, source, now);
       }
       await syncPasses(tx, destination, now);
+      if (transferred) {
+        deferEvent(tx, deps.clock, { accountId: destination, topic: 'commerce.updated', payload: { kind: 'transfer' } });
+      }
     } else if (destinations.length > 1) {
       await appendJob(tx, deps, { topic: 'revenuecat.transfer-ambiguous', dedupeKey: 'revenuecat:' + event.id,
         payload: { eventId: event.id, reason: 'multiple_destination_accounts' } });
@@ -401,6 +408,7 @@ export async function receiveRevenueCat(deps: AppDeps, event: RevenueCatEvent, p
           await tx.update('entitlements', grant.id, { expires_at: event.expiration_at_ms! });
         }
         await syncPasses(tx, account.id, now);
+        deferEvent(tx, deps.clock, { accountId: account.id, topic: 'commerce.updated', payload: { kind, skuId } });
       }
       return finish();
     }
@@ -444,6 +452,7 @@ export async function receiveRevenueCat(deps: AppDeps, event: RevenueCatEvent, p
       : await grantPurchase(tx, deps, purchase, skuId, wallet, event, season?.resets_at, now);
     const txId = deps.ids.next();
     await applyPostings(tx, { txId, nowMs: now, reason: kind === 'refund' ? 'purchase_refund' : 'purchase_verified' }, postings);
+    deferEvent(tx, deps.clock, { accountId: account.id, topic: 'commerce.updated', payload: { kind, skuId } });
     await writeTelemetry(tx, deps.ids, 'app', {
       event: kind === 'refund' ? 'purchase_refunded' : 'purchase_verified', properties: { sku_id: skuId },
       account_id: account.id, cohort_id: account.cohort_id, ts_ms: now, config_version: deps.config.configVersion,

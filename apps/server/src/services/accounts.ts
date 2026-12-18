@@ -11,6 +11,7 @@ import { writeTelemetry } from '../telemetry.js';
 import { leaveGuildMembership } from './guild.js';
 import { matchesSecret } from './moderation.js';
 import { dailyContractProgress } from './progress.js';
+import { deferPostHog } from './posthog.js';
 import { reportUtcOffset } from './quiet-hours.js';
 import { currentSeason } from './seasons.js';
 
@@ -34,6 +35,11 @@ export async function markAccountDeleted(tx: Transaction, deps: AppDeps, account
     throw new HttpError(401, 'INVALID_SESSION', 'Your session expired. Restart the app to sign back in.');
   }
   const deletedAtMs = deps.clock.now();
+  if (account.handle) {
+    for (const trophy of await tx.find('trophies', { cultivated_by: account.handle })) {
+      await tx.update('trophies', trophy.id, { cultivated_by: null });
+    }
+  }
   await tx.update('accounts', accountId, {
     deleted_at: deletedAtMs, device_key_hash: null, handle: null, privacy_enabled: true,
     invite_code: deps.ids.next(), link_group_id: null, row_id: null, guild_id: null,
@@ -56,7 +62,20 @@ export async function markAccountDeleted(tx: Transaction, deps: AppDeps, account
   for (const engraving of await tx.find('guild_monument_honor_roll', { sponsor_id: accountId })) {
     await tx.update('guild_monument_honor_roll', engraving.id, { sponsor_handle: 'Deleted account' });
   }
+  for (const identity of await tx.find('oauth_identities', { account_id: accountId })) {
+    await tx.delete('oauth_identities', { provider: identity.provider, provider_sub: identity.provider_sub });
+  }
+  deferPostHog(tx, {
+    distinct_id: accountId,
+    event: 'account_deleted',
+    timestamp: new Date(deletedAtMs).toISOString(),
+    properties: {},
+  });
   return { deleted: true, accountId, deletedAtMs, purgeByMs: deletedAtMs + accountDeletionRetentionDays * 86_400_000 };
+}
+
+export function deviceKeyHash(serverSecret: string, deviceKey: string, internalTest: boolean): string {
+  return createHmac('sha256', serverSecret).update(internalTest ? 'tester-device\0' : 'guest-device\0').update(deviceKey).digest('hex');
 }
 
 export async function guestAccount(deps: AppDeps, deviceKey?: string, utcOffsetMinutes?: number, testerProof?: string) {
@@ -65,8 +84,7 @@ export async function guestAccount(deps: AppDeps, deviceKey?: string, utcOffsetM
     throw new HttpError(403, 'TESTER_BUILD_UNVERIFIED', 'This test build could not be verified.');
   }
   const now = deps.clock.now();
-  const hash = deviceKey === undefined ? null
-    : createHmac('sha256', deps.config.serverSecret).update(internalTest ? 'tester-device\0' : 'guest-device\0').update(deviceKey).digest('hex');
+  const hash = deviceKey === undefined ? null : deviceKeyHash(deps.config.serverSecret, deviceKey, internalTest);
   const account = await deps.store.transaction(async tx => {
     async function restore() {
       if (!hash) return undefined;
@@ -110,6 +128,15 @@ export async function guestAccount(deps: AppDeps, deviceKey?: string, utcOffsetM
       weight_grams: rollWeight(deps.random), strikes: ['rain'], checks_used: 1,
     });
     await tx.insert('plant_cells', { plant_id: plantId, bed_id: bedId });
+    deferPostHog(tx, {
+      distinct_id: row.id,
+      event: 'account_created',
+      timestamp: new Date(now).toISOString(),
+      properties: {
+        internal_test: internalTest,
+        $set: { cohort_id: 'organic', internal_test: internalTest },
+      },
+    });
     return row;
   });
   assertAccountActive(account);
@@ -167,6 +194,7 @@ export async function getMe(deps: AppDeps, accountId: string) {
     const beds = await reader.find('beds', { account_id: accountId }, { orderBy: [['number', 'asc']] });
     const tutorial = await reader.get('ftue_entitlements', accountId);
     const referral = await reader.get('referrals', accountId);
+    const oauthIdentities = await reader.find('oauth_identities', { account_id: accountId }, { orderBy: [['provider', 'asc']] });
     const now = deps.clock.now();
     const season = await currentSeason(reader, now);
     const pass = SKU_REGISTRY.bs_season_1499;
@@ -196,6 +224,7 @@ export async function getMe(deps: AppDeps, accountId: string) {
       greenhousePassUntilMs: account.greenhouse_pass_until, seasonPassId: account.season_pass_id,
       unlockedBeds: beds.filter(bed => bed.unlocked_at !== null).map(bed => bed.number),
       ftueClaimed: tutorial !== undefined, referralUnlocksDailyStorm: tutorial !== undefined && referral !== undefined,
+      linkedProviders: oauthIdentities.map(row => row.provider),
     };
   });
 }

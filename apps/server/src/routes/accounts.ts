@@ -2,12 +2,37 @@ import { requireAuth } from '../auth.js';
 import { attributeInstall, deleteAccount, getMe, guestAccount, setHandle, setProfileCosmetics, wingIds } from '../services/accounts.js';
 import type { ProfileCosmetics } from '../services/accounts.js';
 import { claimFtue } from '../services/ftue.js';
+import { linkOAuthAccount, signInWithOAuth, unlinkOAuthAccount } from '../services/oauth.js';
+import type { LinkOAuthInput, SignInWithOAuthInput } from '../services/oauth.js';
+import type { OAuthProvider } from '../store/index.js';
 import { ingestTelemetry } from '../telemetry.js';
 import type { RoutePlugin } from './types.js';
 
 const guestBody = {
   type: 'object', additionalProperties: false,
   properties: {
+    deviceKey: { type: 'string', minLength: 32, maxLength: 512 },
+    utcOffsetMinutes: { type: 'integer', minimum: -840, maximum: 840 },
+  },
+};
+
+const oauthProviderSchema = { type: 'string', enum: ['google', 'apple'] } as const;
+
+const oauthLinkBody = {
+  type: 'object', additionalProperties: false, required: ['provider', 'idToken'],
+  properties: {
+    provider: oauthProviderSchema,
+    idToken: { type: 'string', minLength: 1, maxLength: 8_192 },
+    nonce: { type: 'string', minLength: 1, maxLength: 512 },
+  },
+};
+
+const oauthSignInBody = {
+  type: 'object', additionalProperties: false, required: ['provider', 'idToken'],
+  properties: {
+    provider: oauthProviderSchema,
+    idToken: { type: 'string', minLength: 1, maxLength: 8_192 },
+    nonce: { type: 'string', minLength: 1, maxLength: 512 },
     deviceKey: { type: 'string', minLength: 32, maxLength: 512 },
     utcOffsetMinutes: { type: 'integer', minimum: -840, maximum: 840 },
   },
@@ -42,6 +67,29 @@ export const accountRoutes: RoutePlugin = async (app, { deps }) => {
       return guestAccount(deps, request.body.deviceKey, request.body.utcOffsetMinutes,
         typeof proof === 'string' ? proof : proof?.join(','));
     });
+  app.post<{ Body: LinkOAuthInput }>('/v1/auth/oauth/link', {
+    config: { strictRateLimit: 'guest' },
+    schema: { body: oauthLinkBody },
+  }, request => linkOAuthAccount(deps, requireAuth(request).id, request.body));
+  app.post<{ Body: Omit<SignInWithOAuthInput, 'testerProof'> }>('/v1/auth/oauth/signin', {
+    config: { strictRateLimit: 'guest' },
+    schema: { body: oauthSignInBody },
+  }, async request => {
+    const proof = request.headers['x-bloomshock-tester-build'];
+    const testerProof = typeof proof === 'string' ? proof : proof?.join(',');
+    return signInWithOAuth(deps, {
+      ...request.body,
+      ...(testerProof === undefined ? {} : { testerProof }),
+    });
+  });
+  app.delete<{ Params: { provider: OAuthProvider } }>('/v1/auth/oauth/:provider', {
+    schema: {
+      params: {
+        type: 'object', additionalProperties: false, required: ['provider'],
+        properties: { provider: oauthProviderSchema },
+      },
+    },
+  }, request => unlinkOAuthAccount(deps, requireAuth(request).id, request.params.provider));
   app.post<{ Body: { cohortId?: string; cohort_id?: string; channel?: string } }>('/v1/attribution/install', {
     schema: { body: {
       type: 'object', additionalProperties: false, properties: { cohortId: campaign, cohort_id: campaign, channel: campaign },

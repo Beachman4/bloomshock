@@ -1,4 +1,4 @@
-import { WEB_BASE_URL } from './web-url';
+import { LEGACY_WEB_BASE_URL, WEB_BASE_URL } from './web-url';
 
 export type PublicLink =
   | { kind: 'sos'; token: string }
@@ -13,10 +13,15 @@ const ticketPattern = /^[0-9]{1,10}\.[A-Za-z0-9_-]{43}$/;
 const invitePattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const dailyEntryAfterTutorialKey = 'daily.entry-after-ftue';
 
+const webPrefixes = [
+  WEB_BASE_URL + '/',
+  ...(WEB_BASE_URL.toLowerCase() === LEGACY_WEB_BASE_URL ? [] : [LEGACY_WEB_BASE_URL + '/']),
+];
+
 export function parsePublicLink(raw: string): PublicLink | undefined {
   const scheme = /^bloomshock:\/\/\/?/i.exec(raw)?.[0];
-  const webPrefix = WEB_BASE_URL + '/';
-  const prefix = scheme ?? (raw.toLowerCase().startsWith(webPrefix.toLowerCase()) ? webPrefix : undefined);
+  const lower = raw.toLowerCase();
+  const prefix = scheme ?? webPrefixes.find(webPrefix => lower.startsWith(webPrefix.toLowerCase()));
   if (!prefix) return;
   const url = /^([^?#]+)(?:\?([^#]*))?(?:#.*)?$/.exec(raw.slice(prefix.length));
   if (!url?.[1]) return;

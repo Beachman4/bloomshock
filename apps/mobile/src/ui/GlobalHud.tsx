@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
-import { memo, useMemo, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { readAlmanac } from '../almanac/almanac';
 import { GuideSheet } from '../conservatory/GuideSheet';
 import { computeBotanistRank, randomBotanicalHandle } from '../game/meta-client';
@@ -32,6 +32,30 @@ export const GlobalHud = memo(function GlobalHud() {
   const [reportReason, setReportReason] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const queuedSheet = useRef<'quests' | 'guide' | undefined>(undefined);
+  const handoffTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => () => {
+    if (handoffTimer.current) clearTimeout(handoffTimer.current);
+  }, []);
+
+  function flushQueuedSheet() {
+    if (handoffTimer.current) {
+      clearTimeout(handoffTimer.current);
+      handoffTimer.current = undefined;
+    }
+    const next = queuedSheet.current;
+    queuedSheet.current = undefined;
+    if (next === 'quests') setQuestsOpen(true);
+    else if (next === 'guide') setGuideOpen(true);
+  }
+
+  function handoffFromProfile(next: 'quests' | 'guide') {
+    queuedSheet.current = next;
+    setProfileOpen(false);
+    if (handoffTimer.current) clearTimeout(handoffTimer.current);
+    handoffTimer.current = setTimeout(flushQueuedSheet, Platform.OS === 'ios' ? 350 : 180);
+  }
 
   const online = state.mode === 'server' && state.connection === 'online';
   const profile = state.server?.profile;
@@ -82,8 +106,10 @@ export const GlobalHud = memo(function GlobalHud() {
     }
   }
 
+  const cleanHandle = modHandle.trim().replace(/^@+/, '');
+
   async function runModeration(action: 'report' | 'block' | 'unblock') {
-    const target = modHandle.trim();
+    const target = cleanHandle;
     if (!online || busy || !handlePattern.test(target)) return;
     setBusy(true);
     setStatusMsg('');
@@ -98,7 +124,7 @@ export const GlobalHud = memo(function GlobalHud() {
       } else {
         const blocked = await api.request(`/v1/moderation/${action}`, raw => boolean(object(raw).blocked),
           { method: 'POST', body: { targetHandle: target } });
-        setStatusMsg(blocked ? `Blocked ${target}.` : `Unblocked ${target}.`);
+        setStatusMsg(blocked ? `Blocked @${target}.` : `Unblocked @${target}.`);
       }
     } catch (error) {
       setStatusMsg(error instanceof Error ? error.message : 'Safety action failed.');
@@ -121,6 +147,9 @@ export const GlobalHud = memo(function GlobalHud() {
             <View style={styles.rankPill}>
               <Text style={styles.rankText}>Rk {rank.rank}</Text>
             </View>
+            {!online && <View style={styles.offlinePill} accessibilityLabel="Offline demo mode">
+              <Text style={styles.offlineText}>Offline</Text>
+            </View>}
           </View>
           <View style={styles.xpTrack}>
             <View style={[styles.xpFill, { width: `${Math.max(8, Math.round(rank.progress * 100))}%` }]} />
@@ -158,7 +187,7 @@ export const GlobalHud = memo(function GlobalHud() {
     </View>
 
     <Sheet visible={profileOpen} title={profilePane === 'alerts' ? 'Alerts & Quiet Hours' : profilePane === 'safety' ? 'Player Safety' : 'Gardener Profile'}
-      onClose={() => setProfileOpen(false)} scrollCue>
+      onClose={() => setProfileOpen(false)} onDismiss={flushQueuedSheet} scrollCue>
       {statusMsg ? <Notice>{statusMsg}</Notice> : null}
       {profilePane === 'overview' && <>
         <Surface tone="raised" style={styles.profileCard}>
@@ -192,9 +221,9 @@ export const GlobalHud = memo(function GlobalHud() {
 
         <View style={styles.menuGrid}>
           <Button fill compact variant="secondary" icon="gift" label="Welcome & Quests"
-            onPress={() => { setProfileOpen(false); setQuestsOpen(true); }} />
+            onPress={() => handoffFromProfile('quests')} />
           <Button fill compact variant="secondary" icon="leaf" label="Field Guide"
-            onPress={() => { setProfileOpen(false); setGuideOpen(true); }} />
+            onPress={() => handoffFromProfile('guide')} />
         </View>
         <View style={styles.menuGrid}>
           <Button fill compact variant="secondary" icon="settings" label="Settings"
@@ -215,15 +244,15 @@ export const GlobalHud = memo(function GlobalHud() {
         <Button compact variant="quiet" icon="back" label="Back to Profile" onPress={() => setProfilePane('overview')} />
         <Body muted style={styles.small}>We review every report within {moderationHours} hours.</Body>
         <TextInput value={modHandle} onChangeText={setModHandle} autoCapitalize="none" autoCorrect={false}
-          placeholder="Player handle" placeholderTextColor={colors.muted} maxLength={20} style={styles.input} />
+          placeholder="Player handle" placeholderTextColor={colors.muted} maxLength={21} style={styles.input} />
         <TextInput value={reportReason} onChangeText={setReportReason} placeholder="Reason for report"
           placeholderTextColor={colors.muted} maxLength={500} multiline style={styles.input} />
-        <Button compact label="Submit report" disabled={!online || busy || !handlePattern.test(modHandle.trim()) || !reportReason.trim()}
+        <Button compact label="Submit report" disabled={!online || busy || !handlePattern.test(cleanHandle) || !reportReason.trim()}
           onPress={() => void runModeration('report')} />
         <View style={styles.menuGrid}>
-          <Button fill compact variant="secondary" label="Block" disabled={!online || busy || !handlePattern.test(modHandle.trim())}
+          <Button fill compact variant="secondary" label="Block" disabled={!online || busy || !handlePattern.test(cleanHandle)}
             onPress={() => void runModeration('block')} />
-          <Button fill compact variant="quiet" label="Unblock" disabled={!online || busy || !handlePattern.test(modHandle.trim())}
+          <Button fill compact variant="quiet" label="Unblock" disabled={!online || busy || !handlePattern.test(cleanHandle)}
             onPress={() => void runModeration('unblock')} />
         </View>
         <Button compact variant="quiet" label={profile?.privacyEnabled ? 'Turn privacy mode off' : 'Turn privacy mode on'}
@@ -256,6 +285,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.raised, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.brass, flexShrink: 0,
   },
   rankText: { color: colors.gold, fontFamily: fonts.label, fontSize: 10, letterSpacing: 0.4, includeFontPadding: false },
+  offlinePill: {
+    paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4,
+    backgroundColor: colors.panel, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace, flexShrink: 0,
+  },
+  offlineText: { color: colors.muted, fontFamily: fonts.label, fontSize: 10, letterSpacing: 0.4, includeFontPadding: false },
   xpTrack: { height: 3, borderRadius: 2, backgroundColor: colors.obsidian, overflow: 'hidden' },
   xpFill: { height: '100%', backgroundColor: colors.gold },
   right: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },

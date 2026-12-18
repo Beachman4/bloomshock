@@ -8,7 +8,7 @@ import { commerceTables } from './commerce.js';
 import { replayExportTables } from './replay-exports.js';
 import type { Definition } from './definition.js';
 
-export type { Json } from './definition.js';
+export type { Json, OAuthProvider } from './definition.js';
 export * from './core.js';
 export * from './garden.js';
 export * from './launch.js';

@@ -34,8 +34,7 @@ function oneLink(artifact?: InstallArtifact, code?: string) {
 
 export function installLink(artifact?: InstallArtifact, code?: string) {
   return oneLink(artifact, code) ?? (
-    artifact === 'dare' ? 'https://bloomshock.the9grounds.com/get'
-      : artifact === 'invite' && code ? '/get?invite=' + encodeURIComponent(code) : '/get'
+    artifact === 'invite' && code ? '/get?invite=' + encodeURIComponent(code) : '/get'
   );
 }
 

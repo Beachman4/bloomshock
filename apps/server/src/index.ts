@@ -11,6 +11,8 @@ import type { AppDeps } from './runtime.js';
 import { MemoryStore, PostgresStore } from './store/index.js';
 import { migrate } from './store/migrate.js';
 import { dispatchPush, pushInput } from './services/push.js';
+import { createOAuthVerifier } from './services/oauth-verify.js';
+import { createPostHogClient } from './services/posthog.js';
 import { createR2ReplayStore } from './services/replay-r2.js';
 import { createReplayRenderer } from './services/replay-renderer.js';
 import { bootstrapSeasonOne, rollDueSeasons } from './services/seasons.js';
@@ -26,7 +28,8 @@ const pool = config.databaseUrl ? new pg.Pool({ connectionString: config.databas
   connectionTimeoutMillis: 5_000, idleTimeoutMillis: 30_000, idle_in_transaction_session_timeout: 30_000,
   statement_timeout: 30_000,
 }) : undefined;
-const store = pool ? new PostgresStore(pool) : new MemoryStore();
+const posthog = createPostHogClient(config, clock);
+const store = pool ? new PostgresStore(pool, 3, posthog) : new MemoryStore(posthog);
 let lastRedisWarning = -Infinity;
 function logRedisError(error: Error) {
   const now = clock.now();
@@ -37,7 +40,8 @@ function logRedisError(error: Error) {
 const messaging = config.redisUrl ? redisAdapters(config.redisUrl, logRedisError) : undefined;
 const replayObjectStore = config.replayR2 ? createR2ReplayStore(config.replayR2) : undefined;
 const deps: AppDeps = {
-  config, clock, store, asnResolver,
+  config, clock, store, asnResolver, posthog,
+  oauthVerifier: createOAuthVerifier(config, clock),
   replayRenderer: createReplayRenderer(config, replayObjectStore),
   ...(replayObjectStore ? { replayObjectStore } : {}),
   ids: { next: randomUUID },
@@ -64,7 +68,7 @@ function close(): Promise<void> {
       try {
         await deps.queue.close?.();
       } finally {
-        await Promise.all([deps.notifier.close?.(), pool?.end()]);
+        await Promise.all([deps.notifier.close?.(), pool?.end(), posthog.close()]);
       }
     }
   })();

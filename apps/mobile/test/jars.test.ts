@@ -221,8 +221,8 @@ describe('shatter card', () => {
 
   it('sends the link on every path, with or without the picture', () => {
     const message = shatterMessage({ name: 'Brinewick', shatterPercent: 45, dareCode: 'abc' });
-    expect(message.split('\n').at(-1)).toBe('https://bloomshock.the9grounds.com/h/abc');
-    expect(dareUrl('abc')).toBe('https://bloomshock.the9grounds.com/h/abc');
+    expect(message.split('\n').at(-1)).toBe('https://bloomshock.app/h/abc');
+    expect(dareUrl('abc')).toBe('https://bloomshock.app/h/abc');
     const image = { uri: 'file:///card.png', contentUri: 'content://card' };
     expect(planShare('android', message, image, true)).toEqual({ via: 'native', message, contentUri: 'content://card' });
     expect(planShare('android', message, image, false)).toEqual({ via: 'system', content: { message } });

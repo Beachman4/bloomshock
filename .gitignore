@@ -55,3 +55,5 @@ desktop.ini
 # Local tool state
 .claude/settings.local.json
 .firebase/
+
+__pycache__/

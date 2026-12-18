@@ -276,13 +276,27 @@ export function requestAccountDeletion(data: AccountDeletionRequest) {
   });
 }
 
+function trustedOrigin(raw: string | undefined) {
+  const value = raw?.trim();
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password
+      ? url.origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function safeMediaUrl(value: string | undefined) {
   if (!value) return undefined;
   try {
     const url = new URL(value, location.origin);
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) return undefined;
     const api = new URL(apiUrl('/'), location.origin);
-    return ['http:', 'https:'].includes(url.protocol) && [location.origin, api.origin].includes(url.origin)
-      ? url.href : undefined;
+    const replayMedia = trustedOrigin(import.meta.env.VITE_REPLAY_MEDIA_BASE_URL);
+    const allowed = [location.origin, api.origin, ...(replayMedia ? [replayMedia] : [])];
+    return allowed.includes(url.origin) ? url.href : undefined;
   } catch {
     return undefined;
   }

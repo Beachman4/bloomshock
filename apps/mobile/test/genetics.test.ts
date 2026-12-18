@@ -5,6 +5,7 @@ import { claimableGoals, decodeHerbarium } from '../src/almanac/herbarium';
 import { cascadeFrame, chainCount, overchargeThreshold, planCascade, weatherCircuit } from '../src/conservatory/cascade';
 import { markSeenReveal, parseSeenReveals, pendingGeneReveal, type Revealable } from '../src/conservatory/gene-reveal';
 import { oddsSummary, richOddsPops, type JarOdds } from '../src/conservatory/jar-odds';
+import { eligibleGraftPartners } from '../src/conservatory/view';
 import { mysteryBulbTiers } from '../src/daily/controller';
 import { geneFields } from '../src/game/server-sync';
 import { spriteKey, spriteSources } from '../src/renderer/scene';
@@ -108,12 +109,33 @@ describe('Ghost fragility in the odds HUD', () => {
     expect(oddsSummary(odds, cell => 'Bed ' + (cell + 1))).toBe('Bed 1 35% (Ghost +10) · Bed 2 25%');
   });
 
-  it('keeps the inspect sheet honest: Ghost note, tap Harvest and Swipe-to-Harvest side by side', () => {
+  it('keeps the inspect sheet honest: Ghost note, sterile graft guard, tap Harvest and Swipe-to-Harvest side by side', () => {
     const details = source('conservatory/Details.tsx');
     expect(details).toContain('ghostFragilityNote');
+    expect(details).toContain('ghostSterileNote');
+    expect(details).toContain('disabled={locked || sterileGhost}');
+    expect(details).toContain('eligibleGraftPartners(');
+    expect(details).not.toMatch(/(?<!\$)\{sunGlyph\}|\$\{sunGlyph\}(?! Suncoins and a ✦ Trophy)/);
+    expect(details).not.toContain('☀');
+    expect(details).toContain('<CurrencyGlyph kind="suncoins" />');
     expect(details).toContain('<SwipeToHarvest');
     expect(details).toContain('<HarvestHold');
+    expect(source('conservatory/ConservatoryScreen.tsx')).not.toContain('☀');
     expect(source('conservatory/SwipeToHarvest.tsx')).toContain("accessibilityActions={enabled ? [{ name: 'activate', label: 'Harvest' }]");
+  });
+
+  it('excludes sterile Ghost plants, self, supports, committed and still-growing plants from graft partners', () => {
+    const now = 5_000;
+    const plants = [
+      { plantId: 'self', kind: 'flora' as const, state: 'GROWING' as const, readyAtMs: 1_000 },
+      { plantId: 'ghost', kind: 'flora' as const, state: 'GROWING' as const, readyAtMs: 1_000, gene: 'ghost' as const },
+      { plantId: 'moon', kind: 'flora' as const, state: 'GROWING' as const, readyAtMs: 1_000, gene: 'half_moon' as const },
+      { plantId: 'titan', kind: 'titan' as const, state: 'LOCKED' as const, readyAtMs: 5_000 },
+      { plantId: 'warming', kind: 'flora' as const, state: 'GROWING' as const, readyAtMs: 6_000 },
+      { plantId: 'raided', kind: 'flora' as const, state: 'COMMITTED' as const, readyAtMs: 1_000 },
+      { plantId: 'reed', kind: 'copper_reed' as const, state: 'GROWING' as const, readyAtMs: 1_000 },
+    ];
+    expect(eligibleGraftPartners(plants, 'self', now).map(plant => plant.plantId)).toEqual(['moon', 'titan']);
   });
 });
 

@@ -5,6 +5,7 @@ import type { GenePattern, GeneVariant, Plant } from '@bloomshock/engine';
 import type { AppDeps } from '../runtime.js';
 import type { AccountsRow, GeneSource, HerbariumEntriesRow, PlantsRow, Reader, SeedInventoryRow, Transaction, TrophiesRow } from '../store/index.js';
 import { publicHandle } from './moderation.js';
+import { deferPostHog } from './posthog.js';
 import { raidFruit } from './raid-state.js';
 
 export interface GeneFields {
@@ -93,13 +94,30 @@ export async function trophyProvenance(tx: Transaction, account: AccountsRow, ro
 export async function recordHerbarium(tx: Transaction, deps: AppDeps, account: AccountsRow, row: PlantsRow,
   terminal: 'harvest' | 'preserve', trophy: Pick<TrophiesRow, 'id' | 'appraisal'> | null, now: number) {
   if (!row.gene || !row.gene_source || (row.kind !== 'flora' && row.kind !== 'titan')) return null;
-  return tx.insertIfAbsent('herbarium_entries', {
+  const inserted = await tx.insertIfAbsent('herbarium_entries', {
     id: deps.ids.next(), account_id: account.id, plant_id: row.id, trophy_id: trophy?.id ?? null, species_id: row.species_id,
     art_id: row.kind === 'titan' ? 'starfruit_titan' : canonicalArtIdV1(row.species_id, row.rarity), rarity: row.rarity,
     gene: row.gene, gene_pattern: row.gene === 'half_moon' ? row.gene_pattern ?? 0 : null, gene_source: row.gene_source,
     terminal, weight_grams: row.weight_grams, storms_survived: Math.min(5, row.strikes.length),
     peak_shatter_pp: row.peak_shatter_pp, appraisal: trophy?.appraisal ?? 0, recorded_at: now,
   });
+  if (inserted) {
+    deferPostHog(tx, {
+      distinct_id: account.id,
+      event: 'herbarium_recorded',
+      timestamp: new Date(now).toISOString(),
+      properties: {
+        gene: inserted.gene,
+        gene_source: inserted.gene_source,
+        terminal: inserted.terminal,
+        rarity: inserted.rarity,
+        species_id: inserted.species_id,
+        storms_survived: inserted.storms_survived,
+        peak_shatter_pp: inserted.peak_shatter_pp,
+      },
+    });
+  }
+  return inserted;
 }
 
 type Entry = Pick<HerbariumEntriesRow, 'gene' | 'gene_pattern' | 'gene_source' | 'species_id' | 'rarity' | 'storms_survived'>;

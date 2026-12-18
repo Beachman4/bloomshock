@@ -1,4 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import config from '../vite.config';
 
@@ -38,4 +42,28 @@ it('keeps the static replay card without any MP4 metadata', () => {
   expect(html).toContain('name="twitter:card" content="summary_large_image"');
   expect(html).not.toMatch(/og:video|video\.other|\.mp4|__BLOOMSHOCK_CODE__/);
   expect(read('daily.html')).toContain('Five storms in 30 seconds');
+});
+
+it('extends nginx media-src with a validated VITE_REPLAY_MEDIA_BASE_URL origin and rejects invalid ones', () => {
+  const script = fileURLToPath(new URL('../scripts/configure-nginx.mjs', import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), 'bloomshock-nginx-'));
+  const out = join(dir, 'web.conf');
+  try {
+    execFileSync(process.execPath, [script, out], {
+      env: { ...process.env, VITE_API_BASE_URL: 'https://bloomshock.the9grounds.com', VITE_REPLAY_MEDIA_BASE_URL: 'https://replays.bloomshock.app/replays/' },
+    });
+    const rendered = readFileSync(out, 'utf8');
+    expect(rendered).toContain("media-src 'self' https://bloomshock.the9grounds.com https://replays.bloomshock.app;");
+    expect(rendered).toContain("img-src 'self' https://bloomshock.the9grounds.com;");
+    expect(rendered).toContain("connect-src 'self' https://bloomshock.the9grounds.com;");
+
+    for (const invalid of ['https://user:pass@replays.bloomshock.app', 'ftp://replays.bloomshock.app', '//replays.bloomshock.app', 'https://replays.bloomshock.app;evil']) {
+      expect(() => execFileSync(process.execPath, [script, out], {
+        env: { ...process.env, VITE_API_BASE_URL: '', VITE_REPLAY_MEDIA_BASE_URL: invalid },
+        stdio: 'pipe',
+      })).toThrow();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

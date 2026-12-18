@@ -68,7 +68,7 @@ it('links to configured stores and preserves the Google Play campaign referrer',
   vi.stubEnv('VITE_ONELINK_URL', 'https://example.onelink.me/template');
   render(<App path="/get" />);
 
-  expect(screen.getByText('Join Android Early Access on Google Play.')).toBeTruthy();
+  expect(screen.getByText('Download Bloomshock on Google Play or the App Store.')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Get it on Google Play' }).getAttribute('href')).toBe(playStore);
   expect(screen.getByRole('link', { name: 'Download on the App Store' }).getAttribute('href')).toBe(appStore);
   expect(screen.getByRole('link', { name: 'Play Daily Storm' }).getAttribute('href')).toBe(dailyLink());
@@ -94,7 +94,7 @@ it('keeps browser practice available when store destinations are unset or invali
   render(<App path="/get" />);
 
   expect(screen.getByRole('heading', { name: 'Get Bloomshock' })).toBeTruthy();
-  expect(screen.getByText(/Android Early Access/)).toBeTruthy();
+  expect(screen.getByText('Play the Daily Storm in your browser while Bloomshock gets ready for the app stores.')).toBeTruthy();
   expect(screen.getByRole('main').querySelector('a[href^="http"]')).toBeNull();
   expect(screen.getByRole('link', { name: 'Play Daily Storm' }).getAttribute('href')).toBe(dailyLink());
 });
@@ -108,6 +108,7 @@ it('describes Android install referrer attribution in the privacy policy', () =>
   expect(main.textContent).toContain('Google Play Integrity');
   expect(main.textContent).toContain('IP address or country information derived from it');
   expect(main.textContent).toContain('Personal data is purged within 30 days');
+  expect(main.textContent).toContain('PostHog, Inc.');
   expect(main.textContent).toContain('not directed to children under 13');
   expect(main.textContent).not.toContain('AppsFlyer');
 });
@@ -124,7 +125,7 @@ it.each([
     expect(main.textContent).toContain(subject);
   }
   expect(main.textContent).toContain(path === '/privacy' ? 'Analytics' : 'analytics');
-  expect(main.textContent).toContain('Settings (gear icon) → Account and legal → Delete account');
+  expect(main.textContent).toContain('Gardener Profile (top-left) → Settings → Account and legal → Delete account');
   expect(main.querySelector('a[href="/delete-account"]')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Delete account' }).getAttribute('href')).toBe('/delete-account');
   expect(screen.getByRole('contentinfo').querySelector('a[href="mailto:support@the9grounds.com"]')).toBeTruthy();
@@ -141,7 +142,7 @@ it.each([
   vi.stubGlobal('fetch', fetch);
   render(<App path="/delete-account" />);
 
-  expect(screen.getByText('Settings (gear icon) → Account and legal → Delete account')).toBeTruthy();
+  expect(screen.getByText('Gardener Profile (top-left) → Settings → Account and legal → Delete account')).toBeTruthy();
   expect(screen.getByRole('main').textContent).toContain('Personal data is purged within 30 days.');
   expect(screen.getByRole('main').textContent).toContain('de-identified records for purchase audits');
   fireEvent.change(screen.getByLabelText(/contact email/i), { target: { value: 'player@example.com' } });

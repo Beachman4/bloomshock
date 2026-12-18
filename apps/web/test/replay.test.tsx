@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { canonicalArtIdV1, SPECIES_ART_V1, type Rarity } from '@bloomshock/engine';
 import { validateAnonymousWebEvent } from '@bloomshock/telemetry';
+import { safeMediaUrl } from '../src/api';
 import { App } from '../src/app';
 import { art, specimenArt } from '../src/art';
 import { json } from './setup';
@@ -147,4 +148,20 @@ it('keeps a real 404 as a missing replay', async () => {
   setup(new Response('<h1>Not found</h1>', { status: 404, headers: { 'Content-Type': 'text/html' } }));
   expect(await screen.findByRole('heading', { name: 'Replay not found' })).toBeTruthy();
   expect(screen.queryByText('Sample specimen')).toBeNull();
+});
+
+it('allows replay media from configured R2 origins and rejects untrusted or credentialed URLs', () => {
+  vi.stubEnv('VITE_REPLAY_MEDIA_BASE_URL', 'https://replays.bloomshock.app/replays/');
+  expect(safeMediaUrl('https://replays.bloomshock.app/replays/w42.mp4')).toBe('https://replays.bloomshock.app/replays/w42.mp4');
+  expect(safeMediaUrl('/media/replays/w42.mp4')).toBe(location.origin + '/media/replays/w42.mp4');
+  expect(safeMediaUrl('https://evil.example/replays/w42.mp4')).toBeUndefined();
+  expect(safeMediaUrl('https://replays.bloomshock.app.evil.example/replays/w42.mp4')).toBeUndefined();
+  expect(safeMediaUrl('https://user:pass@replays.bloomshock.app/replays/w42.mp4')).toBeUndefined();
+  expect(safeMediaUrl('javascript:alert(1)')).toBeUndefined();
+
+  vi.stubEnv('VITE_REPLAY_MEDIA_BASE_URL', 'https://user:pass@replays.bloomshock.app');
+  expect(safeMediaUrl('https://replays.bloomshock.app/replays/w42.mp4')).toBeUndefined();
+
+  vi.stubEnv('VITE_REPLAY_MEDIA_BASE_URL', 'ftp://replays.bloomshock.app');
+  expect(safeMediaUrl('ftp://replays.bloomshock.app/w42.mp4')).toBeUndefined();
 });
