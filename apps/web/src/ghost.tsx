@@ -76,11 +76,15 @@ export function usePracticeStorm(day: number, code: string | undefined) {
 export function GhostIntro({ storm, start }: { storm: PracticeStorm | undefined; start: (fast: boolean) => void }) {
   return <div className="daily-start">
     <section>
-      <p className="kicker">{ghostSeconds}-second Ghost Dare</p>
+      <p className="kicker">{ghostSeconds}-second push-your-luck storm</p>
       <h2>{storm ? 'Can you beat ' + storm.opponent.name + '?' : 'Daily Storm'}</h2>
       {storm?.pending && <p>Your friend’s storm is still active. Play yesterday’s storm against the Par Ghost.</p>}
-      <p>The plants are in place. You have {config.decisionSeconds / ghostSpeed} seconds to harvest before each of {config.stormCount} storms. The rest hold.</p>
-      <p className="subtle">Your decisions count, even when the weather turns on you.</p>
+      <p>Five storms hit the garden one after another. Before each strike, decide which plants to cash out safely and which ones to risk.</p>
+      <ol className="how-to-list">
+        <li><strong>Hold (default):</strong> leave a plant in the soil. If it survives the strike, it mutates and its value (✦) climbs. If it shatters, you get 0.</li>
+        <li><strong>Harvest:</strong> tap Harvest before the timer runs out to bank that plant’s current ✦ safely.</li>
+        <li><strong>Two ways to play:</strong> <em>Start Ghost Dare</em> uses the pre-built board on the right (30s, {config.decisionSeconds / ghostSpeed}s per decision). <em>Start practice</em> gives you {config.placementSeconds}s to place your own plants and storm tools first.</li>
+      </ol>
       <div className="button-row">
         <button className="button primary" disabled={!storm} onClick={() => start(true)}>Start Ghost Dare</button>
         <button className="button secondary" disabled={!storm} onClick={() => start(false)}>

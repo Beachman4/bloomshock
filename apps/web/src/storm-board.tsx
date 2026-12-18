@@ -79,7 +79,7 @@ export function Forecast({ forecast, attempt, current }: {
   }, [board, forecast, placement, storms]);
 
   return <section className="forecast" aria-labelledby="forecast-title">
-    <div className="compact-heading"><h3 id="forecast-title">Storm forecast</h3><span>Letters show where the wind comes from</span></div>
+    <div className="compact-heading"><h3 id="forecast-title">Storm forecast</h3><span>Shatter % if you hold (N/E/S/W = wind)</span></div>
     <table>
       <caption className="sr-only">Chance each plant shatters in each of the five storms if you hold it</caption>
       <thead><tr><th scope="col"><span className="sr-only">Bed</span></th>

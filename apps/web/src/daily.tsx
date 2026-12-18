@@ -1,15 +1,23 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import {
-  advanceDailyStorm, DAILY_STORM, dailyStormClientView, dailyStormTray,
-  decideDailyStorm, EngineError, isFlora, pieceCell, revealDailyStorm, submitDailyStormPlacement,
-  updateDailyStormPlacement, WEATHER, type DailyStormAttempt, type StormDecision, type TrayPlacement, type Wind,
+  advanceDailyStorm, CURRENCIES, DAILY_STORM, dailyStormClientView, dailyStormTray,
+  decideDailyStorm, EngineError, isFlora, pieceCell, plantAppraisal, revealDailyStorm, submitDailyStormPlacement,
+  updateDailyStormPlacement, WEATHER, type DailyStormAttempt, type StormDecision, type TrayKind, type TrayPlacement, type Wind,
 } from '@bloomshock/engine';
 import { GhostIntro, ghostSpeed, usePracticeStorm, type Opponent } from './ghost';
 import { art, label, pieceArt, pieceLabel, reactionLabel } from './art';
 import { dailyLink, today } from './links';
 import { BoardView, Forecast, windName } from './storm-board';
-import { bedName, StormEvents, StormResult } from './storm-results';
+import { bedName, number, StormEvents, StormResult } from './storm-results';
 import { Header, PageMessage } from './ui';
+
+const pieceHelp: Record<TrayKind, string> = {
+  flora: 'Plant (1 bed). Survives storms to build points.',
+  titan: 'Giant plant (2×2 beds). Huge payout, needs 4 clear beds.',
+  canopy: 'Tool. Blocks the first storm strike on its bed.',
+  copper_reed: 'Tool. Pick N/E/S/W first to send lightning into that neighbor bed.',
+  mist_fern: 'Tool. Wets nearby beds so lightning triggers Conducted.',
+};
 
 const config = DAILY_STORM;
 const ms = 1_000;
@@ -215,7 +223,8 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
         })}
       </div>
       <div className="placement-actions">
-        {selectedKind && <span>{pieceLabel[selectedKind]}</span>}
+        {selectedKind ? <span className="piece-help"><strong>{pieceLabel[selectedKind]}:</strong> {pieceHelp[selectedKind]}</span>
+          : <span className="subtle">Tap a plant or tool below, then tap an empty bed on the board (or drag it).</span>}
         {selectedKind === 'copper_reed' && <div className="redirect" role="group" aria-label="Reed direction">
           {WEATHER.winds.map(wind => <button key={wind} aria-pressed={redirect === wind} aria-label={'Point ' + windName[wind]}
             onClick={() => chooseWind(wind)}>{wind}</button>)}
@@ -231,9 +240,10 @@ function PracticeRun({ initial, dayNumber, referral, restart }: {
         const cell = pieceCell(piece);
         const threat = threats.get(cell);
         const reaction = threat?.reaction.id;
+        const value = number(plantAppraisal(piece.plant));
         return <div key={cell} className="decision-cell" role="group" aria-label={bedName(cell)}>
-          <div><strong>{bedName(cell)}</strong> <span className={threat?.shatterPercent ? 'danger' : 'subtle'}>{threat?.shatterPercent ?? 0}%</span></div>
-          <small>{reaction ? reactionLabel(reaction) : threat ? 'No reaction' : 'No strike'}</small>
+          <div><strong>{bedName(cell)}</strong> <span className="decision-value">{value} {CURRENCIES.appraisal.glyph}</span> <span className={threat?.shatterPercent ? 'danger' : 'subtle'}>{threat?.shatterPercent ?? 0}% risk</span></div>
+          <small>{reaction ? 'Next: ' + reactionLabel(reaction) : threat ? 'Normal strike' : 'Safe this storm'}</small>
           <div className="decision-buttons">
             {(['harvest', 'hold'] as const).map(choice => <button key={choice} aria-pressed={view.pending[cell] === choice}
               onClick={() => decide(cell, choice)}>{label(choice)}</button>)}

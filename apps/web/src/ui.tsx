@@ -54,29 +54,29 @@ export function PlantPlate({ species, caption, className = '' }: { species: stri
 }
 
 const homeSpecimens = [
-  { id: 'pearlstorm', name: 'Pearlstorm', rarity: 'Prismatic', note: 'Crown-jewel prism bloom' },
-  { id: 'starfruit_titan', name: 'Starfruit Titan', rarity: 'Mythic', note: 'Roof-breaking giant' },
-  { id: 'fulmen_coil', name: 'Fulmen Coil', rarity: 'Mythic', note: 'Double-arc conductor' },
-  { id: 'night_sail', name: 'Night Sail', rarity: 'Mythic', note: 'Turns storm wind clockwise' },
-  { id: 'red_maw', name: 'Red Maw', rarity: 'Epic', note: 'High-stakes predator bloom' },
-  { id: 'ferric_lantern', name: 'Ferric Lantern', rarity: 'Epic', note: 'Iron-veined storm lure' },
+  { id: 'pearlstorm', name: 'Pearlstorm', rarity: 'Prismatic', note: 'Rarest bloom in the glasshouse' },
+  { id: 'starfruit_titan', name: 'Starfruit Titan', rarity: 'Mythic', note: 'Takes 4 beds, can pass 250 kg' },
+  { id: 'fulmen_coil', name: 'Fulmen Coil', rarity: 'Mythic', note: 'Splits lightning into two arcs' },
+  { id: 'night_sail', name: 'Night Sail', rarity: 'Mythic', note: 'Turns the storm wind clockwise' },
+  { id: 'red_maw', name: 'Red Maw', rarity: 'Epic', note: 'High base value, risky to hold' },
+  { id: 'ferric_lantern', name: 'Ferric Lantern', rarity: 'Epic', note: 'Pulls charges into nearby beds' },
   { id: 'stormvein_orchid', name: 'Stormvein Orchid', rarity: 'Rare', note: 'Jumps lightning diagonally' },
-  { id: 'blackglass_thistle', name: 'Blackglass Thistle', rarity: 'Rare', note: 'Stops frost along its row' },
-  { id: 'undertow_bell', name: 'Undertow Bell', rarity: 'Rare', note: 'Deep-rain tide multiplier' },
-  { id: 'rainspoon', name: 'Rainspoon', rarity: 'Common', note: 'Draws nearby lightning arcs' },
-  { id: 'brinewick', name: 'Brinewick', rarity: 'Common', note: 'Salt-charged starter stalk' },
-  { id: 'gutter_umbel', name: 'Gutter Umbel', rarity: 'Common', note: 'Shelters downwind beds' },
-  { id: 'sootlace_crozier', name: 'Sootlace Crozier', rarity: 'Common', note: 'Ash-fed hardy fern' },
+  { id: 'blackglass_thistle', name: 'Blackglass Thistle', rarity: 'Rare', note: 'Blocks frost down its row' },
+  { id: 'undertow_bell', name: 'Undertow Bell', rarity: 'Rare', note: 'Pays out big after heavy rain' },
+  { id: 'rainspoon', name: 'Rainspoon', rarity: 'Common', note: 'Draws nearby lightning onto itself' },
+  { id: 'brinewick', name: 'Brinewick', rarity: 'Common', note: 'Starter plant that likes rain' },
+  { id: 'gutter_umbel', name: 'Gutter Umbel', rarity: 'Common', note: 'Shields the bed downwind' },
+  { id: 'sootlace_crozier', name: 'Sootlace Crozier', rarity: 'Common', note: 'Cheap starter fern for early chains' },
 ] as const;
 
 const homeMutations = [
-  { id: 'conducted', name: 'Conducted', note: 'Rain + Lightning · high voltage, high shatter risk' },
-  { id: 'overload', name: 'Overload', note: 'Chained surge across adjacent conductive beds' },
-  { id: 'short_circuit', name: 'Short Circuit', note: 'Wild arc jump that spikes harvest value' },
-  { id: 'black_ice', name: 'Black Ice', note: 'Rain + Frost · crystalline multiplier glaze' },
-  { id: 'fracture', name: 'Fracture', note: 'Frost + Lightning · brittle glass-shatter gamble' },
-  { id: 'glasswort', name: 'Glasswort', note: 'Hardened prism shell built for deep holds' },
-  { id: 'eclipse', name: 'Eclipse', note: 'Rare dark-sky event · massive final-strike payout' },
+  { id: 'conducted', name: 'Conducted', note: 'Rain + Lightning. Big payout jump, real shatter risk.' },
+  { id: 'overload', name: 'Overload', note: 'Chains lightning across conductive beds next door.' },
+  { id: 'short_circuit', name: 'Short Circuit', note: 'Jumps an arc onto a neighbor for a sudden value spike.' },
+  { id: 'black_ice', name: 'Black Ice', note: 'Rain + Frost. Freezes a clean multiplier onto the bloom.' },
+  { id: 'fracture', name: 'Fracture', note: 'Frost + Lightning. Brittle gamble with big upside.' },
+  { id: 'glasswort', name: 'Glasswort', note: 'Grows a glass shell that absorbs one shatter.' },
+  { id: 'eclipse', name: 'Eclipse', note: 'Rare dark sky that multiplies everything on the board.' },
 ] as const;
 
 const homeCompanions = [
@@ -99,22 +99,22 @@ export function Home() {
     <main>
       <section className="hero wrap">
         <div className="hero-copy">
-          <p className="kicker">A garden game with teeth</p>
-          <h1>Read the storm.<br />Build the chain.</h1>
-          <p className="hero-line">Harvest before it shatters or a rival takes a cut.</p>
-          <p>Plant strange flowers and let the weather mutate them. Harvest now, or risk one more storm?</p>
+          <p className="kicker">Grow giant flowers in bad weather</p>
+          <h1>Read the storm.<br />Harvest in time.</h1>
+          <p className="hero-line">Let lightning and frost mutate your flowers for bigger payouts.</p>
+          <p>Cash out while they are whole, or risk one more strike before the glass breaks or a rival raids your bed.</p>
           <div className="hero-stats" aria-label="Launch content">
-            <span><strong>13</strong> Mutant Plants</span>
+            <span><strong>13</strong> Plants</span>
             <span><strong>7</strong> Storm Mutations</span>
             <span><strong>12</strong> Companions</span>
           </div>
           <a className="button primary" href={dailyLink()}>Play Daily Storm <span aria-hidden="true">↗</span></a>
-          <small>30-second Ghost Dare or full {DAILY_STORM.totalSeconds}-second practice in your browser</small>
+          <small>Try a 30-second storm or {DAILY_STORM.totalSeconds}-second full board practice in your browser</small>
         </div>
-        <PlantPlate species="stormvein_orchid" caption="Stormvein Orchid · Rare specimen" className="hero-plate" />
+        <PlantPlate species="stormvein_orchid" caption="Stormvein Orchid · Rare" className="hero-plate" />
       </section>
       <section id="specimens" className="showcase wrap">
-        <div className="section-title"><h2>The Glasshouse Roster</h2><p>13 illustrated Season 1 specimens across 5 rarity tiers.</p></div>
+        <div className="section-title"><h2>Plants in the Glasshouse</h2><p>13 plants you can grow right now, from Common to Prismatic.</p></div>
         <div className="specimen-grid">
           {homeSpecimens.map(item => (
             <figure key={item.id} className={'plant-plate rarity-' + item.rarity.toLowerCase()}>
@@ -132,7 +132,7 @@ export function Home() {
         </div>
       </section>
       <section id="mutations" className="showcase wrap">
-        <div className="section-title"><h2>7 Weather Mutations</h2><p>Stack storms to multiply value — push one strike too far and the specimen shatters.</p></div>
+        <div className="section-title"><h2>7 Weather Mutations</h2><p>Stack storms on a plant to raise its payout. Push one strike too far and it shatters.</p></div>
         <div className="mutation-grid">
           {homeMutations.map(item => (
             <article key={item.id} className="mutation-card">
@@ -143,7 +143,7 @@ export function Home() {
         </div>
       </section>
       <section id="companions" className="showcase wrap">
-        <div className="section-title"><h2>12 Hatchery Companions</h2><p>Four botanical beast families that guard beds, boost harvests, and tilt storm odds.</p></div>
+        <div className="section-title"><h2>12 Companions</h2><p>Hatch critters from four families to guard your beds and boost harvests.</p></div>
         <div className="companion-grid">
           {homeCompanions.map(item => (
             <figure key={item.id} className="companion-card">
@@ -211,14 +211,14 @@ export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
     <h2>6. Service providers and third-party disclosures</h2>
     <p>We share information only with service providers and platform partners necessary to operate Bloomshock, subject to contractual or platform privacy protections:</p>
     <ul>
-      <li><strong>Google LLC</strong> — Google AdMob (rewarded ads &amp; UMP consent), Google Firebase Cloud Messaging (push notifications), Google Play Services, Google Play Install Referrer, and Google Play Integrity (<a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>).</li>
-      <li><strong>RevenueCat, Inc.</strong> — in-app purchase receipt verification and subscription management (<a href="https://www.revenuecat.com/privacy" target="_blank" rel="noopener noreferrer">RevenueCat Privacy Policy</a>).</li>
-      <li><strong>Cloudflare, Inc. &amp; infrastructure hosting providers</strong> — DNS, TLS security, DDoS protection, server hosting, and database storage.</li>
-      <li><strong>Legal &amp; safety disclosures</strong> — where required by law, subpoena, or to protect players, enforce our Terms, or prevent fraud.</li>
+      <li><strong>Google LLC:</strong> Google AdMob (rewarded ads &amp; UMP consent), Google Firebase Cloud Messaging (push notifications), Google Play Services, Google Play Install Referrer, and Google Play Integrity (<a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>).</li>
+      <li><strong>RevenueCat, Inc.:</strong> in-app purchase receipt verification and subscription management (<a href="https://www.revenuecat.com/privacy" target="_blank" rel="noopener noreferrer">RevenueCat Privacy Policy</a>).</li>
+      <li><strong>Cloudflare, Inc. &amp; infrastructure hosting providers:</strong> DNS, TLS security, DDoS protection, server hosting, and database storage.</li>
+      <li><strong>Legal &amp; safety disclosures:</strong> where required by law, subpoena, or to protect players, enforce our Terms, or prevent fraud.</li>
     </ul>
 
     <h2>7. Data security</h2>
-    <p>We use technical and organizational safeguards—including HTTPS/TLS encryption in transit, signed tokens, access controls, and rate limiting—to protect personal information. No method of electronic transmission or storage is completely secure, and we cannot guarantee absolute security.</p>
+    <p>We use technical and organizational safeguards (including HTTPS/TLS encryption in transit, signed tokens, access controls, and rate limiting) to protect personal information. No method of electronic transmission or storage is completely secure, and we cannot guarantee absolute security.</p>
 
     <h2 id="account-deletion">8. Retention and account deletion</h2>
     <p>We retain account and game data for as long as needed to operate your account. Retention for operational logs, telemetry, and support or moderation records depends on their purpose, such as diagnosing bugs, resolving disputes, or preventing repeat abuse. We may retain limited or de-identified records where necessary for purchase audits, chargebacks, tax/accounting, fraud prevention, security, or legal compliance. Apple and Google retain their own transaction records under their policies.</p>
@@ -232,7 +232,7 @@ export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
     <p><strong>California, Texas, and other U.S. state residents (CCPA/CPRA, Texas TDPSA, and similar laws):</strong> We do not sell your personal information for monetary compensation. Personalized advertising through Google AdMob may be considered “sharing” or “targeted advertising” under state privacy laws; you can opt out using the app’s UMP ad privacy options, your Android Advertising ID settings, or iOS ATT settings. Depending on your state, you may have the right to know/access, correct, or delete personal information, opt out of targeted advertising, and not be discriminated against for exercising your rights. If we decline a privacy request, you may appeal by emailing <a href={'mailto:' + contactEmail}>{contactEmail}</a> with the subject “Privacy Appeal.”</p>
 
     <h2>11. Changes to this policy and contact</h2>
-    <p>We may update this Privacy Policy as Bloomshock evolves. We will post the revised version here with an updated Effective Date and provide additional notice where required by law. For privacy questions, rights requests, or player safety reports, contact <strong>{companyName}</strong> at <a href={'mailto:' + contactEmail}>{contactEmail}</a>. We may request information needed to verify your identity before completing a request.</p>
+    <p>We may update this Privacy Policy as the game changes. We will post the revised version here with an updated Effective Date and provide additional notice where required by law. For privacy questions, rights requests, or player safety reports, contact <strong>{companyName}</strong> at <a href={'mailto:' + contactEmail}>{contactEmail}</a>. We may request information needed to verify your identity before completing a request.</p>
   </PageMessage>;
   return <PageMessage title="Terms of Service">
     <p><strong>Effective Date:</strong> {policyEffectiveDate}</p>
@@ -256,7 +256,7 @@ export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
     <p>You agree not to harass, threaten, or abuse other players; submit unlawful, hateful, obscene, or infringing handles or names; impersonate others; use bots, automation, modified clients, or exploits; or interfere with gameplay, purchases, ads, or rewards. We may remove content, restrict features, or suspend or terminate accounts that violate these Terms. If you choose a player handle, specimen discovery name, or share a replay, you grant {companyName} a non-exclusive, worldwide, royalty-free license to display and transmit that content as needed to operate and promote those in-game and shared features. Report abusive content to <a href={'mailto:' + contactEmail}>{contactEmail}</a>. We act on reports within 24 hours.</p>
 
     <h2>6. Intellectual property</h2>
-    <p>Bloomshock—including all software, code, artwork, plant and companion designs, audio, animations, text, graphics, and trademarks—is owned by {companyName} or its licensors and protected by copyright, trademark, and other intellectual property laws. Except for the limited license in Section 1, no rights are granted to you. You may not copy, modify, reverse engineer, decompile, or redistribute any part of Bloomshock except where expressly permitted by applicable law.</p>
+    <p>Bloomshock (including all software, code, artwork, plant and companion designs, audio, animations, text, graphics, and trademarks) is owned by {companyName} or its licensors and protected by copyright, trademark, and other intellectual property laws. Except for the limited license in Section 1, no rights are granted to you. You may not copy, modify, reverse engineer, decompile, or redistribute any part of Bloomshock except where expressly permitted by applicable law.</p>
 
     <h2>7. Account deletion and termination</h2>
     <p>You can delete your account anytime in <strong>{accountDeletionSteps}</strong> or <a href="/delete-account">request deletion on the web</a>. Deletion permanently ends access to your garden, progress, and virtual items. The <a href="/privacy#account-deletion">Privacy Policy</a> describes which limited records may be retained. We may suspend or discontinue Bloomshock (or any feature) or terminate accounts that violate these Terms.</p>
@@ -271,13 +271,13 @@ export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
     <p>To the extent permitted by law, you agree to defend, indemnify, and hold harmless {companyName} from any third-party claims, damages, liabilities, and reasonable legal fees arising out of your misuse of Bloomshock or your violation of these Terms or applicable law.</p>
 
     <h2>11. Governing law and disputes</h2>
-    <p>These Terms are governed by the laws of the <strong>State of Texas, USA</strong>, without regard to conflict-of-law rules. Any dispute arising out of or relating to these Terms or Bloomshock will be brought exclusively in the state or federal courts located in Texas, and you consent to personal jurisdiction there—except that if you live in a jurisdiction whose mandatory consumer laws entitle you to bring claims in your local courts or apply local consumer protections, those mandatory rights continue to apply.</p>
+    <p>These Terms are governed by the laws of the <strong>State of Texas, USA</strong>, without regard to conflict-of-law rules. Any dispute arising out of or relating to these Terms or Bloomshock will be brought exclusively in the state or federal courts located in Texas, and you consent to personal jurisdiction there, except that if you live in a jurisdiction whose mandatory consumer laws entitle you to bring claims in your local courts or apply local consumer protections, those mandatory rights continue to apply.</p>
 
     <h2>12. App Store and Google Play notice</h2>
     <p>These Terms are solely between you and {companyName}, not Apple Inc. or Google LLC. Neither Apple nor Google is responsible for Bloomshock, its content, maintenance, support, or any claims relating to your use of the app. If you download Bloomshock from Apple’s App Store, Apple and its subsidiaries are third-party beneficiaries of these Terms and may enforce them against you with respect to your iOS use.</p>
 
     <h2>13. Changes, severability, and contact</h2>
-    <p>We may update features, game balance, events, and these Terms as Bloomshock evolves. We will post revised Terms here with a new Effective Date and notify you of material changes where required by law. If any provision of these Terms is held unenforceable, the remaining provisions remain in full effect. These Terms and our <a href="/privacy">Privacy Policy</a> form the entire agreement between you and {companyName} regarding Bloomshock. Questions? Contact us at <a href={'mailto:' + contactEmail}>{contactEmail}</a>.</p>
+    <p>We may update features, game balance, events, and these Terms as the game changes. We will post revised Terms here with a new Effective Date and notify you of material changes where required by law. If any provision of these Terms is held unenforceable, the remaining provisions remain in full effect. These Terms and our <a href="/privacy">Privacy Policy</a> form the entire agreement between you and {companyName} regarding Bloomshock. For questions, email <a href={'mailto:' + contactEmail}>{contactEmail}</a>.</p>
   </PageMessage>;
 }
 

@@ -146,6 +146,12 @@ small { font-size: .86em; }
 .prose p + p { margin-top: 12px; }
 .prose ul { margin: 12px 0; padding-left: 22px; }
 .prose li + li { margin-top: 8px; }
+.how-to-list { margin: 14px 0 18px; padding: 12px 14px 12px 30px; border: 1px solid var(--trace); background: var(--panel); color: #ded4bf; font-size: .92rem; line-height: 1.45; }
+.how-to-list li + li { margin-top: 7px; }
+.how-to-list strong { color: var(--text); }
+.piece-help { font-size: .92rem; color: #ded4bf; }
+.piece-help strong { color: var(--copper); }
+.decision-value { color: var(--copper); font-weight: 600; margin-inline: 6px; }
 .prose .button { margin: 16px 8px 0 0; }
 .invite-code { font-family: monospace; overflow-wrap: anywhere; }
 .deletion-form { display: grid; gap: 8px; max-width: 480px; margin-top: 16px; }
