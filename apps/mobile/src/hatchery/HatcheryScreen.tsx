@@ -173,7 +173,13 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
           (fanfare === 'hatch_fanfare' || hatchCue([pull.rarity]) === fanfare)) + 1;
         pendingFanfare.current = { cue: fanfare, visibleAt };
         sound(['hatch_crack']);
-        if (fanfare === 'hatch_mythic') {
+        if (fanfare === 'hatch_prismatic') {
+          void impactAsync(ImpactFeedbackStyle.Heavy).catch(() => undefined);
+          revealHaptic.current = setTimeout(() => {
+            void impactAsync(ImpactFeedbackStyle.Heavy).catch(() => undefined);
+            haptic('success');
+          }, 360);
+        } else if (fanfare === 'hatch_mythic') {
           void impactAsync(ImpactFeedbackStyle.Heavy).catch(() => undefined);
           revealHaptic.current = setTimeout(() => haptic('success'), 400);
         } else haptic('strike');

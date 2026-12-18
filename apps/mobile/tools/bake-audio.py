@@ -70,11 +70,27 @@ RECIPES = {
     'ui_close': dict(layers=[L(gm('User_Interface_Menu', 'ui_menu_button_scroll_page_03.wav'), 0, 0.180)], fi=1, fo=30, mono=True),
     'shop_buy': dict(layers=[L(gm('Collectibles_Items_Powerup', 'coin_ring_gemstone_item_01.wav'), 0, 0.60)], fi=2, fo=150, mono=True),
     'harvest_coins': dict(layers=[L(kn('RPG Audio', 'Audio', 'handleCoins.ogg'), 0.04, 0.75)], fi=3, fo=120, mono=True),
+    'harvest_mythic': dict(layers=[
+        L(gm('Collectibles_Items_Powerup', 'coin_bag_ring_gemstone_item_03.wav'), 0, 0.43, db=-1.5),
+        L(gm('Miscellaneous', 'Bell', 'bell_med_ringing_01.wav'), 0, 1.72, db=-4.5, at=0.02),
+        L(gm('Collectibles_Items_Powerup', 'chime_bell_positive_ring_01.wav'), 0, 1.00, db=-3.5, at=0.07)], fi=2, fo=280),
+    'harvest_prismatic': dict(layers=[
+        L(gm('Collectibles_Items_Powerup', 'coin_bag_ring_gemstone_item_08.wav'), 0, 0.30, db=-1.0),
+        L(gm('Miscellaneous', 'Bell', 'bell_large_ringing_01.wav'), 0, 2.35, db=-4.0, at=0.01),
+        L(gm('Magic_Spells', 'chimes_magical_bells_05.wav'), 0, 2.20, db=-1.5, at=0.06, ratio=2 ** (2 / 12)),
+        L(gm('Magic_Spells', 'chimes_magic_bell_ding_4.wav'), 0, 1.27, db=-2.0, at=0.22),
+        L(gm('Magic_Spells', 'magic_shine_light_spell_03.wav'), 0, 1.80, db=-5.5, at=0.14)], fi=2, fo=380),
     'hatch_crack': dict(layers=[L(gm('Snow_Ice', 'ice_cracking_melting_06.wav'), 0, 0.55)], fi=3, fo=120, mono=True),
     'hatch_fanfare': dict(layers=[L(gm('Magic_Spells', 'magic_shine_light_spell_03.wav'), 0, 1.70)], fi=3, fo=300),
     'hatch_mythic': dict(layers=[
         L(gm('Miscellaneous', 'Bell', 'bell_large_ringing_01.wav'), 0, 2.90, db=-4),
         L(gm('Magic_Spells', 'light_in_dark_spell_03.wav'), 0, 3.00, db=-2)], fi=3, fo=500),
+    'hatch_prismatic': dict(layers=[
+        L(gm('Miscellaneous', 'Bell', 'bell_large_ringing_01.wav'), 0, 2.90, db=-3.5),
+        L(gm('Magic_Spells', 'light_in_dark_spell_03.wav'), 0, 3.15, db=-1.5),
+        L(gm('Miscellaneous', 'Bell', 'bell_large_ringing_01.wav'), 0, 2.60, db=-9.5, at=0.06, ratio=2.0),
+        L(gm('Magic_Spells', 'chimes_magical_bells_05.wav'), 0, 2.70, db=-9.5, at=0.18, ratio=2 ** (5 / 12)),
+        L(gm('Magic_Spells', 'twinkle_glitter_dark_spell_02.wav'), 0, 2.65, db=-4.5, at=0.35)], fi=3, fo=480),
     'ftue_reveal': dict(layers=[L(gm('Magic_Spells', 'special_item_popup_01.wav'), 0, 1.20)], fi=2, fo=150),
     'reward_comp': dict(layers=[L(gm('Collectibles_Items_Powerup', 'chime_bell_positive_ring_02.wav'), 0, 1.00)], fi=2, fo=120),
 }
@@ -94,6 +110,7 @@ PEAKS.update({
     'hatch_crack': -3.8, 'weather_aurora': -3.1, 'reaction_conducted': -2.0, 'multiplier_pop': -1.8,
     'weather_blood_moon': -1.5, 'raid_flee': -1.3, 'shield_up': -1.3, 'ftue_reveal': -2.2,
     'raid_trap_alarm': -5.6, 'hatch_fanfare': -3.7, 'reward_comp': -3.5,
+    'harvest_mythic': -1.4, 'harvest_prismatic': -0.8, 'hatch_prismatic': -0.7,
 })
 if os.environ.get('SHARED_MOVE') == '1':   # keep the current test contract: garden_move reuses cloche_place.wav
     RECIPES.pop('garden_move')

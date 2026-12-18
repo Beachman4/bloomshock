@@ -95,6 +95,14 @@ export function raidCutCues(revealed: string | undefined): CueId[] {
 }
 
 export function hatchCue(rarities: readonly Rarity[]): CueId | undefined {
-  if (rarities.some(rarity => rarity === 'mythic' || rarity === 'prismatic')) return 'hatch_mythic';
+  if (rarities.includes('prismatic')) return 'hatch_prismatic';
+  if (rarities.includes('mythic')) return 'hatch_mythic';
   return rarities.length ? 'hatch_fanfare' : undefined;
+}
+
+export function harvestCues(rarity: Rarity | undefined, preserve = false): CueId[] {
+  const base: CueId = preserve ? 'cloche_place' : 'harvest_coins';
+  if (rarity === 'prismatic') return [base, 'harvest_prismatic'];
+  if (rarity === 'mythic') return [base, 'harvest_mythic'];
+  return [base];
 }

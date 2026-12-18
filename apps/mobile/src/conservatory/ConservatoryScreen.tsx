@@ -6,7 +6,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { canonicalArtIdV1, utcDay, WEATHER, type GardenStormPayload, type StrikeWeather, type Wind } from '@bloomshock/engine';
-import { strikeCues, weatherCue } from '../audio/events';
+import { harvestCues, strikeCues, weatherCue } from '../audio/events';
 import { playCue } from '../audio/manager';
 import { useAmbience, useAudioFocus, useScreenAudio } from '../audio/useAudio';
 import { api, gardenStore, useGarden } from '../game/native-store';
@@ -338,11 +338,9 @@ export function ConservatoryScreen() {
         const name = artId ? displayName(artId) : 'Plant';
         const feedback = local ? { name, appraisal: local.appraisal, suncoins: after.demo.suncoins - before.demo.suncoins } :
           trophyFromReceipt(receipt, name);
+        if (target?.rarity === 'prismatic') haptic('strike');
         haptic('success');
-        const appraisalPop = target?.rarity === 'mythic' || target?.rarity === 'prismatic';
-        sound(appraisalPop
-          ? [action.type === 'preserve' ? 'cloche_place' : 'harvest_coins', 'multiplier_pop']
-          : [action.type === 'preserve' ? 'cloche_place' : 'harvest_coins']);
+        sound(harvestCues(target?.rarity, action.type === 'preserve'));
         if (feedback) {
           setTrophy({ ...feedback, ...(artId ? { artId } : {}), glassBreaker: (target?.weightGrams ?? 0) >= 250_000 });
           setPage('trophy');

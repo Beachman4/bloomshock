@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { resolveSingleStrike } from '@bloomshock/engine';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cues, type CueId } from '../src/audio/cues';
-import { hatchCue, raidCutCues, stormCues, strikeCues, weatherCue } from '../src/audio/events';
+import { harvestCues, hatchCue, raidCutCues, stormCues, strikeCues, weatherCue } from '../src/audio/events';
 import { AudioManager, getAudio, type AudioDependencies, type Player } from '../src/audio/manager';
 import { normalizeDevicePreferences, parseDevicePreferences, type SoundPreferences } from '../src/audio/preferences';
 
@@ -79,12 +79,12 @@ afterEach(() => {
 });
 
 describe('audio assets and cue mapping', () => {
-  it('has 41 cues backed by exactly 40 valid PCM WAVs within the asset budget', () => {
+  it('has 44 cues backed by exactly 43 valid PCM WAVs within the asset budget', () => {
     const folder = new URL('../assets/audio/', import.meta.url);
     const specs = Object.entries(cues);
     const files = readdirSync(folder).filter(file => file.endsWith('.wav'));
-    expect(specs).toHaveLength(41);
-    expect(files).toHaveLength(40);
+    expect(specs).toHaveLength(44);
+    expect(files).toHaveLength(43);
     expect(new Set(specs.map(([, spec]) => spec.file))).toEqual(new Set(files));
     expect(files.reduce((size, file) => size + statSync(new URL(file, folder)).size, 0)).toBeLessThanOrEqual(10_000_000);
     expect(cues.garden_move.file).toBe('garden_move.wav');
@@ -138,7 +138,12 @@ describe('audio assets and cue mapping', () => {
     expect(hatchCue([])).toBeUndefined();
     expect(hatchCue(['epic'])).toBe('hatch_fanfare');
     expect(hatchCue(['common', 'mythic'])).toBe('hatch_mythic');
-    expect(hatchCue(['prismatic'])).toBe('hatch_mythic');
+    expect(hatchCue(['prismatic'])).toBe('hatch_prismatic');
+    expect(hatchCue(['mythic', 'prismatic'])).toBe('hatch_prismatic');
+    expect(harvestCues('common')).toEqual(['harvest_coins']);
+    expect(harvestCues('mythic')).toEqual(['harvest_coins', 'harvest_mythic']);
+    expect(harvestCues('prismatic')).toEqual(['harvest_coins', 'harvest_prismatic']);
+    expect(harvestCues('prismatic', true)).toEqual(['cloche_place', 'harvest_prismatic']);
     const strike = resolveSingleStrike({ rows: 2, columns: 2, pieces: [{
       kind: 'flora', cells: [0], plant: {
         id: 'fern', rarity: 'rare', baseValue: 100, weightGrams: 1000, strikes: ['rain'], checksUsed: 1,
