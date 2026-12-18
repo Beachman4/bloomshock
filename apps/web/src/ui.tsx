@@ -5,6 +5,8 @@ import { dailyLink, installLink, inviteAppLink, storeLinks, validInviteCode } fr
 import { emit } from './telemetry';
 
 const contactEmail = 'support@the9grounds.com';
+const companyName = 'The Nine Grounds LLC';
+const policyEffectiveDate = 'December 17, 2026';
 
 export function Brand() {
   return <a className="brand" href="/" aria-label="Bloomshock home">
@@ -104,47 +106,98 @@ export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
     </PageMessage>;
   }
   if (page === 'privacy') return <PageMessage title="Privacy Policy">
-    <p>This policy explains how Bloomshock handles personal information in the mobile app and on this website.</p>
+    <p><strong>Effective Date:</strong> {policyEffectiveDate}</p>
+    <p>This Privacy Policy explains how <strong>{companyName}</strong> (“we,” “us,” or “our”) collects, uses, shares, and protects personal information when you use the <strong>Bloomshock</strong> mobile application and the Bloomshock website (including <strong>bloomshock.app</strong>).</p>
     <a className="button secondary" href="/delete-account">Delete your Bloomshock account</a>
-    <h2>Guest accounts and game data</h2>
-    <p>The app creates a persistent guest account so your garden and progress can be saved. We process your account ID, session information, player handle, game progress, inventory, and social activity to operate the game. Your handle and game activity can appear to other players in social features, rankings, or shared links according to your privacy settings. We also process reports and blocks to moderate the community.</p>
-    <h2>In-app purchases</h2>
-    <p>Apple’s App Store and Google Play process purchases and handle payment details under their own privacy policies. RevenueCat helps us verify purchases, restore eligible purchases, and deliver items. We and RevenueCat process account and product identifiers, purchase receipts or transaction references, and purchase status for those purposes and for fraud prevention.</p>
-    <h2>Rewarded ads and consent</h2>
-    <p>Rewarded ads are optional and served through Google AdMob. Google and its ad partners may process device and advertising identifiers, network information, and ad interactions to deliver, measure, and protect ads against fraud. We receive ad completion information to verify and issue rewards.</p>
-    <p>Where applicable, Google’s User Messaging Platform (UMP) presents consent choices for ads. Use the app’s ad privacy options when they are available to review or change those choices. On iOS, App Tracking Transparency (ATT) controls permission for tracking across other companies’ apps and websites. You can change that permission in your device settings. Your choices and region determine which ads are available and whether they can be personalized.</p>
-    <h2>Analytics, cookies, and install tracking</h2>
-    <p>The app sends us records of gameplay and errors. These may include your account ID, the time, and what was going on in the game. We use them to measure performance, fix problems, and improve the game. Our website sets its own cookie with a random ID to recognize a returning browser. We record SOS and replay link opens, SOS help attempts, finished practice runs, and clicks on links to get or open the app from SOS, replay, Daily Storm, hold-dare, and invite pages. These records can include the time, link type, share or invite code, and whether an SOS tap counted. Practice runs play in your browser.</p>
-    <p>We use network information, cookies, and limits on repeat requests to protect the game and check that SOS help is real. On Android, we use Google Play Install Referrer for our own install measurement. When Google Play provides a campaign label and source, the app can send them to Bloomshock to record with your game account and measure where installs came from. If you opt in, the app can also use campaign details from a link that opens the app. Turn off <strong>Share install campaign</strong> under <strong>Display and privacy</strong> in the app’s Settings to stop future sharing. Install links on demo SOS and dare pages omit the share code.</p>
-    <p>On Android, we use Google Play Integrity to check that certain game requests come from a genuine app and to help prevent cheating. We may use your IP address or country information derived from it to determine whether Hatchery features are available in your country.</p>
-    <h2>Push notifications</h2>
-    <p>If you enable push notifications, we use your device’s notification ID (its push token) and your account preferences to send game updates through notification delivery services. You can change notification preferences in the app or revoke permission in your device settings.</p>
-    <h2 id="account-deletion">Retention and account deletion</h2>
-    <p>We keep account and game data while we need it to operate your account. Retention for logs, telemetry, and support records depends on their purpose, such as resolving an issue or preventing abuse. We keep limited records where needed for purchases, disputes, fraud prevention, security, or legal obligations. Store providers retain their purchase records under their own policies.</p>
-    <p>To delete immediately, go to <strong>{accountDeletionSteps}</strong> in the app. You can also <a href="/delete-account">submit a deletion request on the web</a>. We use your contact email, account ID or handle, and any reason you provide to verify and process that request. Deleting your account ends your access, removes your handle, and stops notifications. Personal data is purged within 30 days of account deletion, subject to the limited retention described above. Copies of content that others have already shared or saved may remain available outside Bloomshock.</p>
-    <h2>Children’s privacy</h2>
-    <p>Bloomshock is not directed to children under 13.</p>
-    <h2>Your privacy choices and contact</h2>
-    <p>You can manage player visibility, ad consent, and notifications using the controls above. Depending on where you live, you may also have rights to access, correct, delete, or restrict use of your personal information. Contact <a href={'mailto:' + contactEmail}>{contactEmail}</a> about privacy or player reports. We may ask for details needed to verify your request.</p>
+
+    <h2>1. Guest accounts and game data</h2>
+    <p>The app creates a persistent guest account so your garden and progress can be saved without requiring an email or password. We process your account ID, session tokens, player handle, garden state, inventory, progression, and social activity (such as guilds, raids, SOS helps, and Daily Storm rankings) to operate the game. Your handle and game activity can appear to other players in social features, rankings, or shared links according to your privacy settings. We also process player reports and blocks to moderate the community.</p>
+
+    <h2>2. In-app purchases and subscriptions</h2>
+    <p>Apple’s App Store and Google Play process all payments and handle payment card or billing details under their own privacy policies; {companyName} never receives your payment card number. RevenueCat helps us verify purchases, manage subscriptions, restore eligible purchases, and deliver virtual items. We and RevenueCat process account and product identifiers, purchase receipts or transaction references, subscription status, and country/currency metadata to fulfill purchases and prevent fraud.</p>
+
+    <h2>3. Rewarded ads and consent</h2>
+    <p>Rewarded ads are optional and served through Google AdMob. Google and its advertising partners may process device and advertising identifiers, IP address, coarse location, network information, and ad interactions to deliver, cap, measure, and protect ads against fraud. We receive server-side ad completion notifications to verify and grant your in-game reward.</p>
+    <p>Where applicable (including in the EEA, UK, and certain U.S. states), Google’s User Messaging Platform (UMP) presents consent and privacy choices for ads. You can review or change those choices anytime using the app’s ad privacy options when available. On iOS, Apple’s App Tracking Transparency (ATT) controls permission for tracking across other companies’ apps and websites, which you can adjust in device settings. On Android, you can also reset or delete your Advertising ID in system settings. Your choices and region determine whether ads are personalized.</p>
+
+    <h2>4. Analytics, cookies, install measurement, and anti-cheat</h2>
+    <p>The app sends us gameplay, performance, and error telemetry. These records may include your account ID, timestamps, device/app version metadata, and game events. We use them to measure performance, fix crashes, balance gameplay, and prevent abuse. Our website sets a first-party cookie with a random identifier to recognize a returning browser and prevent duplicate actions. We record SOS and replay link opens, SOS help attempts, finished practice runs, and clicks on links to get or open the app from SOS, replay, Daily Storm, hold-dare, and invite pages. These records can include the time, link type, share or invite code, and whether an SOS tap counted. Practice runs play in your browser.</p>
+    <p>We use network information, cookies, and rate limits to protect the service and check that SOS help is real. On Android, we use Google Play Install Referrer for our own install measurement. When Google Play provides a campaign label and source, the app can send them to Bloomshock to record with your game account and measure where installs came from. If you opt in, the app can also use campaign details from a link that opens the app. Turn off <strong>Share install campaign</strong> under <strong>Display and privacy</strong> in the app’s Settings to stop future sharing. Install links on demo SOS and dare pages omit the share code.</p>
+    <p>On Android, we use Google Play Integrity to check that certain game requests come from a genuine app and to help prevent cheating. We may use your IP address or country information derived from it to determine whether Hatchery features are available in your country under local law.</p>
+
+    <h2>5. Push notifications</h2>
+    <p>If you opt in to push notifications, we process your device push token (delivered via Google Firebase Cloud Messaging on Android and Apple Push Notification service on iOS) and notification preferences to send game alerts such as storm, raid, or harvest updates. You can change notification preferences in the app or revoke permission at any time in your device settings.</p>
+
+    <h2>6. Service providers and third-party disclosures</h2>
+    <p>We share information only with service providers and platform partners necessary to operate Bloomshock, subject to contractual or platform privacy protections:</p>
+    <ul>
+      <li><strong>Google LLC</strong> — Google AdMob (rewarded ads &amp; UMP consent), Google Firebase Cloud Messaging (push notifications), Google Play Services, Google Play Install Referrer, and Google Play Integrity (<a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>).</li>
+      <li><strong>RevenueCat, Inc.</strong> — in-app purchase receipt verification and subscription management (<a href="https://www.revenuecat.com/privacy" target="_blank" rel="noopener noreferrer">RevenueCat Privacy Policy</a>).</li>
+      <li><strong>Cloudflare, Inc. &amp; infrastructure hosting providers</strong> — DNS, TLS security, DDoS protection, server hosting, and database storage.</li>
+      <li><strong>Legal &amp; safety disclosures</strong> — where required by law, subpoena, or to protect players, enforce our Terms, or prevent fraud.</li>
+    </ul>
+
+    <h2>7. Data security</h2>
+    <p>We use technical and organizational safeguards—including HTTPS/TLS encryption in transit, signed tokens, access controls, and rate limiting—to protect personal information. No method of electronic transmission or storage is completely secure, and we cannot guarantee absolute security.</p>
+
+    <h2 id="account-deletion">8. Retention and account deletion</h2>
+    <p>We retain account and game data for as long as needed to operate your account. Retention for operational logs, telemetry, and support or moderation records depends on their purpose, such as diagnosing bugs, resolving disputes, or preventing repeat abuse. We may retain limited or de-identified records where necessary for purchase audits, chargebacks, tax/accounting, fraud prevention, security, or legal compliance. Apple and Google retain their own transaction records under their policies.</p>
+    <p>To delete your account immediately, go to <strong>{accountDeletionSteps}</strong> in the app. You can also <a href="/delete-account">submit a deletion request on the web</a>. We use your contact email, account ID or handle, and any reason you provide to verify and process that request. Deleting your account ends your access, removes your handle, and stops notifications. Personal data is purged within 30 days of account deletion, subject to the limited retention described above. <strong>Deleting your Bloomshock account does not automatically cancel an active Apple App Store or Google Play subscription; cancel subscriptions directly through your store account settings.</strong> Copies of content that others have already shared or saved may remain available outside Bloomshock.</p>
+
+    <h2>9. Children’s privacy</h2>
+    <p>Bloomshock is not directed to children under 13 (or under the applicable age of digital consent in the EEA or UK, up to age 16). We do not knowingly collect personal information from children below these ages. If you believe a child under the applicable age has provided personal information to us, contact <a href={'mailto:' + contactEmail}>{contactEmail}</a> and we will promptly investigate and delete the account and associated data.</p>
+
+    <h2>10. Regional privacy rights (EEA/UK, California, Texas, and other U.S. states)</h2>
+    <p><strong>EEA and UK residents (GDPR / UK GDPR):</strong> {companyName} is the data controller for personal information processed in Bloomshock. We process personal data based on performance of a contract (providing the game and fulfilling purchases), legitimate interests (security, anti-cheat, moderation, and crash/performance analytics), legal obligation, and your consent (personalized ads via UMP and push notifications). Your data may be transferred to and processed in the United States, where our servers and service providers operate, using appropriate safeguards. You have rights to access, correct, erase, restrict, or port your data, withdraw consent at any time, and lodge a complaint with your local data protection supervisory authority.</p>
+    <p><strong>California, Texas, and other U.S. state residents (CCPA/CPRA, Texas TDPSA, and similar laws):</strong> We do not sell your personal information for monetary compensation. Personalized advertising through Google AdMob may be considered “sharing” or “targeted advertising” under state privacy laws; you can opt out using the app’s UMP ad privacy options, your Android Advertising ID settings, or iOS ATT settings. Depending on your state, you may have the right to know/access, correct, or delete personal information, opt out of targeted advertising, and not be discriminated against for exercising your rights. If we decline a privacy request, you may appeal by emailing <a href={'mailto:' + contactEmail}>{contactEmail}</a> with the subject “Privacy Appeal.”</p>
+
+    <h2>11. Changes to this policy and contact</h2>
+    <p>We may update this Privacy Policy as Bloomshock evolves. We will post the revised version here with an updated Effective Date and provide additional notice where required by law. For privacy questions, rights requests, or player safety reports, contact <strong>{companyName}</strong> at <a href={'mailto:' + contactEmail}>{contactEmail}</a>. We may request information needed to verify your identity before completing a request.</p>
   </PageMessage>;
   return <PageMessage title="Terms of Service">
-    <p>These terms govern use of the Bloomshock mobile app and website. By using Bloomshock, you agree to these terms. If you need a parent or guardian’s permission under applicable law, obtain it before playing or making purchases.</p>
-    <h2>Accounts and access</h2>
-    <p>The app uses a persistent guest account to save your progress. Keep access to your device and account secure. Bloomshock grants you a personal, noncommercial license to use the app and website subject to these terms.</p>
-    <h2>In-app purchases and virtual items</h2>
-    <p>Purchases are optional. The App Store or Google Play shows the price and processes payments under its store terms. Bloomshock uses RevenueCat to verify purchases and restore eligible items. Use your store’s purchase history to manage payments and request refunds. Applicable consumer rights still apply. Virtual items, currencies, and rewards are for use in Bloomshock and have no cash redemption value.</p>
-    <h2>Rewarded ads and notifications</h2>
-    <p>Watching a Google AdMob rewarded ad is optional. Availability varies, and you get the reward once we confirm you finished the ad. Google’s UMP consent choices and Apple’s ATT permission, where applicable, are described in the <a href="/privacy">Privacy Policy</a> alongside how we use analytics, notifications, and account data. You can control push notifications through the app or your device settings.</p>
-    <h2>Practice and shared links</h2>
-    <p>Daily Storm practice on the web uses archived storms or a demo storm. While a friend’s storm is active, you can challenge the Par Ghost on yesterday’s storm. Practice doesn’t count toward rankings. In the app, each account gets one ranked Daily Storm a day.</p>
-    <h2>SOS help</h2>
-    <p>We check that SOS help from the web is real. SOS taps and Standing Guard share the same limits. Demo help never changes a real raid. A Revenge Assist is cosmetic.</p>
-    <h2>Player conduct</h2>
-    <p>Do not harass others, post unlawful or abusive content, impersonate other players, cheat, or exploit the game or its purchase, ad, or reward systems. We can remove content or restrict accounts that violate these terms. The game supports reporting, blocking, and privacy controls for player-visible content. Report abusive content to <a href={'mailto:' + contactEmail}>{contactEmail}</a>. We act on reports within 24 hours.</p>
-    <h2>Account deletion</h2>
-    <p>You can delete your account in <strong>{accountDeletionSteps}</strong> or <a href="/delete-account">request deletion on the web</a>. Deletion ends access to your garden, progress, and virtual items. The <a href="/privacy#account-deletion">Privacy Policy</a> describes which records may be retained. Store refunds and payment arrangements are handled separately by the store.</p>
-    <h2>Service changes</h2>
-    <p>We may update features, events, and these terms as the game changes. We will post revised terms here and notify you of material changes where required. Your applicable consumer protections continue to apply.</p>
+    <p><strong>Effective Date:</strong> {policyEffectiveDate}</p>
+    <p>These Terms of Service (“Terms”) are a legal agreement between you and <strong>{companyName}</strong> (“we,” “us,” or “our”) governing your use of the <strong>Bloomshock</strong> mobile application and website (including <strong>bloomshock.app</strong>). By accessing or using Bloomshock, you agree to these Terms.</p>
+
+    <h2>1. Eligibility, accounts, and license</h2>
+    <p>You must be at least 13 years old (or the minimum age of digital consent in your country) to use Bloomshock. If you are under the age of majority where you live, you must have a parent or legal guardian’s permission before playing or making purchases. The app creates a persistent guest account to save your progress. You are responsible for keeping access to your device and account secure. Subject to your compliance with these Terms, {companyName} grants you a limited, revocable, non-exclusive, non-transferable, non-commercial license to install and play Bloomshock for personal entertainment.</p>
+
+    <h2>2. In-app purchases, subscriptions, and virtual items</h2>
+    <p><strong>Store billing:</strong> All in-app purchases are optional and processed by Google Play or Apple’s App Store under their respective store terms. Bloomshock uses RevenueCat to verify receipts, manage entitlements, and restore eligible purchases. Refunds and billing disputes are handled through Google Play or Apple’s purchase history, without limiting any non-waivable statutory consumer rights.</p>
+    <p><strong>Auto-renewing subscriptions (Greenhouse Pass):</strong> If you purchase a recurring subscription such as the Greenhouse Pass, payment is charged to your Google Play or Apple ID account at confirmation of purchase. Subscriptions automatically renew at the stated price and billing interval unless you cancel at least 24 hours before the end of the current billing period. Your store account is charged for renewal within 24 hours prior to the end of the current period. You can manage or cancel your subscription at any time in your Google Play or Apple ID account settings. <strong>Uninstalling the app or deleting your Bloomshock account does not cancel an active store subscription.</strong></p>
+    <p><strong>Virtual items and randomized rewards:</strong> Virtual currencies (including Suncoins and Dewdrops), plants, companions, boosts, and cosmetic items are licensed for use exclusively inside Bloomshock, have no cash or real-world monetary value, and cannot be redeemed for money, transferred, or sold outside the app. Some features (such as Hatchery draws) grant randomized virtual items; drop rates and odds are disclosed inside the app before you open or purchase them.</p>
+
+    <h2>3. Rewarded ads, analytics, and notifications</h2>
+    <p>Watching a Google AdMob rewarded ad is optional. Ad availability varies by region and inventory, and rewards are granted once we verify completion. Google’s UMP consent choices and Apple’s ATT permission, where applicable, are described in our <a href="/privacy">Privacy Policy</a> alongside how we use analytics, push notifications, and account data. You can manage push notifications in the app or in your device settings.</p>
+
+    <h2>4. Practice, shared links, and SOS help</h2>
+    <p>Daily Storm practice on the web uses archived storms or a demo storm. While a friend’s storm is active, you can challenge the Par Ghost on yesterday’s storm. Practice doesn’t count toward rankings. In the app, each account gets one ranked Daily Storm a day. We check that SOS help from the web is real. SOS taps and Standing Guard share the same limits. Demo help never changes a real raid. A Revenge Assist is cosmetic.</p>
+
+    <h2>5. Player conduct and user-generated content</h2>
+    <p>You agree not to harass, threaten, or abuse other players; submit unlawful, hateful, obscene, or infringing handles or names; impersonate others; use bots, automation, modified clients, or exploits; or interfere with gameplay, purchases, ads, or rewards. We may remove content, restrict features, or suspend or terminate accounts that violate these Terms. If you choose a player handle, specimen discovery name, or share a replay, you grant {companyName} a non-exclusive, worldwide, royalty-free license to display and transmit that content as needed to operate and promote those in-game and shared features. Report abusive content to <a href={'mailto:' + contactEmail}>{contactEmail}</a>. We act on reports within 24 hours.</p>
+
+    <h2>6. Intellectual property</h2>
+    <p>Bloomshock—including all software, code, artwork, plant and companion designs, audio, animations, text, graphics, and trademarks—is owned by {companyName} or its licensors and protected by copyright, trademark, and other intellectual property laws. Except for the limited license in Section 1, no rights are granted to you. You may not copy, modify, reverse engineer, decompile, or redistribute any part of Bloomshock except where expressly permitted by applicable law.</p>
+
+    <h2>7. Account deletion and termination</h2>
+    <p>You can delete your account anytime in <strong>{accountDeletionSteps}</strong> or <a href="/delete-account">request deletion on the web</a>. Deletion permanently ends access to your garden, progress, and virtual items. The <a href="/privacy#account-deletion">Privacy Policy</a> describes which limited records may be retained. We may suspend or discontinue Bloomshock (or any feature) or terminate accounts that violate these Terms.</p>
+
+    <h2>8. Disclaimer of warranties</h2>
+    <p>To the fullest extent permitted by applicable law, Bloomshock is provided “AS IS” and “AS AVAILABLE,” without warranties of any kind, whether express, implied, or statutory, including implied warranties of merchantability, fitness for a particular purpose, title, and non-infringement. We do not warrant that the service will be uninterrupted, error-free, or free of harmful components.</p>
+
+    <h2>9. Limitation of liability</h2>
+    <p>To the fullest extent permitted by applicable law, {companyName} and its officers, members, employees, and contractors will not be liable for any indirect, incidental, special, consequential, or punitive damages, or any loss of data, virtual items, profits, or revenue arising out of or related to your use of Bloomshock. To the fullest extent permitted by law, our total aggregate liability for all claims relating to Bloomshock will not exceed the greater of (a) the total amount you paid to {companyName} for Bloomshock in-app purchases during the 12 months immediately preceding the claim, or (b) fifty U.S. dollars ($50 USD). Nothing in these Terms limits liability where prohibited by applicable consumer law (such as liability for fraud, gross negligence, or willful misconduct).</p>
+
+    <h2>10. Indemnification</h2>
+    <p>To the extent permitted by law, you agree to defend, indemnify, and hold harmless {companyName} from any third-party claims, damages, liabilities, and reasonable legal fees arising out of your misuse of Bloomshock or your violation of these Terms or applicable law.</p>
+
+    <h2>11. Governing law and disputes</h2>
+    <p>These Terms are governed by the laws of the <strong>State of Texas, USA</strong>, without regard to conflict-of-law rules. Any dispute arising out of or relating to these Terms or Bloomshock will be brought exclusively in the state or federal courts located in Texas, and you consent to personal jurisdiction there—except that if you live in a jurisdiction whose mandatory consumer laws entitle you to bring claims in your local courts or apply local consumer protections, those mandatory rights continue to apply.</p>
+
+    <h2>12. App Store and Google Play notice</h2>
+    <p>These Terms are solely between you and {companyName}, not Apple Inc. or Google LLC. Neither Apple nor Google is responsible for Bloomshock, its content, maintenance, support, or any claims relating to your use of the app. If you download Bloomshock from Apple’s App Store, Apple and its subsidiaries are third-party beneficiaries of these Terms and may enforce them against you with respect to your iOS use.</p>
+
+    <h2>13. Changes, severability, and contact</h2>
+    <p>We may update features, game balance, events, and these Terms as Bloomshock evolves. We will post revised Terms here with a new Effective Date and notify you of material changes where required by law. If any provision of these Terms is held unenforceable, the remaining provisions remain in full effect. These Terms and our <a href="/privacy">Privacy Policy</a> form the entire agreement between you and {companyName} regarding Bloomshock. Questions? Contact us at <a href={'mailto:' + contactEmail}>{contactEmail}</a>.</p>
   </PageMessage>;
 }
 
