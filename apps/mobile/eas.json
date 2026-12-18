@@ -11,6 +11,7 @@
         "APP_ENV": "production",
         "NODE_ENV": "production",
         "BLOOMSHOCK_TESTER_BUILD": "0",
+        "EXPO_NO_METRO_WORKSPACE_ROOT": "1",
         "EAS_BUILD_NO_EXPO_GO_WARNING": "true"
       },
       "ios": {

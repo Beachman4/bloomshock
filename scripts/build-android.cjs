@@ -168,7 +168,7 @@ function build(args) {
     nativeConfig.update(readFileSync(path.join(appDir, file)));
   }
   const fingerprint = nativeConfig.digest('hex');
-  const env = { ...process.env, CI: '1', NODE_ENV: 'production', EAS_BUILD_PLATFORM: 'android' };
+  const env = { ...process.env, CI: '1', NODE_ENV: 'production', EAS_BUILD_PLATFORM: 'android', EXPO_NO_METRO_WORKSPACE_ROOT: '1' };
   for (const key of Object.keys(env)) {
     if (/^(BLOOMSHOCK_TESTER_(SIGNING|BUILD|BUILD_MARKER)|EXPO_PUBLIC_TESTER_MARKER)$/i.test(key) ||
         (debug && /^ANDROID_(KEYSTORE_|KEY_PASSWORD$)/i.test(key))) delete env[key];
