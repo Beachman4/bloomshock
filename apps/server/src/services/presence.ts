@@ -2,8 +2,8 @@ import type { AccountsRow, PresenceIntervalsRow, Reader, Transaction } from '../
 
 export const presenceLeaseMs = 90_000;
 
-export async function renewPresence(tx: Transaction, accountId: string, now: number): Promise<void> {
-  const account = await tx.get('accounts', accountId);
+export async function renewPresence(tx: Transaction, accountId: string, now: number, loadedAccount?: AccountsRow): Promise<void> {
+  const account = loadedAccount ?? await tx.get('accounts', accountId);
   if (!account) throw new Error('Cannot renew presence for an unknown account.');
   const [latest] = await tx.find('presence_intervals', { account_id: accountId }, {
     orderBy: [['starts_at', 'desc']], limit: 1,

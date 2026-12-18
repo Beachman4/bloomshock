@@ -11,6 +11,7 @@ import type { AppDeps } from './runtime.js';
 import { MemoryStore, PostgresStore } from './store/index.js';
 import { migrate } from './store/migrate.js';
 import { dispatchPush, pushInput } from './services/push.js';
+import { createR2ReplayStore } from './services/replay-r2.js';
 import { createReplayRenderer } from './services/replay-renderer.js';
 import { bootstrapSeasonOne, rollDueSeasons } from './services/seasons.js';
 import { periodicJobs, startWorker } from './worker.js';
@@ -21,7 +22,7 @@ if (config.pushSigningKey) pushSigningKey(config.pushSigningKey);
 const pushTransport = config.fcmServiceAccountJson ? createFcmTransport(config.fcmServiceAccountJson, clock) : undefined;
 const startupWarnings: string[] = [];
 const asnResolver = await openAsnResolver(config.asnDbPath, message => startupWarnings.push(message));
-const pool = config.databaseUrl ? new pg.Pool({ connectionString: config.databaseUrl, max: 10,
+const pool = config.databaseUrl ? new pg.Pool({ connectionString: config.databaseUrl, max: config.pgPoolMax,
   connectionTimeoutMillis: 5_000, idleTimeoutMillis: 30_000, idle_in_transaction_session_timeout: 30_000,
   statement_timeout: 30_000,
 }) : undefined;
@@ -34,9 +35,11 @@ function logRedisError(error: Error) {
   app.log.warn({ errorName: error.name }, 'Redis connection error');
 }
 const messaging = config.redisUrl ? redisAdapters(config.redisUrl, logRedisError) : undefined;
+const replayObjectStore = config.replayR2 ? createR2ReplayStore(config.replayR2) : undefined;
 const deps: AppDeps = {
   config, clock, store, asnResolver,
-  replayRenderer: createReplayRenderer(config),
+  replayRenderer: createReplayRenderer(config, replayObjectStore),
+  ...(replayObjectStore ? { replayObjectStore } : {}),
   ids: { next: randomUUID },
   random: () => randomBytes(6).readUIntBE(0, 6) / 2 ** 48,
   queue: messaging?.queue ?? { async enqueue() { throw new Error('REDIS_URL is required for job dispatch'); } },

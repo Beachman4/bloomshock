@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Config } from '../config.js';
 import { artHeight, artWidth, replayFrames } from './replay-art.js';
+import type { ReplayObjectStore } from './replay-r2.js';
 import { appraisalTransitionFrames, exportReplayTimeline, interpolateAppraisal, replayFps, type ReplayTimeline } from './replay-timeline.js';
 
 export const replayFilePattern = /^[A-Za-z0-9_-]{1,64}\.mp4(?![\s\S])/;
@@ -111,7 +112,7 @@ async function encode(directory: string, output: string, timeline: ReplayTimelin
   if (input.status === 'rejected') throw input.reason;
 }
 
-export function createReplayRenderer(config: Config) {
+export function createReplayRenderer(config: Config, objectStore?: ReplayObjectStore) {
   const storage = resolve(config.replayStorageDir);
   return async (strikeLog: string, shareCode: string, signal: AbortSignal) => {
     const filename = shareCode + '.mp4';
@@ -125,10 +126,14 @@ export function createReplayRenderer(config: Config) {
       if (localFont) await copyFile(localFont, join(directory, 'replay.ttf'));
       const watermark = new URL(config.publicBaseUrl).host + '/r/' + shareCode;
       await videoFilters(directory, timeline, watermark, localFont ? 'fontfile=replay.ttf' : 'font=DejaVu Sans');
-      const maxBytes = Math.min(replayPeakBytes, config.replayStorageMaxBytes);
+      const maxBytes = objectStore ? replayPeakBytes : Math.min(replayPeakBytes, config.replayStorageMaxBytes);
       await encode(directory, temporary, timeline, signal, maxBytes);
       signal.throwIfAborted();
       if ((await stat(temporary)).size >= maxBytes) throw new Error('Replay exceeds the size limit');
+      if (objectStore) {
+        const bytes = await readFile(temporary);
+        return await objectStore.put(filename, bytes, signal);
+      }
       await rename(temporary, join(storage, filename));
       return config.publicBaseUrl + replayMediaPath + filename;
     } finally {

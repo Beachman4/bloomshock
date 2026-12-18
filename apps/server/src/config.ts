@@ -41,6 +41,16 @@ function adUnitMap(raw: string, production: boolean): ReadonlyMap<AdPlacement, r
   return map;
 }
 
+export interface ReplayR2Config {
+  readonly endpoint: string;
+  readonly bucket: string;
+  readonly accessKeyId: string;
+  readonly secretAccessKey: string;
+  readonly publicBaseUrl: string;
+  readonly prefix: string;
+  readonly region: string;
+}
+
 export interface Config {
   readonly environment: 'development' | 'test' | 'production';
   readonly host: string;
@@ -80,6 +90,8 @@ export interface Config {
   readonly revenueCatRateLimit: number;
   readonly admobSsvRateLimit: number;
   readonly sessionTtlMs: number;
+  readonly pgPoolMax: number;
+  readonly eventReplicaLimit: number;
   readonly configVersion: string;
   readonly publicBaseUrl: string;
   readonly moderationEmail: string;
@@ -87,6 +99,7 @@ export interface Config {
   readonly replayStorageMaxBytes: number;
   readonly replayRetentionMs: number;
   readonly replayFontPath?: string;
+  readonly replayR2?: ReplayR2Config;
 }
 
 export const seasonDurationMs = 30 * 86_400_000;
@@ -119,6 +132,38 @@ function connection(env: NodeJS.ProcessEnv, key: string, protocols: readonly str
 
 function parseList(value: string | undefined): string[] {
   return value?.split(',').map(item => item.trim()).filter(Boolean) ?? [];
+}
+
+function parseReplayR2(env: NodeJS.ProcessEnv): ReplayR2Config | undefined {
+  const endpoint = env.REPLAY_R2_ENDPOINT?.trim() || '';
+  const bucket = env.REPLAY_R2_BUCKET?.trim() || '';
+  const accessKeyId = env.REPLAY_R2_ACCESS_KEY_ID?.trim() || '';
+  const secretAccessKey = env.REPLAY_R2_SECRET_ACCESS_KEY?.trim() || '';
+  const rawPublicBase = env.REPLAY_R2_PUBLIC_BASE_URL?.trim() || '';
+  const present = [endpoint, bucket, accessKeyId, secretAccessKey, rawPublicBase].filter(Boolean).length;
+  if (present === 0) return undefined;
+  if (present < 5) {
+    throw new Error('Incomplete REPLAY_R2_* configuration: set REPLAY_R2_ENDPOINT, REPLAY_R2_BUCKET, REPLAY_R2_ACCESS_KEY_ID, REPLAY_R2_SECRET_ACCESS_KEY, and REPLAY_R2_PUBLIC_BASE_URL.');
+  }
+  const parsedEndpoint = new URL(endpoint);
+  if (parsedEndpoint.protocol !== 'https:' || parsedEndpoint.username || parsedEndpoint.password) {
+    throw new Error('Invalid REPLAY_R2_ENDPOINT');
+  }
+  const parsedPublic = new URL(rawPublicBase);
+  if (parsedPublic.protocol !== 'https:' || parsedPublic.username || parsedPublic.password) {
+    throw new Error('Invalid REPLAY_R2_PUBLIC_BASE_URL');
+  }
+  const prefix = (env.REPLAY_R2_PREFIX ?? 'replays').trim().replace(/^\/+|\/+$/g, '');
+  const region = env.REPLAY_R2_REGION?.trim() || 'auto';
+  return {
+    endpoint: parsedEndpoint.origin,
+    bucket,
+    accessKeyId,
+    secretAccessKey,
+    publicBaseUrl: parsedPublic.href.replace(/\/+$/, ''),
+    prefix,
+    region,
+  };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -209,6 +254,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     replayStorageMaxBytes: integer(env, 'REPLAY_STORAGE_MAX_BYTES', 1024 ** 3),
     replayRetentionMs: integer(env, 'REPLAY_RETENTION_MS', seasonDurationMs),
     ...(env.REPLAY_FONT_PATH?.trim() ? { replayFontPath: env.REPLAY_FONT_PATH } : {}),
+    ...(parseReplayR2(env) ? { replayR2: parseReplayR2(env)! } : {}),
     revenueCatAllowSandbox: flag(env, 'REVENUECAT_ALLOW_SANDBOX'), moderationOperatorSecret, gachaRegions,
     gachaCountryHeader, gachaTrustedProxyIps, ...(gachaLaunchRegion ? { gachaLaunchRegion } : {}),
     dailyStormRequireAttestation: flag(env, 'DAILY_STORM_REQUIRE_ATTESTATION'),
@@ -232,6 +278,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     revenueCatRateLimit: integer(env, 'REVENUECAT_REQUESTS_PER_MINUTE', 1_200),
     admobSsvRateLimit: integer(env, 'ADMOB_SSV_REQUESTS_PER_MINUTE', 1_200),
     sessionTtlMs: integer(env, 'SESSION_TTL_MS', 30 * 86_400_000),
+    pgPoolMax: integer(env, 'PG_POOL_MAX', 20, 100),
+    eventReplicaLimit: integer(env, 'EVENT_REPLICA_LIMIT', 5_000, 50_000),
     configVersion: env.CONFIG_VERSION ?? 'm3-v1',
   };
 }

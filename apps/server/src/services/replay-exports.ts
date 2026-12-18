@@ -67,8 +67,12 @@ async function removeReplayExport(tx: Transaction, deps: AppDeps, job: ReplayExp
   if (share?.account_id === job.account_id && job.status === 'ready') {
     const now = deps.clock.now();
     await tx.update('share_replays', share.code, { expires_at: Math.min(share.expires_at ?? now, now) });
-    if (share.media_url === replayMediaPath + file && replayFilePattern.test(file)) {
-      await rm(join(deps.config.replayStorageDir, file), { force: true });
+    if (replayFilePattern.test(file)) {
+      if (share.media_url === replayMediaPath + file) {
+        await rm(join(deps.config.replayStorageDir, file), { force: true });
+      } else if (deps.replayObjectStore && share.media_url === deps.replayObjectStore.publicUrl(file)) {
+        await deps.replayObjectStore.delete(file).catch(() => {});
+      }
     }
   }
   await tx.delete('replay_exports', job.id);
@@ -259,14 +263,16 @@ export async function processReplayExports(deps: AppDeps) {
       });
       return;
     }
-    const reserved = Math.min(replayPeakBytes, deps.config.replayStorageMaxBytes);
-    const active = await tx.find('replay_exports', { status: 'queued' }, { gt: { available_at: now } });
-    const running = active.filter(job => job.lease_token !== null).length;
-    if (await storedBytes(deps.config.replayStorageDir) + reserved * (running + 1) > deps.config.replayStorageMaxBytes) {
-      if (running === 0) await tx.update('replay_exports', row.id, {
-        status: 'failed', error: 'REPLAY_STORAGE_QUOTA', lease_token: null, completed_at: now,
-      });
-      return;
+    if (!deps.replayObjectStore) {
+      const reserved = Math.min(replayPeakBytes, deps.config.replayStorageMaxBytes);
+      const active = await tx.find('replay_exports', { status: 'queued' }, { gt: { available_at: now } });
+      const running = active.filter(job => job.lease_token !== null).length;
+      if (await storedBytes(deps.config.replayStorageDir) + reserved * (running + 1) > deps.config.replayStorageMaxBytes) {
+        if (running === 0) await tx.update('replay_exports', row.id, {
+          status: 'failed', error: 'REPLAY_STORAGE_QUOTA', lease_token: null, completed_at: now,
+        });
+        return;
+      }
     }
     return tx.update('replay_exports', row.id, {
       lease_token: deps.ids.next(), available_at: now + settings.leaseMs, attempts: row.attempts + 1,
@@ -313,6 +319,9 @@ export async function processReplayExports(deps: AppDeps) {
     if (account?.deleted_at !== null || account.ejected_at !== null) {
       await tx.delete('replay_exports', claimed.id);
       if (local) await rm(path, { force: true });
+      else if (deps.replayObjectStore && url === deps.replayObjectStore.publicUrl(row.share_code + '.mp4')) {
+        await deps.replayObjectStore.delete(row.share_code + '.mp4').catch(() => {});
+      }
       return;
     }
     if (quotaExceeded) await rm(path, { force: true });

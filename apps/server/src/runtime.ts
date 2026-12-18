@@ -2,6 +2,7 @@ import type { KeyObject } from 'node:crypto';
 import type { RandomSource } from '@bloomshock/engine';
 import type { Config } from './config.js';
 import type { PushSegmentIndex } from './push-segments.js';
+import type { ReplayObjectStore } from './services/replay-r2.js';
 import type { Json, Store } from './store/index.js';
 
 export interface Clock { now(): number }
@@ -34,6 +35,7 @@ export interface AppDeps {
   readonly pushSegments: PushSegmentIndex;
   readonly limiter?: RateLimiter;
   readonly replayRenderer?: (strikeLog: string, shareCode: string, signal: AbortSignal) => Promise<string>;
+  readonly replayObjectStore?: ReplayObjectStore;
   readonly replayFfmpegProbe?: () => boolean | Promise<boolean>;
   readonly admobKeyProvider?: () => Promise<ReadonlyMap<string, KeyObject>>;
   readonly resolveGachaRegion?: (ip: string) => Promise<string | null>;

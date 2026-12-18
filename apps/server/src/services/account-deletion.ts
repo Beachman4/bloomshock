@@ -75,8 +75,12 @@ async function purgeAccount(tx: Transaction, deps: AppDeps, account: AccountsRow
   await eraseRows(tx, 'daily_storm_attempts', { account_id });
   for (const share of await tx.find('share_replays', { account_id })) {
     const file = share.code + '.mp4';
-    if (replayFilePattern.test(file) && share.media_url === replayMediaPath + file) {
-      await rm(join(deps.config.replayStorageDir, file), { force: true });
+    if (replayFilePattern.test(file)) {
+      if (share.media_url === replayMediaPath + file) {
+        await rm(join(deps.config.replayStorageDir, file), { force: true });
+      } else if (deps.replayObjectStore && share.media_url === deps.replayObjectStore.publicUrl(file)) {
+        await deps.replayObjectStore.delete(file).catch(() => {});
+      }
     }
     await tx.delete('share_replays', share.code);
   }

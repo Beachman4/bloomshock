@@ -3,12 +3,14 @@ import { HttpError } from '../errors.js';
 import type { AppDeps } from '../runtime.js';
 import type { EventOutboxRow, Reader } from '../store/index.js';
 import { renewPresence } from './presence.js';
-import { lockAccounts } from './wallet.js';
 
 export const eventPageSize = 100;
 const pollMs = 1_000;
 const heartbeatMs = 20_000;
-const replicaLimit = 1_000;
+const presenceRenewIntervalMs = 45_000;
+const presenceSweepMs = 5_000;
+const presenceBatchSize = 50;
+const defaultReplicaLimit = 5_000;
 const accountLimit = 4;
 const redisChannel = 'bloomshock:events';
 
@@ -87,12 +89,15 @@ interface Subscriber {
 }
 
 export function createEventFeed(deps: AppDeps) {
+  const replicaLimit = deps.config.eventReplicaLimit ?? defaultReplicaLimit;
   const accounts = new Map<string, Set<Subscriber>>();
-  const renewingAccounts = new Set<string>();
+  const presenceDueAt = new Map<string, number>();
+  let presenceDraining = false;
   let connections = 0;
   let subscriber: Redis | undefined;
   let poll: ReturnType<typeof setInterval> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let presenceSweep: ReturnType<typeof setInterval> | undefined;
   let stopped = false;
   let generation = 0;
   let sharedCursor: Promise<number> | undefined;
@@ -112,16 +117,59 @@ export function createEventFeed(deps: AppDeps) {
     for (const feeds of audience) for (const feed of feeds ?? []) feed.enqueue(event);
   }
 
-  function renewAccountPresence(accountId: string) {
-    if (renewingAccounts.has(accountId) || !accounts.has(accountId)) return;
-    renewingAccounts.add(accountId);
-    const closeAccount = () => { for (const feed of accounts.get(accountId) ?? []) feed.close(); };
+  function closeAccount(accountId: string) {
+    for (const feed of accounts.get(accountId) ?? []) feed.close();
+  }
+
+  function duePresenceBatch(now: number): string[] {
+    const batch: string[] = [];
+    for (const [accountId, dueAt] of presenceDueAt) {
+      if (dueAt <= now && accounts.has(accountId)) {
+        batch.push(accountId);
+        if (batch.length >= presenceBatchSize) break;
+      }
+    }
+    return batch;
+  }
+
+  function drainPresence() {
+    if (stopped || presenceDraining || connections === 0) return;
+    const now = deps.clock.now();
+    const batch = duePresenceBatch(now);
+    if (!batch.length) return;
+    presenceDraining = true;
+    const started = generation;
+    const sorted = [...batch].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+    let failed = false;
     void deps.store.transaction(async tx => {
-      const account = (await lockAccounts(tx, [accountId])).get(accountId)!;
-      if (account.ejected_at !== null || account.deleted_at !== null) return false;
-      await renewPresence(tx, accountId, deps.clock.now());
-      return true;
-    }).then(active => { if (!active) closeAccount(); }, closeAccount).finally(() => { renewingAccounts.delete(accountId); });
+      const inactive: string[] = [];
+      const renewed: string[] = [];
+      const txNow = deps.clock.now();
+      for (const accountId of sorted) {
+        const account = await tx.get('accounts', accountId, { forUpdate: true });
+        if (!account || account.ejected_at !== null || account.deleted_at !== null) {
+          inactive.push(accountId);
+          continue;
+        }
+        await renewPresence(tx, accountId, txNow, account);
+        renewed.push(accountId);
+      }
+      return { inactive, renewed, txNow };
+    }).then(({ inactive, renewed, txNow }) => {
+      if (generation !== started) return;
+      for (const accountId of renewed) {
+        if (presenceDueAt.has(accountId)) presenceDueAt.set(accountId, txNow + presenceRenewIntervalMs);
+      }
+      for (const accountId of inactive) closeAccount(accountId);
+    }, () => {
+      failed = true;
+      // Transient DB errors retry on the next sweep instead of disconnecting live sockets.
+    }).finally(() => {
+      presenceDraining = false;
+      if (!failed && !stopped && generation === started && duePresenceBatch(deps.clock.now()).length > 0) {
+        setImmediate(drainPresence);
+      }
+    });
   }
 
   const control = (topic: 'cursor' | 'resync', cursor: number): FeedEvent =>
@@ -166,12 +214,13 @@ export function createEventFeed(deps: AppDeps) {
     poll = setInterval(wake, pollMs);
     poll.unref();
     heartbeat = setInterval(() => {
-      for (const [accountId, feeds] of accounts) {
+      for (const feeds of accounts.values()) {
         for (const feed of feeds) feed.heartbeat();
-        renewAccountPresence(accountId);
       }
     }, heartbeatMs);
     heartbeat.unref();
+    presenceSweep = setInterval(drainPresence, presenceSweepMs);
+    presenceSweep.unref();
     if (!deps.config.redisUrl) return;
     subscriber = new Redis(deps.config.redisUrl, { maxRetriesPerRequest: 1 });
     subscriber.on('error', () => { /* SQL polling covers Redis downtime. */ });
@@ -185,8 +234,10 @@ export function createEventFeed(deps: AppDeps) {
     wakePending = false;
     clearInterval(poll);
     clearInterval(heartbeat);
+    clearInterval(presenceSweep);
     poll = undefined;
     heartbeat = undefined;
+    presenceSweep = undefined;
     subscriber?.disconnect();
     subscriber = undefined;
   }
@@ -275,7 +326,10 @@ export function createEventFeed(deps: AppDeps) {
           if (closed) return;
           closed = true;
           feeds.delete(feed);
-          if (!feeds.size) accounts.delete(accountId);
+          if (!feeds.size) {
+            accounts.delete(accountId);
+            presenceDueAt.delete(accountId);
+          }
           if (--connections === 0) stopLoops();
           connection.close();
         },
@@ -286,7 +340,10 @@ export function createEventFeed(deps: AppDeps) {
       connections++;
       startLoops();
       feed.heartbeat();
-      if (first) renewAccountPresence(accountId);
+      if (first) {
+        presenceDueAt.set(accountId, 0);
+        drainPresence();
+      }
       void catchUp().catch(feed.close);
       wake();
       return feed.close;

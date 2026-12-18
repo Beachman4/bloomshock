@@ -3,6 +3,28 @@ version: "3.8"
 services:
   postgres:
     image: postgres:16-alpine
+    command:
+      - postgres
+      - -c
+      - shared_buffers=2GB
+      - -c
+      - effective_cache_size=8GB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - max_connections=200
+      - -c
+      - max_wal_size=4GB
+      - -c
+      - min_wal_size=1GB
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - effective_io_concurrency=200
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-bloomshock}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
@@ -65,6 +87,13 @@ services:
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://bloomshock.the9grounds.com}
       MODERATION_EMAIL: ${MODERATION_EMAIL:-support@the9grounds.com}
       REPLAY_STORAGE_DIR: /data/replays
+      REPLAY_R2_ENDPOINT: ${REPLAY_R2_ENDPOINT:-}
+      REPLAY_R2_BUCKET: ${REPLAY_R2_BUCKET:-}
+      REPLAY_R2_ACCESS_KEY_ID: ${REPLAY_R2_ACCESS_KEY_ID:-}
+      REPLAY_R2_SECRET_ACCESS_KEY: ${REPLAY_R2_SECRET_ACCESS_KEY:-}
+      REPLAY_R2_PUBLIC_BASE_URL: ${REPLAY_R2_PUBLIC_BASE_URL:-}
+      REPLAY_R2_PREFIX: ${REPLAY_R2_PREFIX:-replays}
+      REPLAY_R2_REGION: ${REPLAY_R2_REGION:-auto}
       DAILY_STORM_ATTESTATION_SECRET: ${DAILY_STORM_ATTESTATION_SECRET:-}
       DAILY_STORM_REQUIRE_ATTESTATION: ${DAILY_STORM_REQUIRE_ATTESTATION:-false}
       DAILY_STORM_ATTESTATION_GATEWAY_URL: ${DAILY_STORM_ATTESTATION_GATEWAY_URL:-}
@@ -81,6 +110,8 @@ services:
       AUTHENTICATED_IP_REQUESTS_PER_MINUTE: ${AUTHENTICATED_IP_REQUESTS_PER_MINUTE:-1200}
       REVENUECAT_REQUESTS_PER_MINUTE: ${REVENUECAT_REQUESTS_PER_MINUTE:-1200}
       SESSION_TTL_MS: ${SESSION_TTL_MS:-2592000000}
+      PG_POOL_MAX: ${PG_POOL_MAX:-20}
+      EVENT_REPLICA_LIMIT: ${EVENT_REPLICA_LIMIT:-5000}
       CONFIG_VERSION: ${CONFIG_VERSION:-m3-v1}
     volumes:
       - asn_data:/geoip:ro
