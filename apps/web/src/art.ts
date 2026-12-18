@@ -1,7 +1,7 @@
 import type { ReactionId, TrayKind } from '@bloomshock/engine';
 
 const assets = import.meta.glob([
-  '../../../packages/art-pipeline/assets/svg/{flora,overlays,pieces}/*.svg',
+  '../../../packages/art-pipeline/assets/svg/{flora,overlays,pieces,pets}/*.svg',
   '../../../packages/art-pipeline/assets/svg/architecture/copper_filigree.svg',
 ], {
   eager: true, query: '?url', import: 'default',

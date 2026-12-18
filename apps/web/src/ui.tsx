@@ -20,7 +20,7 @@ export function Brand() {
 export function Header({ home = false }: { home?: boolean }) {
   return <header className="site-header wrap"><Brand />
     <nav aria-label="Main">
-      {home && <a href="#specimens">Specimens</a>}
+      {home && <><a href="#specimens">Specimens</a><a href="#mutations">Mutations</a><a href="#companions">Companions</a></>}
       <a href={dailyLink()}>Daily Storm <span aria-hidden="true">↗</span></a>
     </nav>
   </header>;
@@ -53,6 +53,47 @@ export function PlantPlate({ species, caption, className = '' }: { species: stri
   </figure>;
 }
 
+const homeSpecimens = [
+  { id: 'pearlstorm', name: 'Pearlstorm', rarity: 'Prismatic', note: 'Crown-jewel prism bloom' },
+  { id: 'starfruit_titan', name: 'Starfruit Titan', rarity: 'Mythic', note: 'Roof-breaking giant' },
+  { id: 'fulmen_coil', name: 'Fulmen Coil', rarity: 'Mythic', note: 'Double-arc conductor' },
+  { id: 'night_sail', name: 'Night Sail', rarity: 'Mythic', note: 'Turns storm wind clockwise' },
+  { id: 'red_maw', name: 'Red Maw', rarity: 'Epic', note: 'High-stakes predator bloom' },
+  { id: 'ferric_lantern', name: 'Ferric Lantern', rarity: 'Epic', note: 'Iron-veined storm lure' },
+  { id: 'stormvein_orchid', name: 'Stormvein Orchid', rarity: 'Rare', note: 'Jumps lightning diagonally' },
+  { id: 'blackglass_thistle', name: 'Blackglass Thistle', rarity: 'Rare', note: 'Stops frost along its row' },
+  { id: 'undertow_bell', name: 'Undertow Bell', rarity: 'Rare', note: 'Deep-rain tide multiplier' },
+  { id: 'rainspoon', name: 'Rainspoon', rarity: 'Common', note: 'Draws nearby lightning arcs' },
+  { id: 'brinewick', name: 'Brinewick', rarity: 'Common', note: 'Salt-charged starter stalk' },
+  { id: 'gutter_umbel', name: 'Gutter Umbel', rarity: 'Common', note: 'Shelters downwind beds' },
+  { id: 'sootlace_crozier', name: 'Sootlace Crozier', rarity: 'Common', note: 'Ash-fed hardy fern' },
+] as const;
+
+const homeMutations = [
+  { id: 'conducted', name: 'Conducted', note: 'Rain + Lightning · high voltage, high shatter risk' },
+  { id: 'overload', name: 'Overload', note: 'Chained surge across adjacent conductive beds' },
+  { id: 'short_circuit', name: 'Short Circuit', note: 'Wild arc jump that spikes harvest value' },
+  { id: 'black_ice', name: 'Black Ice', note: 'Rain + Frost · crystalline multiplier glaze' },
+  { id: 'fracture', name: 'Fracture', note: 'Frost + Lightning · brittle glass-shatter gamble' },
+  { id: 'glasswort', name: 'Glasswort', note: 'Hardened prism shell built for deep holds' },
+  { id: 'eclipse', name: 'Eclipse', note: 'Rare dark-sky event · massive final-strike payout' },
+] as const;
+
+const homeCompanions = [
+  { id: 'guardian_fox', name: 'Guardian Fox', family: 'Fox' },
+  { id: 'briar_fox', name: 'Briar Fox', family: 'Fox' },
+  { id: 'vesper_fox', name: 'Vesper Fox', family: 'Fox' },
+  { id: 'luna_moth', name: 'Luna Moth', family: 'Moth' },
+  { id: 'ember_moth', name: 'Ember Moth', family: 'Moth' },
+  { id: 'mutator_moth', name: 'Mutator Moth', family: 'Moth' },
+  { id: 'harvester_frog', name: 'Harvester Frog', family: 'Frog' },
+  { id: 'lotus_frog', name: 'Lotus Frog', family: 'Frog' },
+  { id: 'gloam_frog', name: 'Gloam Frog', family: 'Frog' },
+  { id: 'titan_beetle', name: 'Titan Beetle', family: 'Beetle' },
+  { id: 'scarab_beetle', name: 'Scarab Beetle', family: 'Beetle' },
+  { id: 'rhino_beetle', name: 'Rhino Beetle', family: 'Beetle' },
+] as const;
+
 export function Home() {
   return <><Header home />
     <main>
@@ -62,17 +103,56 @@ export function Home() {
           <h1>Read the storm.<br />Build the chain.</h1>
           <p className="hero-line">Harvest before it shatters or a rival takes a cut.</p>
           <p>Plant strange flowers and let the weather mutate them. Harvest now, or risk one more storm?</p>
+          <div className="hero-stats" aria-label="Launch content">
+            <span><strong>13</strong> Mutant Plants</span>
+            <span><strong>7</strong> Storm Mutations</span>
+            <span><strong>12</strong> Companions</span>
+          </div>
           <a className="button primary" href={dailyLink()}>Play Daily Storm <span aria-hidden="true">↗</span></a>
           <small>30-second Ghost Dare or full {DAILY_STORM.totalSeconds}-second practice in your browser</small>
         </div>
         <PlantPlate species="stormvein_orchid" caption="Stormvein Orchid · Rare specimen" className="hero-plate" />
       </section>
       <section id="specimens" className="showcase wrap">
-        <div className="section-title"><h2>Meet the plants</h2><p>Three favorites from the glasshouse.</p></div>
-        <div className="specimen-spread">
-          <PlantPlate species="blackglass_thistle" caption="Blackglass Thistle" />
-          <PlantPlate species="starfruit_titan" caption="Starfruit Titan" />
-          <PlantPlate species="red_maw" caption="Red Maw" />
+        <div className="section-title"><h2>The Glasshouse Roster</h2><p>13 illustrated Season 1 specimens across 5 rarity tiers.</p></div>
+        <div className="specimen-grid">
+          {homeSpecimens.map(item => (
+            <figure key={item.id} className={'plant-plate rarity-' + item.rarity.toLowerCase()}>
+              <Arch>
+                <div className="plate-orbit" aria-hidden="true" />
+                <img className="plate-plant" src={specimenArt(item.id)} alt={item.name} loading="lazy" />
+                <img className="plate-filigree" src={art('copper_filigree')} alt="" />
+              </Arch>
+              <figcaption>
+                <span className="plate-head"><strong>{item.name}</strong><em className="rarity-pill">{item.rarity}</em></span>
+                <small>{item.note}</small>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      </section>
+      <section id="mutations" className="showcase wrap">
+        <div className="section-title"><h2>7 Weather Mutations</h2><p>Stack storms to multiply value — push one strike too far and the specimen shatters.</p></div>
+        <div className="mutation-grid">
+          {homeMutations.map(item => (
+            <article key={item.id} className="mutation-card">
+              <img src={art(item.id)} alt={item.name} loading="lazy" />
+              <div><h3>{item.name}</h3><p>{item.note}</p></div>
+            </article>
+          ))}
+        </div>
+      </section>
+      <section id="companions" className="showcase wrap">
+        <div className="section-title"><h2>12 Hatchery Companions</h2><p>Four botanical beast families that guard beds, boost harvests, and tilt storm odds.</p></div>
+        <div className="companion-grid">
+          {homeCompanions.map(item => (
+            <figure key={item.id} className="companion-card">
+              <div className="companion-frame">
+                <img src={art(item.id)} alt={item.name} loading="lazy" />
+              </div>
+              <figcaption><strong>{item.name}</strong><span>{item.family}</span></figcaption>
+            </figure>
+          ))}
         </div>
       </section>
     </main><Footer /></>;

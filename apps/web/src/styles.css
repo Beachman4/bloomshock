@@ -103,16 +103,42 @@ small { font-size: .86em; }
 .hero-copy h1 { font-size: clamp(3.25rem, 7vw, 6.45rem); letter-spacing: -.05em; line-height: .95; margin: 14px 0 20px; }
 .hero-copy > p:not(.kicker) { max-width: 39ch; color: var(--muted); }
 .hero-copy .hero-line { font: 400 clamp(1.35rem, 2.1vw, 1.9rem)/1.13 var(--serif); color: var(--text) !important; margin-bottom: 14px; }
-.hero-copy .button { margin-top: 24px; }
+.hero-copy .button { margin-top: 20px; }
+.hero-stats { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 16px; padding-block: 10px; border-top: 1px solid var(--trace); border-bottom: 1px solid var(--trace); color: var(--muted); font-size: .92rem; letter-spacing: .04em; text-transform: uppercase; }
+.hero-stats strong { color: var(--copper); font-weight: 700; margin-right: 4px; }
 .hero-copy small, .seed-note { display: block; margin-top: 7px; color: var(--muted); }
 .hero-plate { width: min(100%, 460px); justify-self: center; }
-.showcase { border-top: 1px solid var(--trace); padding-block: 24px 28px; }
-.section-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 18px; margin-bottom: 15px; }
+.showcase { border-top: 1px solid var(--trace); padding-block: 28px 34px; }
+.section-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 18px; margin-bottom: 18px; }
 .section-title h2 { font-size: clamp(1.85rem, 4.2vw, 3.2rem); }
 .section-title p { color: var(--muted); }
 .specimen-spread { display: grid; grid-template-columns: 1fr 1.46fr .93fr; align-items: end; gap: clamp(12px, 4vw, 54px); }
 .specimen-spread .plant-plate:nth-child(2) .arch { aspect-ratio: 1 / 1; }
 .specimen-spread .plant-plate:nth-child(3) .arch { background-color: #171316; }
+.specimen-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 22px 18px; }
+.specimen-grid .plant-plate figcaption { text-align: left; padding: 10px 4px 10px; }
+.plate-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--text); }
+.plate-head strong { font: 400 1.08rem/1.15 var(--serif); }
+.specimen-grid figcaption small { display: block; margin-top: 4px; color: var(--muted); font-size: .84rem; letter-spacing: .01em; }
+.rarity-pill { font-style: normal; font-size: .72rem; letter-spacing: .09em; text-transform: uppercase; padding: 2px 6px; border: 1px solid var(--trace); color: var(--copper); flex: none; }
+.rarity-prismatic .rarity-pill { border-color: var(--cyan); color: var(--cyan); }
+.rarity-prismatic .arch { background: radial-gradient(ellipse at 50% 52%, #1c3a3a 0%, #161826 52%, #0c1014 82%); }
+.rarity-mythic .rarity-pill { border-color: #d46a7d; color: #ff8ea2; }
+.rarity-mythic .arch { background: radial-gradient(ellipse at 50% 55%, #301a22 0%, #161319 52%, #0c1014 82%); }
+.rarity-epic .rarity-pill { border-color: #9e7bd6; color: #cdb5f6; }
+.rarity-rare .rarity-pill { border-color: #2f9b87; color: #6be7ce; }
+.mutation-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
+.mutation-card { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid var(--trace); background: linear-gradient(180deg, #121b1a 0%, #0d1215 100%); }
+.mutation-card img { width: 56px; height: 56px; object-fit: contain; }
+.mutation-card h3 { font-size: 1.15rem; margin-bottom: 3px; color: var(--text); }
+.mutation-card p { font-size: .88rem; color: var(--muted); }
+.companion-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 14px; }
+.companion-card { border: 1px solid var(--trace); background: #0f1617; }
+.companion-frame { aspect-ratio: 1; padding: 12px; display: grid; place-items: center; background: radial-gradient(circle at 50% 52%, #182b27 0%, #0e1416 74%); border-bottom: 1px solid var(--trace); }
+.companion-frame img { width: 88%; height: 88%; object-fit: contain; }
+.companion-card figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 8px 10px; font-size: .88rem; }
+.companion-card strong { font: 400 .98rem/1.1 var(--serif); color: var(--text); }
+.companion-card span { font-size: .74rem; letter-spacing: .08em; text-transform: uppercase; color: var(--copper); }
 
 .prose { max-width: 740px; min-height: 52vh; padding-block: 42px; }
 .prose h1 { font-size: clamp(2.5rem, 6vw, 4.8rem); margin-bottom: 17px; }
