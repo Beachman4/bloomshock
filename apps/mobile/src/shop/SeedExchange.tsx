@@ -2,6 +2,7 @@ import { BELL_JAR, bellJarPrice } from '@bloomshock/engine';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { useScreenAudio } from '../audio/useAudio';
+import { haptic } from '../platform/haptics';
 import { RewardedButton } from '../conservatory/Details';
 import { StyleSheet, View } from 'react-native';
 import type { ShopEpoch, ShopSlot } from '../game/model';
@@ -117,7 +118,10 @@ function ScopedExchange() {
           void gardenStore.getState().sync();
         }
       }
-      if (!alreadyOwned) sound(['shop_buy']);
+      if (!alreadyOwned) {
+        sound(['shop_buy']);
+        haptic('success');
+      }
       setClaimed(items => ({ ...items, [key]: 'Owned' }));
       setRetry(previous => previous?.accountId === accountId && previous.offline === offline ? undefined : previous);
       setMessage(`${displayName(seedArt(offer.slot))} added to ${offline ? 'your offline' : 'your'} seeds.`);

@@ -347,8 +347,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
           onPress={() => { setGroupInput(''); setGroupAction('guild/join'); }} />
       </>}
     </View>
-    {offline ? <Notice>Connect to see Rows, Guilds and your Weekly Nemesis.</Notice>
-      : <Body muted>Member lists and Monument tiers aren’t shown here yet.</Body>}
+    {offline && <Notice>Connect to see Rows, Guilds and your Weekly Nemesis.</Notice>}
     <Button label="Storm Totems" variant="quiet" onPress={() => router.push('/store')} />
     <Label>Weekly Nemesis</Label>
     {nemesis.data?.handle ? playerHandle(nemesis.data.handle) :

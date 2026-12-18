@@ -79,14 +79,15 @@ afterEach(() => {
 });
 
 describe('audio assets and cue mapping', () => {
-  it('has 41 cues backed by exactly 39 valid PCM WAVs within the asset budget', () => {
+  it('has 41 cues backed by exactly 40 valid PCM WAVs within the asset budget', () => {
     const folder = new URL('../assets/audio/', import.meta.url);
     const specs = Object.entries(cues);
-    const files = readdirSync(folder);
+    const files = readdirSync(folder).filter(file => file.endsWith('.wav'));
     expect(specs).toHaveLength(41);
-    expect(new Set(specs.map(([, spec]) => spec.file))).toEqual(new Set(files.filter(file => file.endsWith('.wav'))));
+    expect(files).toHaveLength(40);
+    expect(new Set(specs.map(([, spec]) => spec.file))).toEqual(new Set(files));
     expect(files.reduce((size, file) => size + statSync(new URL(file, folder)).size, 0)).toBeLessThanOrEqual(10_000_000);
-    expect(cues.garden_move.file).toBe(cues.cloche_place.file);
+    expect(cues.garden_move.file).toBe('garden_move.wav');
     expect(cues.raid_shatter.file).toBe(cues.plant_shatter.file);
     const ranges = { ui: [.30, .45], gameplay: [.55, .80], fanfare: [.75, .90], ambience: [.18, .25] } as const;
     for (const [id, spec] of specs) {
@@ -109,6 +110,7 @@ describe('audio assets and cue mapping', () => {
       }
       expect(format, id).toBeGreaterThanOrEqual(0);
       expect(wav.readUInt16LE(format), id).toBe(1);
+      expect(wav.readUInt32LE(format + 4), id).toBe(48_000);
       expect(wav.readUInt16LE(format + 14), id).toBe(16);
       expect(dataSize, id).toBeGreaterThan(0);
       expect(dataSize % wav.readUInt16LE(format + 12), id).toBe(0);
@@ -263,6 +265,29 @@ describe('AudioManager', () => {
     expect(byCue('ui_tab')[0]!.playing).toBe(false);
     expect(byCue('ui_close')[0]!.playing).toBe(true);
     expect(byCue('ambience_rain_glass')[0]!.playing).toBe(true);
+  });
+
+  it('ducks new effects as voices overlap and retains their scale when volume preferences change', async () => {
+    const { audio, preferences, byCue } = fixture();
+    preferences({ masterVolume: 1, sfxVolume: 1, ambienceVolume: 1 });
+    audio.requestAmbience();
+    await settle();
+
+    const effects = [
+      ['ui_tap', 1], ['ui_tab', 1], ['ui_close', .79], ['ui_open', .79], ['garden_plant', .63],
+    ] as const;
+    for (const [id] of effects) audio.play(id);
+    for (const [id, scale] of effects) {
+      expect(byCue(id)[0]!.volume).toBeCloseTo(cues[id].gain * scale);
+    }
+    const rain = byCue('ambience_rain_glass')[0]!;
+    expect(rain.volume).toBeCloseTo(cues.ambience_rain_glass.gain);
+
+    preferences({ masterVolume: .5, sfxVolume: .4 });
+    for (const [id, scale] of effects) {
+      expect(byCue(id)[0]!.volume).toBeCloseTo(cues[id].gain * .5 * .4 * scale);
+    }
+    expect(rain.volume).toBeCloseTo(cues.ambience_rain_glass.gain * .5);
   });
 
   it('applies live gains and stops effects, ambience and queued sounds when muted', async () => {

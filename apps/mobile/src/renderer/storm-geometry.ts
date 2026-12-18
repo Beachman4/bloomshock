@@ -16,6 +16,45 @@ export function strikePoint(layout: BoardScene, cell: number): Point | undefined
   return bed && (layout.cells[cell]?.heart ?? bed);
 }
 
+export interface ShatterOrigin extends Point { radius: number }
+
+export function shatterOrigin(layout: BoardScene, cell: number): ShatterOrigin | undefined {
+  const at = strikePoint(layout, cell);
+  return at && { x: at.x, y: at.y, radius: (layout.trays[cell]?.width ?? 0) * 0.5 };
+}
+
+export function occupiedShatterOrigins(layout: BoardScene) {
+  const origins = new Map<number, ShatterOrigin>();
+  layout.cells.forEach((plant, cell) => {
+    const origin = plant && shatterOrigin(layout, cell);
+    if (origin) origins.set(cell, origin);
+  });
+  return origins;
+}
+
+export function captureShatterOrigins(layout: BoardScene, strike: CanvasStrike, previous?: ReadonlyMap<number, ShatterOrigin>) {
+  const origins = new Map<number, ShatterOrigin>();
+  for (const beat of strike.beats ?? []) {
+    if (beat.kind !== 'resolution' || beat.outcome === 'accepted') continue;
+    const at = (beat.outcome === 'shattered' ? previous?.get(beat.cell) : undefined) ?? shatterOrigin(layout, beat.cell);
+    if (at) origins.set(beat.cell, { ...at });
+  }
+  return origins;
+}
+
+export function elapsedImpactMs(progress: number, duration: number) {
+  'worklet';
+  return duration * (1 - Math.sqrt(Math.max(0, 1 - progress)));
+}
+
+export function lightningEnergy(ms: number) {
+  'worklet';
+  if (ms < 50) return 1 - 0.62 * ms / 50;
+  if (ms < 83) return 0.38 + 0.30 * (ms - 50) / 33;
+  if (ms < 183) return 0.68 - 0.56 * (ms - 83) / 100;
+  return 0.12 * Math.max(0, (260 - ms) / 77);
+}
+
 export const windVector: Record<Wind, Point> = {
   N: { x: 0, y: 1 }, S: { x: 0, y: -1 }, E: { x: -1, y: 0 }, W: { x: 1, y: 0 },
 };
@@ -32,13 +71,15 @@ export function strikeCoordinates(layout: BoardScene, strike: CanvasStrike, wind
   const conducted = conduction(strike);
   const bolt = strike.events.find(event => event.kind === 'bolt' && event.outcome === 'hit');
   const hit = strike.events.find(event => event.kind === 'resolution');
+  if (!conducted && !bolt && !hit && strike.events.some(event => event.kind === 'bolt')) return undefined;
   const redirected = bolt?.kind === 'bolt' && bolt.redirect !== undefined ? { fromCell: bolt.cell, toCell: bolt.redirect } : undefined;
   const target = conducted?.toCell ?? redirected?.toCell ?? (bolt?.kind === 'bolt' ? bolt.cell : undefined) ?? hit?.candidate.cell ?? strike.targetCell;
-  const to = target === undefined ? undefined : strikePoint(layout, target);
+  if (target === undefined) return undefined;
+  const to = strikePoint(layout, target);
   if (!to) return undefined;
   const source = conducted?.fromCell ?? redirected?.fromCell;
   const from = source === undefined ? undefined : strikePoint(layout, source);
-  return { from: from ?? { x: wind === 'W' ? 3 : wind === 'E' ? width - 3 : to.x - 15,
+  return { cell: target, from: from ?? { x: wind === 'W' ? 3 : wind === 'E' ? width - 3 : to.x - 15,
     y: wind === 'S' ? height - 3 : wind === 'N' ? 3 : to.y - 24 }, to };
 }
 
@@ -66,16 +107,16 @@ export function fractureStar({ x, y }: Point, radius: number, seed: number) {
 }
 
 /** Triangular shards flying out from a broken plant or shell. */
-export function shardPath({ x, y }: Point, radius: number, seed: number, time: number) {
+export function shardPath({ x, y }: Point, radius: number, seed: number, time: number, fall = time, accent = false) {
   'worklet';
   let path = '';
-  for (let i = 0; i < 14; i++) {
-    const angle = (i + noise(seed + i)) / 14 * Math.PI * 2;
-    const distance = radius * (0.25 + time * (0.7 + noise(seed + i + 31) * 0.9));
+  for (let i = 0; i < (accent ? 1 : 8); i++) {
+    const angle = (i + noise(seed + i)) / 8 * Math.PI * 2;
+    const distance = radius * (0.12 + time * (0.7 + noise(seed + i + 31) * 0.9));
     const size = radius * (0.09 + noise(seed + i + 53) * 0.11);
     const spin = angle + time * (noise(seed + i + 71) - 0.5) * 7;
     const cx = x + Math.cos(angle) * distance;
-    const cy = y + Math.sin(angle) * distance + radius * 0.55 * time * time;
+    const cy = y + Math.sin(angle) * distance + radius * 0.55 * fall * fall;
     path += 'M' + (cx + Math.cos(spin) * size) + ' ' + (cy + Math.sin(spin) * size) +
       'L' + (cx + Math.cos(spin + 2.2) * size) + ' ' + (cy + Math.sin(spin + 2.2) * size) +
       'L' + (cx + Math.cos(spin + 3.9) * size * 0.8) + ' ' + (cy + Math.sin(spin + 3.9) * size * 0.8) + 'Z';
@@ -85,7 +126,7 @@ export function shardPath({ x, y }: Point, radius: number, seed: number, time: n
 
 export const arcInk = [
   ['main', '#565fff', 17, 7],
-  ['main', '#71cfff', 6, 2.5],
+  ['main', '#59dcff', 6, 2.5],
   ['branches', '#83aafa', 3, 2],
   ['branches', '#ceecff', 1, 0],
   ['main', '#f4fbff', 2.5, 0],

@@ -1,9 +1,9 @@
-﻿import { RAID, WEATHER, editQuietHours, type QuietHours } from '@bloomshock/engine';
+﻿import { RAID, editQuietHours, type QuietHours } from '@bloomshock/engine';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { openAdPrivacyOptions, requiresAdPrivacyOptions } from '../ads/native-adapter';
-import { alertRarities, updateDevicePreferences, useDevicePreferences } from '../conservatory/preferences';
+import { updateDevicePreferences, useDevicePreferences } from '../conservatory/preferences';
 import { api, gardenStore, useGarden } from '../game/native-store';
 import { DAY_MS } from '../game/weather';
 import { MODERATION_EMAIL, WEB_BASE_URL } from '../links/web-url';
@@ -12,7 +12,6 @@ import { attributionConsentKey, installMeasurementAllowed, installMeasurementEna
 import { queryClient } from '../net/query';
 import { storage } from '../platform/native-storage';
 import { useGpuBenchmark, gpuTarget } from '../renderer/gpu';
-import { displayName } from '../renderer/species';
 import { AlertPreferences } from '../social/AlertPreferences';
 import { Body, Button, Label, Notice, Panel, Screen, Title } from '../ui';
 import { colors, fonts } from '../theme';
@@ -56,6 +55,7 @@ export default function SettingsRoute() {
   const router = useRouter();
   const online = useGarden(state => state.mode === 'server');
   const signedIn = useGarden(state => state.connection !== 'connecting' && api.authenticated);
+  const accountId = useGarden(state => state.server?.accountId);
   const profile = useGarden(state => state.server?.profile);
   const local = useGarden(state => state.demo.quietHours);
   const now = useGarden(state => state.nowMs);
@@ -132,7 +132,8 @@ export default function SettingsRoute() {
   }
 
   function confirmAccountDeletion() {
-    Alert.alert('Delete your account?', 'You’ll lose access to your garden, trophies and progress. This action is permanent.', [
+    Alert.alert('Delete your account?', 'You’ll lose access to your garden, trophies and progress. This action is permanent.\n\n' +
+      "Deleting your account doesn't cancel an App Store or Google Play subscription. Manage it in your store account.", [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete account', style: 'destructive', onPress: () => run(async () => {
         await gardenStore.getState().deleteAccount();
@@ -154,13 +155,6 @@ export default function SettingsRoute() {
       <Switch accessibilityLabel={label} value={value} onValueChange={change} disabled={disabled}
         trackColor={{ false: colors.trace, true: colors.emerald }} thumbColor={value ? colors.gold : colors.muted} />
     </View>;
-  }
-
-  function localAlert(label: string, id: string) {
-    return toggleRow(label, !preferences.mutedAlerts.includes(id), enabled => {
-      const previous = useDevicePreferences.getState().mutedAlerts.filter(item => item !== id);
-      updateDevicePreferences({ mutedAlerts: enabled ? previous : [...previous, id] });
-    });
   }
 
   return <Screen compact gutter={16} scrollFade onBack={() => router.canGoBack() ? router.back() : router.replace('/')}>
@@ -186,14 +180,7 @@ export default function SettingsRoute() {
       <Button label="Save Quiet Hours" disabled={busy || !canEdit || (start === undefined && duration === undefined)} onPress={saveQuiet} />
     </Panel>
     <Panel heading="Alerts">
-      {online ? <AlertPreferences showQuietHours={false} /> : <>
-        <Body muted>Saved on this device. Connect to get push alerts.</Body>
-        <Label>Weather</Label>
-        {Object.keys(WEATHER.odds).map(weather => localAlert(displayName(weather), 'weather:' + weather))}
-      </>}
-      <Label>Rarity</Label>
-      {(online ? alertRarities.slice(0, 3) : alertRarities).map(rarity => localAlert(displayName(rarity), 'rarity:' + rarity))}
-      {online && <Body muted>For now, rarity alerts only cover Mythic and Prismatic Bell Jar seeds.</Body>}
+      {online ? <AlertPreferences showQuietHours={false} /> : <Body muted>Connect to manage push alerts.</Body>}
     </Panel>
     <Panel heading="Sound">
       {toggleRow('All sound', preferences.soundEnabled, soundEnabled => updateDevicePreferences({ soundEnabled }))}
@@ -221,6 +208,10 @@ export default function SettingsRoute() {
       </>}
     </Panel>
     <Panel heading="Account and legal">
+      {accountId && <View>
+        <Label>Account ID</Label>
+        <Body selectable>{accountId}</Body>
+      </View>}
       <Button label="Privacy Policy" variant="quiet" onPress={() =>
         openLink(WEB_BASE_URL + '/privacy', 'Could not open the Privacy Policy.')} />
       <Button label="Terms of Service" variant="quiet" onPress={() => openLink(WEB_BASE_URL + '/terms', 'Could not open the Terms.')} />

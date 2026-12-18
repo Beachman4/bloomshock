@@ -1,18 +1,21 @@
 import { RAID, WEATHER, utcDay, type BottleState, type Wind } from '@bloomshock/engine';
 import { useMemo, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useRewardedAd } from '../ads/useRewardedAd';
 import type { GardenAction } from '../game/local-garden';
 import type { GardenPrompt, GardenStore } from '../game/store';
 import type { localForecast } from '../game/weather';
 import { artReactions, displayName, speciesAbility, speciesArtId } from '../renderer/species';
 import { SpecimenImage } from '../renderer/SpecimenImage';
+import { useGainEntrance } from '../renderer/AppraisalPop';
 import { Badge, Body, Button, Countdown, CurrencyText, Label, Notice, OddsRow, Sheet, Surface, Title } from '../ui';
 import { colors } from '../theme';
 import { amount, compass, inspectValues, occupiedBeds, rangeLabel, sunGlyph, type PlantView } from './view';
 import { HarvestHold } from './HarvestHold';
 import { reactionsFromStrikes } from './occupants';
 import { actualShatterPercent } from './risk';
+import { useReducedMotion } from './preferences';
 import { revealedBucket } from '../renderer/breakage';
 
 export const inspectSpecimenSize = 140;
@@ -122,6 +125,9 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
   const [preserve, setPreserve] = useState(false);
   const [move, setMove] = useState(false);
   const [details, setDetails] = useState(false);
+  const [presented, setPresented] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const trophyMotion = useGainEntrance(reducedMotion || !presented);
   const now = state.nowMs;
   const bed = garden.beds.find(item => item.bedId === plant.bedId);
   const isPlant = kind === 'flora' || kind === 'titan';
@@ -146,7 +152,7 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
     return [target.cell + 1, target.cell + garden.columns, target.cell + garden.columns + 1]
       .every(cell => unlocked.has(cell) && !otherOccupied.has(cell));
   });
-  return <Sheet visible title={title} onClose={close} scrollCue={isPlant} footer={isPlant ? <HarvestHold bed={bed?.number} shatterPercent={shatterRisk}
+  return <Sheet visible title={title} onClose={close} onShow={() => setPresented(true)} scrollCue={isPlant} footer={isPlant ? <HarvestHold bed={bed?.number} shatterPercent={shatterRisk}
     {...(live ? { holdLabel: 'Riding it out' } : {})}
     harvestDisabled={locked} holdDisabled={state.pending || committed}
     onHarvest={() => perform({ type: 'harvest', plantId }, close)}
@@ -171,7 +177,9 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
         <View style={[styles.comparison, stackComparison && styles.stackedComparison]}>
           <Surface style={[styles.value, stackComparison && styles.stackedValue]}>
             <Label>BANK</Label>
-            <Title style={styles.heroValue}><CurrencyText>{rangeLabel(model.nowAppraisal, star)}</CurrencyText></Title>
+            <Animated.View style={trophyMotion}>
+              <Title style={styles.heroValue}><CurrencyText>{rangeLabel(model.nowAppraisal, star)}</CurrencyText></Title>
+            </Animated.View>
             <Body muted><CurrencyText>{rangeLabel(model.nowSuncoins, sun)}</CurrencyText>
               {model.estimateBeforeDeductions && !model.authoritativeHarvest ? ' before raiders take their cut' : ' on harvest'}</Body>
           </Surface>

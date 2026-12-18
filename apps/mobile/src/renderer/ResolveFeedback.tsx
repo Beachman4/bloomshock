@@ -1,16 +1,19 @@
 import { Group, Oval, Path } from '@shopify/react-native-skia';
 import { useMemo } from 'react';
 import { StyleSheet } from 'react-native';
-import Animated, { useAnimatedStyle, useDerivedValue, type SharedValue } from 'react-native-reanimated';
+import Animated, { interpolate, Extrapolation, useAnimatedStyle, useDerivedValue, type SharedValue } from 'react-native-reanimated';
 import { fonts } from '../theme';
 import { burstParticles, burstPose, stampInk, type stampPositions } from './resolve-feedback';
 
 type Stamp = ReturnType<typeof stampPositions>[number];
 
-export function ResolveStamp({ stamp, time }: { stamp: Stamp; time: SharedValue<number> }) {
+export function ResolveStamp({ stamp, time, reducedMotion }: { stamp: Stamp; time: SharedValue<number>; reducedMotion: boolean }) {
   const { left, top, width, height, multiplier, reaction } = stamp;
   const ink = reaction ? stampInk.reaction : stampInk.strike;
-  const animation = useAnimatedStyle(() => ({ opacity: 1 - Math.max(0, time.value - 0.68) / 0.32 }));
+  const animation = useAnimatedStyle(() => ({
+    opacity: reducedMotion ? 1 : 1 - Math.max(0, time.value - 0.68) / 0.32,
+    transform: [{ scale: reducedMotion ? 1 : interpolate(time.value * 880, [0, 50, 83, 133], [0.86, 1, 0.96, 1], Extrapolation.CLAMP) }],
+  }));
   const label = `×${multiplier}`;
   return <Animated.Text pointerEvents="none" accessibilityLabel={`${multiplier} times ${reaction ? 'reaction' : 'strike bonus'}`}
     allowFontScaling={false} numberOfLines={1} style={[styles.stamp,

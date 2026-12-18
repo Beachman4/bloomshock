@@ -1,7 +1,7 @@
 import { GPU_TIER_CONFIGS, BIOLUM_PULSE_SKSL, WEATHER_COMPOSITE_SKSL, WeatherType } from '@bloomshock/art-pipeline';
 import { Atlas, Canvas, ColorMatrix, Fill, FilterMode, Group, Image as SkiaImage, MipmapMode, Paint, Picture, RoundedRect,
   RuntimeShader, Skia, type SkImage, type SkPicture, type SkRuntimeEffect } from '@shopify/react-native-skia';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { cancelAnimation, Easing, makeMutable, useAnimatedReaction, useDerivedValue, useFrameCallback, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { AppraisalPop, CascadeTotal } from './AppraisalPop';
@@ -9,9 +9,10 @@ import { appraisalPopLayout } from './appraisal-layout';
 import { ResolveBurst, ResolveStamp } from './ResolveFeedback';
 import { resolveMarks, stampPositions } from './resolve-feedback';
 import { roofRain, type Breakage } from './breakage';
-import { AtmosphereBoundary, CascadeFlash, ElectricArc, FrostRime, FrozenCracks, Heartbeat, Impact, LightningGlass, RoofRain, StormAtmosphere,
-  ThreatEdge } from './storm';
-import { bedPoint, conduction, strikeCoordinates, strikePoint } from './storm-geometry';
+import { AtmosphereBoundary, CascadeFlash, ElectricArc, FailedBolt, FrostRime, FrozenCracks, Heartbeat, Impact, LightningContact,
+  LightningGlass, RoofRain, StormAtmosphere, ThreatEdge } from './storm';
+import { bedPoint, captureShatterOrigins, conduction, elapsedImpactMs, lightningEnergy, occupiedShatterOrigins, strikeCoordinates,
+  strikePoint, type ShatterOrigin } from './storm-geometry';
 import { rasterBoard, STAGE_ART_TIMEOUT_MS, useArchitectureImage, useSkiaArchitecture, useStageArchitecture } from './board-image';
 import { conservatoryFallback, dailyBedImage, dailySpecimenImages } from './daily-art';
 import { useBoardEffects } from './board-effects';
@@ -22,7 +23,7 @@ import { AtlasBaker } from './atlas-baker';
 import { CompanionPerch } from './CompanionPerch';
 import { bakeComposite, copyAtlas } from './bake-native';
 import { useBenchmarkCanvas, useGpuBenchmark } from './gpu';
-import { boardCellAt, boardScene, displayBatch, spriteSources, spriteTransform, type SpriteSource } from './scene';
+import { boardCellAt, boardScene, displayBatch, spriteSources, spriteSway, spriteTransform, type SpriteSource } from './scene';
 import { useAppForeground, useCanvasFocused } from './useCanvasActive';
 import type { AtlasFrame, CanvasStrike, ConservatoryCanvasProps } from './types';
 import { glassWeatherMask } from './glass-mask';
@@ -66,7 +67,7 @@ function SpriteAtlas({ image, batch, wind, clock, reducedMotion }: {
       transforms.modify(buffer => {
         buffer.forEach((transform, index) => {
           const sprite = batch[index]!;
-          const angle = time === null ? 0 : Math.sin(time * 1.27 + sprite.cellId * 0.5) * 0.028 * direction;
+          const angle = time === null || !sprite.sways ? 0 : spriteSway(time, sprite.cellId, sprite.depth, direction);
           transform.set(...spriteTransform(sprite, angle));
         });
         return buffer;
@@ -90,29 +91,41 @@ function StrikeFlash({ strike, layout, wind, width, height, reducedMotion, clock
 }) {
   const progress = useSharedValue(0);
   const coordinates = useMemo(() => strikeCoordinates(layout, strike, wind, width, height), [layout, strike, wind, width, height]);
-  const lightning = strike.weather === 'lightning' || strike.events.some(event => event.kind === 'bolt') || !!conduction(strike);
+  const lightning = strike.weather === 'lightning' || strike.events.some(event => event.kind === 'bolt' && event.outcome === 'hit') || !!conduction(strike);
+  const failures = strike.events.flatMap(event => event.kind === 'bolt' && event.outcome !== 'hit' ? [event] : []);
   useEffect(() => {
     progress.value = 0;
     if (!reducedMotion) progress.value = withTiming(1, { duration: 690, easing: Easing.out(Easing.quad) });
     return () => cancelAnimation(progress);
   }, [strike, reducedMotion, progress]);
-  const energy = useDerivedValue(() => (1 - progress.value) * (0.76 + Math.sin(clock.value * 81) * 0.23));
-  if (!coordinates) return null;
+  const elapsed = useDerivedValue(() => elapsedImpactMs(progress.value, 690));
+  const energy = useDerivedValue(() => lightningEnergy(elapsed.value));
   return <>
-    {reducedMotion && !lightning && <RoundedRect x={coordinates.to.x - 14} y={coordinates.to.y - 14}
-      width={28} height={28} r={14} color="#d7e5df" style="stroke" strokeWidth={1.4} />}
-    {!reducedMotion && <Impact to={coordinates.to} progress={progress} weather={strike.weather ?? (lightning ? 'lightning' : 'clear')} lightning={lightning} width={width} />}
-    {lightning && !persistent &&
-      <ElectricArc {...coordinates} clock={clock} energy={energy} reducedMotion={reducedMotion} />}
+    {failures.map((bolt, index) => {
+      const at = strikePoint(layout, bolt.cell);
+      return at && bolt.outcome !== 'hit' && <FailedBolt key={index} at={at} elapsed={elapsed} outcome={bolt.outcome} reducedMotion={reducedMotion} />;
+    })}
+    {coordinates && <>
+      {reducedMotion && !lightning && <RoundedRect x={coordinates.to.x - 14} y={coordinates.to.y - 14}
+        width={28} height={28} r={14} color="#d7e5df" style="stroke" strokeWidth={1.4} />}
+      {!reducedMotion && (lightning
+        ? <LightningContact at={coordinates.to} elapsed={elapsed} radius={Math.min(42, (layout.trays[coordinates.cell]?.width ?? width) * 0.65)} />
+        : <Impact to={coordinates.to} progress={progress} weather={strike.weather ?? 'clear'} width={width} />)}
+      {lightning && (!persistent || !reducedMotion) &&
+        <ElectricArc from={coordinates.from} to={coordinates.to} clock={clock} energy={energy} reducedMotion={reducedMotion} />}
+    </>}
   </>;
 }
+
+type RenderedFlash = { strike: CanvasStrike; sequence: number; origins: ReadonlyMap<number, ShatterOrigin> };
+type BoardCascade = NonNullable<ConservatoryCanvasProps['cascade']> & { readonly run?: object; readonly playing?: boolean };
 
 export const ConservatoryCanvas = memo(function ConservatoryCanvas({
   boardSize, occupants, warmAtlas, onBoardPaint, weather = 'clear', wind = 'N', strikeEvents, selectedCell, unlockedCells, cellLabels, threat, arc, pops,
   onCellPress, onCellDrop, dropPoint, width, height, reducedMotion = false, bundledBoardArt = false, staticSpecimens = false,
   memoryArchitecture = false, foregroundFrost = false, paused = false,
   cascade, onCascadeSkip, breakage = intact, companion, wing,
-}: ConservatoryCanvasProps) {
+}: ConservatoryCanvasProps & { readonly cascade?: BoardCascade | undefined }) {
   if (process.env.EXPO_PUBLIC_PROFILE_CANVAS === '1') console.info('Bloomshock canvas render ' + boardSize);
   const focused = useCanvasFocused();
   const foreground = useAppForeground();
@@ -121,8 +134,11 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
   const clock = useSharedValue(0);
   const lastFrame = useSharedValue(0);
   const [frame, setFrame] = useState<AtlasFrame>();
-  const [flash, setFlash] = useState<CanvasStrike>();
+  const [flash, setFlash] = useState<RenderedFlash>();
   const feedbackTime = useSharedValue(0);
+  const sequence = useRef(0);
+  const committed = useRef<{ board: string; layout: ReturnType<typeof boardScene>; run: BoardCascade['run'];
+    strike: CanvasStrike | undefined; origins: ReadonlyMap<number, ShatterOrigin> }>(undefined);
   const view = useRef<View>(null);
   const handledDrop = useRef<ConservatoryCanvasProps['dropPoint']>(undefined);
   const sources = useMemo(() => spriteSources(occupants), [occupants]);
@@ -224,16 +240,36 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
   }, [baker, sources, warmSlots, stage > 0, plantsReady, hasBundledPlants, staticSpecimens, memoryArchitecture, stageArchitecture.current, paused]);
 
   const latestStrike = strikeEvents?.at(-1);
-  useEffect(() => {
-    if (!latestStrike || (!latestStrike.events.length && !latestStrike.beats?.length && latestStrike.targetCell === undefined) ||
-        !active || Date.now() - latestStrike.atMs > 1800) return;
-    setFlash(latestStrike);
+  const board = `${boardSize}:${width}:${height}:${wing ?? ''}`;
+  const run = cascade?.run;
+  const playing = cascade?.playing;
+  useLayoutEffect(() => {
+    const before = committed.current;
+    const sameBoard = before?.board === board;
+    const sameRun = sameBoard && before.run === run;
+    const freshStrike = active && latestStrike && (!sameRun || before.strike !== latestStrike) &&
+      Date.now() - latestStrike.atMs <= 1800 &&
+      (latestStrike.events.length > 0 || !!latestStrike.beats?.length || latestStrike.targetCell !== undefined);
+    if (freshStrike) {
+      const origins = captureShatterOrigins(layout, latestStrike, sameBoard ? before.origins : undefined);
+      setFlash({ strike: latestStrike, sequence: ++sequence.current, origins });
+    } else if (!active || !latestStrike || !sameRun) {
+      // The last break can finish through the zero-beat end moment of the same cascade.
+      setFlash(previous => active && sameRun && playing === false && previous?.origins.size ? previous : undefined);
+    }
+    committed.current = {
+      board, layout, run, strike: latestStrike,
+      origins: sameBoard && before.layout === layout ? before.origins : occupiedShatterOrigins(layout),
+    };
+  }, [active, board, latestStrike, layout, playing, run]);
+  useLayoutEffect(() => {
+    if (!flash) return;
     const duration = reducedMotion ? 1500 : 880;
     feedbackTime.value = 0;
     if (!reducedMotion) feedbackTime.value = withTiming(1, { duration, easing: Easing.linear });
-    const end = setTimeout(() => setFlash(undefined), duration);
-    return () => { clearTimeout(end); cancelAnimation(feedbackTime); setFlash(undefined); };
-  }, [latestStrike, active, feedbackTime, reducedMotion]);
+    const end = setTimeout(() => setFlash(current => current === flash ? undefined : current), duration);
+    return () => { clearTimeout(end); cancelAnimation(feedbackTime); };
+  }, [flash, feedbackTime, reducedMotion]);
 
   const motion = useFrameCallback(({ timestamp, timeSincePreviousFrame }) => {
     if (timeSincePreviousFrame === null) {
@@ -293,6 +329,7 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
     trayFrom: trayPoint(conducted.fromCell), trayTo: trayPoint(conducted.toCell),
   };
   const popByCell = new Map(pops?.map(pop => [pop.cell, pop]));
+  const preview = !!pops?.length && pops.every(pop => pop.id.startsWith('odds:'));
   const positionedPops = [...popByCell.values()].flatMap(pop => {
     const bed = bedPoint(layout, pop.cell);
     if (!bed) return [];
@@ -308,7 +345,7 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
     const scalePad = column ? 0 : pill.width * 0.085;
     return { left: pill.left - scalePad, top: pill.top - 4, width: pill.width + scalePad * 2, height: pill.height + 14 };
   });
-  const marks = flash ? resolveMarks(flash, layout, [...popByCell.values()]) : [];
+  const marks = flash && !preview ? resolveMarks(flash.strike, layout, [...popByCell.values()]) : [];
   const featured = layout.close && conducted && marks.length > 1
     ? marks.find(mark => mark.cell === conducted.fromCell && mark.reaction) ?? marks.find(mark => mark.reaction) ?? marks[0]
     : undefined;
@@ -385,26 +422,26 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
           {threat && <AtmosphereBoundary key={threat.weather}>
             <ThreatEdge layout={architectureLayout} weather={threat.weather} wind={threat.wind} />
           </AtmosphereBoundary>}
-          {flash?.beats && <CascadeFlash key={flash.atMs} strike={flash} layout={layout} width={width} height={height}
-            clock={clock} reducedMotion={reducedMotion} />}
-          {flash && !flash.beats && <StrikeFlash key={flash.atMs} strike={flash} layout={layout} wind={wind} width={width} height={height}
+          {flash?.strike.beats && <CascadeFlash key={flash.sequence} strike={flash.strike} origins={flash.origins} layout={layout}
+            width={width} height={height} clock={clock} reducedMotion={reducedMotion} />}
+          {flash && !flash.strike.beats && <StrikeFlash key={flash.sequence} strike={flash.strike} layout={layout} wind={wind} width={width} height={height}
             clock={clock} reducedMotion={reducedMotion} persistent={!!from && !!to} />}
           {from && to && <ElectricArc from={from} to={to} clock={clock} reducedMotion={reducedMotion} bridge={bridge || undefined} />}
         </Group>}
         {openRoof !== '' && stage >= 1 && <AtmosphereBoundary>
           <RoofRain column={openRoof} wind={wind} width={width} height={height} clock={clock} reducedMotion={reducedMotion} />
         </AtmosphereBoundary>}
-        {!!cascade?.heartbeat.length && <Heartbeat layout={layout} cells={cascade.heartbeat} width={width} height={height} />}
-        {cascade?.frozen.map(cell => <FrozenCracks key={cell} layout={layout} cell={cell} />)}
-        {!reducedMotion && stamps.map(stamp => <ResolveBurst key={stamp.cell} stamp={stamp} time={feedbackTime}
+        {!reducedMotion && !!cascade?.heartbeat.length && <Heartbeat layout={layout} cells={cascade.heartbeat} width={width} height={height} />}
+        {!reducedMotion && cascade?.frozen.map(cell => <FrozenCracks key={cell} layout={layout} cell={cell} />)}
+        {!reducedMotion && stamps.length <= 4 && stamps.map(stamp => <ResolveBurst key={stamp.cell} stamp={stamp} time={feedbackTime}
           width={width} height={height} />)}
       </Canvas>
       {companion && <CompanionPerch artId={companion.artId} mood={companion.mood} width={width} height={height} archScale={layout.archScale}
         active={active} reducedMotion={reducedMotion} />}
       {positionedPops.map(({ pop, anchor, column }) => <AppraisalPop key={pop.id} pop={pop} anchor={anchor}
-        width={width} height={height} column={column} reducedMotion={reducedMotion} />)}
-      {stamps.map(stamp => <ResolveStamp key={stamp.cell} stamp={stamp} time={feedbackTime} />)}
-      {!!cascade?.total && <CascadeTotal total={cascade.total} />}
+        width={width} height={height} column={column} reducedMotion={reducedMotion} preview={preview} />)}
+      {stamps.map(stamp => <ResolveStamp key={stamp.cell} stamp={stamp} time={feedbackTime} reducedMotion={reducedMotion} />)}
+      {!!cascade?.total && <CascadeTotal total={cascade.total} reducedMotion={reducedMotion || preview} />}
       {onCellPress && Array.from({ length: layout.rows * layout.columns }, (_, cell) => {
         if (!layout.active[cell]) return null;
         const occupant = layout.cells[cell];

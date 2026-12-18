@@ -40,6 +40,7 @@ interface Voice {
   generation: number;
   active: boolean;
   playing: boolean;
+  scale: number;
   lastUsed: number;
   started: number;
 }
@@ -238,7 +239,9 @@ export class AudioManager {
       if (!current()) return;
       if (!canStart()) { this.remove(selected); return; }
       try {
-        selected.player.volume = this.gain(id);
+        const busy = [...this.voices].filter(voice => voice.id !== rain && voice.active && voice !== selected).length;
+        selected.scale = busy >= 4 ? .63 : busy >= 2 ? .79 : 1;
+        selected.player.volume = this.gain(id) * selected.scale;
         selected.playing = true;
         selected.player.play();
         onStarted?.();
@@ -281,7 +284,7 @@ export class AudioManager {
     try {
       const player = this.deps.createPlayer(id);
       const entry: Voice = { id, player, generation: 0, active: false, playing: false, timer: undefined,
-        lastUsed: ++this.sequence, started: 0 };
+        scale: 1, lastUsed: ++this.sequence, started: 0 };
       voice = entry;
       this.voices.add(entry);
       if (id === rain) player.loop = true;
@@ -434,7 +437,7 @@ export class AudioManager {
     if (!this.canPlayEffects()) this.stopEffects();
     for (const voice of this.voices) {
       if (!voice.playing || voice.id === rain) continue;
-      try { voice.player.volume = this.gain(voice.id); } catch { this.remove(voice); }
+      try { voice.player.volume = this.gain(voice.id) * voice.scale; } catch { this.remove(voice); }
     }
     this.reconcileAmbience();
   }

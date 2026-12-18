@@ -116,11 +116,14 @@ export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
     <h2>Analytics, cookies, and install tracking</h2>
     <p>The app sends us records of gameplay and errors. These may include your account ID, the time, and what was going on in the game. We use them to measure performance, fix problems, and improve the game. Our website sets its own cookie with a random ID to recognize a returning browser. We record SOS and replay link opens, SOS help attempts, finished practice runs, and clicks on links to get or open the app from SOS, replay, Daily Storm, hold-dare, and invite pages. These records can include the time, link type, share or invite code, and whether an SOS tap counted. Practice runs play in your browser.</p>
     <p>We use network information, cookies, and limits on repeat requests to protect the game and check that SOS help is real. On Android, we use Google Play Install Referrer for our own install measurement. When Google Play provides a campaign label and source, the app can send them to Bloomshock to record with your game account and measure where installs came from. If you opt in, the app can also use campaign details from a link that opens the app. Turn off <strong>Share install campaign</strong> under <strong>Display and privacy</strong> in the app’s Settings to stop future sharing. Install links on demo SOS and dare pages omit the share code.</p>
+    <p>On Android, we use Google Play Integrity to check that certain game requests come from a genuine app and to help prevent cheating. We may use your IP address or country information derived from it to determine whether Hatchery features are available in your country.</p>
     <h2>Push notifications</h2>
     <p>If you enable push notifications, we use your device’s notification ID (its push token) and your account preferences to send game updates through notification delivery services. You can change notification preferences in the app or revoke permission in your device settings.</p>
     <h2 id="account-deletion">Retention and account deletion</h2>
     <p>We keep account and game data while we need it to operate your account. Retention for logs, telemetry, and support records depends on their purpose, such as resolving an issue or preventing abuse. We keep limited records where needed for purchases, disputes, fraud prevention, security, or legal obligations. Store providers retain their purchase records under their own policies.</p>
-    <p>To delete immediately, go to <strong>Settings → Account Deletion</strong> in the app. You can also <a href="/delete-account">submit a deletion request on the web</a>. We use your contact email, account ID or handle, and any reason you provide to verify and process that request. The web receipt shows the retention window. Deleting your account ends your access, removes your handle, and stops notifications. We then delete the personal data tied to it, except the limited records described above. Copies of content that others have already shared or saved may remain available outside Bloomshock.</p>
+    <p>To delete immediately, go to <strong>{accountDeletionSteps}</strong> in the app. You can also <a href="/delete-account">submit a deletion request on the web</a>. We use your contact email, account ID or handle, and any reason you provide to verify and process that request. Deleting your account ends your access, removes your handle, and stops notifications. Personal data is purged within 30 days of account deletion, subject to the limited retention described above. Copies of content that others have already shared or saved may remain available outside Bloomshock.</p>
+    <h2>Children’s privacy</h2>
+    <p>Bloomshock is not directed to children under 13.</p>
     <h2>Your privacy choices and contact</h2>
     <p>You can manage player visibility, ad consent, and notifications using the controls above. Depending on where you live, you may also have rights to access, correct, delete, or restrict use of your personal information. Contact <a href={'mailto:' + contactEmail}>{contactEmail}</a> about privacy or player reports. We may ask for details needed to verify your request.</p>
   </PageMessage>;
@@ -139,11 +142,13 @@ export function InfoPage({ page }: { page: 'privacy' | 'terms' | 'get' }) {
     <h2>Player conduct</h2>
     <p>Do not harass others, post unlawful or abusive content, impersonate other players, cheat, or exploit the game or its purchase, ad, or reward systems. We can remove content or restrict accounts that violate these terms. The game supports reporting, blocking, and privacy controls for player-visible content. Report abusive content to <a href={'mailto:' + contactEmail}>{contactEmail}</a>. We act on reports within 24 hours.</p>
     <h2>Account deletion</h2>
-    <p>You can delete your account in <strong>Settings → Account Deletion</strong> or <a href="/delete-account">request deletion on the web</a>. Deletion ends access to your garden, progress, and virtual items. The <a href="/privacy#account-deletion">Privacy Policy</a> describes which records may be retained. Store refunds and payment arrangements are handled separately by the store.</p>
+    <p>You can delete your account in <strong>{accountDeletionSteps}</strong> or <a href="/delete-account">request deletion on the web</a>. Deletion ends access to your garden, progress, and virtual items. The <a href="/privacy#account-deletion">Privacy Policy</a> describes which records may be retained. Store refunds and payment arrangements are handled separately by the store.</p>
     <h2>Service changes</h2>
     <p>We may update features, events, and these terms as the game changes. We will post revised terms here and notify you of material changes where required. Your applicable consumer protections continue to apply.</p>
   </PageMessage>;
 }
+
+export const accountDeletionSteps = 'Settings (gear icon) → Account and legal → Delete account';
 
 export function InviteLanding({ code }: { code: string }) {
   return <PageMessage title="You’re invited to Bloomshock">

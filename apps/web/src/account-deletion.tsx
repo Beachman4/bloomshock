@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { requestAccountDeletion, type AccountDeletionReceipt } from './api';
-import { PageMessage } from './ui';
+import { accountDeletionSteps, PageMessage } from './ui';
 
 export function AccountDeletion() {
   const [submitting, setSubmitting] = useState(false);
@@ -46,8 +46,10 @@ export function AccountDeletion() {
   const receivedAt = receipt && new Date(receipt.receivedAtMs);
   return <PageMessage title="Delete your Bloomshock account">
     <h2>Delete immediately in the app</h2>
-    <p>Open Bloomshock and go to <strong>Settings → Account Deletion</strong>. Follow the confirmation steps to delete your account and lose access to your garden, progress, and in-game items. Guest accounts can also be deleted.</p>
-    <p>For details about what is deleted and what may be kept, see the <a href="/privacy#account-deletion">Privacy Policy</a>.</p>
+    <p>Open Bloomshock and go to <strong>{accountDeletionSteps}</strong>. Follow the confirmation steps to delete your account. Guest accounts can also be deleted.</p>
+    <h2>What happens to your data</h2>
+    <p>Deletion removes your profile, garden, progress, inventory, Bloomshock-hosted shares, and notification settings. It also ends your active sessions. Personal data is purged within 30 days.</p>
+    <p>We may keep de-identified records for purchase audits, fraud prevention, and shared game history. Limited records may also be kept where required for disputes, security, or legal obligations. See the <a href="/privacy#account-deletion">Privacy Policy</a> for details.</p>
     <h2 id="deletion-form-heading">Request deletion on the web</h2>
     <div role="status">
       {receipt && receivedAt && <>
@@ -68,7 +70,7 @@ export function AccountDeletion() {
         <input id="deletion-email" name="email" type="email" autoComplete="email" maxLength={254} required />
         <fieldset aria-describedby="deletion-account-help">
           <legend>Account details</legend>
-          <p id="deletion-account-help">Enter your account ID or player handle.</p>
+          <p id="deletion-account-help">Enter your account ID or player handle. Your Account ID is in the app under Settings → Account and legal.</p>
           {missingAccount && <p id="deletion-account-error" className="error" role="alert">Enter an account ID or a player handle to continue.</p>}
           <label htmlFor="deletion-account-id">Account ID</label>
           <input id="deletion-account-id" name="accountId" maxLength={128} aria-invalid={missingAccount || undefined}

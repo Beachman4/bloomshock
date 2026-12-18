@@ -35,6 +35,12 @@ if (storeBuild) {
     }
   }
   if (invalidIds.length) throw new Error('Set real, distinct production AdMob IDs for ' + invalidIds.join(', ') + '.');
+
+  const buildPlatform = process.env.EAS_BUILD_PLATFORM;
+  const billingPlatforms = buildPlatform === 'android' || buildPlatform === 'ios' ? [buildPlatform] : ['android', 'ios'];
+  const missingKeys = billingPlatforms.map(platform => `EXPO_PUBLIC_REVENUECAT_${platform.toUpperCase()}_KEY`)
+    .filter(name => !process.env[name]?.trim());
+  if (missingKeys.length) throw new Error('Set production RevenueCat keys for ' + missingKeys.join(', ') + '.');
 }
 const versionCode = Number(readFileSync(join(__dirname, 'android-version-code.txt'), 'utf8').trim());
 if (!Number.isSafeInteger(versionCode) || versionCode < 1 || versionCode > 2_100_000_000) {
@@ -59,12 +65,26 @@ const config: ExpoConfig = {
   },
   ios: {
     bundleIdentifier: identifier,
+    buildNumber: '9',
     associatedDomains: [`applinks:${host}`],
+    infoPlist: {
+      NSPhotoLibraryAddUsageDescription: 'Save Bloomshock share cards to your Photos.',
+      ITSAppUsesNonExemptEncryption: false,
+    },
   },
   android: {
     package: identifier,
     versionCode,
     googleServicesFile: './google-services.json',
+    blockedPermissions: [
+      'android.permission.RECORD_AUDIO',
+      'android.permission.FOREGROUND_SERVICE',
+      'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+      'android.permission.FOREGROUND_SERVICE_MICROPHONE',
+      'android.permission.SYSTEM_ALERT_WINDOW',
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.WRITE_EXTERNAL_STORAGE',
+    ],
     adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', backgroundColor },
     intentFilters: [{
       action: 'VIEW', autoVerify: true, category: ['BROWSABLE', 'DEFAULT'],
@@ -75,7 +95,6 @@ const config: ExpoConfig = {
     ['react-native-google-mobile-ads', {
       androidAppId: androidAppId || 'ca-app-pub-3940256099942544~3347511713',
       iosAppId: iosAppId || 'ca-app-pub-3940256099942544~1458002511',
-      userTrackingUsageDescription: 'Allow Bloomshock to use your device identifier to measure rewarded ads.',
       delayAppMeasurementInit: true,
     }],
     'expo-router',

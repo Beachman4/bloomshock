@@ -1,8 +1,8 @@
 import { WEATHER, type StrikeWeather, type Wind } from '@bloomshock/engine';
 import { Canvas, Path, Skia } from '@shopify/react-native-skia';
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
-import { cancelAnimation, Easing, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import type { FirstFrontView, StormRackView } from '../game/racks';
 import { haptic } from '../platform/haptics';
 import { displayName } from '../renderer/species';
@@ -27,32 +27,43 @@ function Jar({ weather, armed, disabled, noTargets, reducedMotion, onPress, onLe
 }) {
   const path = useMemo(ring, []);
   const fill = useSharedValue(0);
+  const pressure = useSharedValue(0);
   useEffect(() => {
     if (armed) fill.value = reducedMotion ? 1 : withTiming(1, { duration: jarHoldMs, easing: Easing.linear });
     else {
       cancelAnimation(fill);
       fill.value = 0;
     }
-  }, [armed, reducedMotion, fill]);
+    pressure.value = reducedMotion ? 0 : withTiming(armed ? 1 : 0,
+      { duration: armed ? jarHoldMs : 100, easing: armed ? Easing.linear : Easing.out(Easing.quad) });
+  }, [armed, reducedMotion, fill, pressure]);
+  useEffect(() => () => { cancelAnimation(fill); cancelAnimation(pressure); }, [fill, pressure]);
+  const squeeze = useAnimatedStyle(() => {
+    const amount = reducedMotion ? 0 : pressure.value;
+    return { transform: [{ scaleX: 1 + amount * 0.04 }, { scaleY: 1 - amount * 0.07 }] };
+  });
   const name = displayName(weather);
   return <Pressable accessibilityRole="button" accessibilityLabel={`${name} jar${noTargets ? ', no targets' : ''}`} accessibilityState={{ disabled }}
     accessibilityHint="Reads the odds and asks before it releases"
     accessibilityActions={[{ name: 'activate', label: 'Release' }]} onAccessibilityAction={() => { if (!disabled) onActivate(); }}
     disabled={disabled} onPressIn={onPress} onPressOut={onLetGo} style={[styles.jar, disabled && styles.spent]}>
-    <View style={styles.face}>
+    <View style={styles.ring}>
+      <Animated.View style={[styles.face, squeeze]}>
+        <Icon name={weather} size={28} color={armed ? colors.gold : colors.text} />
+      </Animated.View>
       <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
         <Path path={path} style="stroke" strokeWidth={2} color={colors.trace} />
         <Path path={path} style="stroke" strokeWidth={4} strokeCap="round" color={colors.gold} start={0} end={fill} />
       </Canvas>
-      <Icon name={weather} size={28} color={armed ? colors.gold : colors.text} />
     </View>
     <Label numberOfLines={1} adjustsFontSizeToFit style={styles.jarName}>{name}</Label>
   </Pressable>;
 }
 
 /** A row of jars that fire on a 600 ms hold. The owner supplies the odds, so every mode shares one gesture. */
-export const JarRack = memo(function JarRack({ title, aside, jars, wind, onWind, disabled, reducedMotion, describe, hint, canRelease, onArm, onRelease }: {
+export const JarRack = memo(function JarRack({ title, aside, jars, handId, wind, onWind, disabled, reducedMotion, describe, hint, canRelease, onArm, onRelease }: {
   readonly title: string; readonly aside?: ReactNode; readonly jars: readonly StrikeWeather[];
+  readonly handId?: string;
   readonly wind: Wind; readonly onWind?: ((wind: Wind) => void) | undefined; readonly disabled: boolean; readonly reducedMotion: boolean;
   /** Every plant the jar would strike, with its real odds. */
   readonly describe: (weather: StrikeWeather) => string; readonly hint?: string | undefined;
@@ -60,12 +71,26 @@ export const JarRack = memo(function JarRack({ title, aside, jars, wind, onWind,
   readonly onArm: (weather: StrikeWeather | undefined) => void; readonly onRelease: (jar: number) => void;
 }) {
   const [armed, setArmed] = useState<number>();
+  const recoil = useSharedValue(1);
+  const impulse = useAnimatedStyle(() => ({ transform: [{ scale: reducedMotion ? 1 : recoil.value }] }));
+  useEffect(() => {
+    recoil.value = 1;
+    return () => cancelAnimation(recoil);
+  }, [recoil, reducedMotion]);
   const release = (index: number) => {
     const weather = jars[index];
-    if (!disabled && weather && (canRelease?.(weather) ?? true)) onRelease(index);
+    if (!disabled && weather && (canRelease?.(weather) ?? true)) {
+      if (!reducedMotion) {
+        recoil.value = 0.97;
+        recoil.value = withSequence(withTiming(1.025, { duration: 55, easing: Easing.out(Easing.quad) }),
+          withTiming(1, { duration: 95, easing: Easing.out(Easing.quad) }));
+      }
+      onRelease(index);
+    }
   };
-  const latest = useRef({ jars, onArm, release });
-  latest.current = { jars, onArm, release };
+  const key = handId ?? jars.join();
+  const latest = useRef({ jars, onArm, release, key });
+  latest.current = { jars, onArm, release, key };
   const hold = useMemo(() => {
     const disarm = () => { setArmed(undefined); latest.current.onArm(undefined); };
     return createJarHold({
@@ -75,11 +100,10 @@ export const JarRack = memo(function JarRack({ title, aside, jars, wind, onWind,
     });
   }, []);
   // A new hand or a closed rack must never fire the jar that used to sit under the finger.
-  const key = jars.join();
   useEffect(() => { if (disabled) hold.cancel(); }, [disabled, hold]);
-  useEffect(() => () => hold.cancel(), [hold, key]);
+  useLayoutEffect(() => () => hold.cancel(), [hold, key]);
   const held = armed === undefined ? undefined : jars[armed];
-  return <Surface style={styles.rack}>
+  return <Animated.View style={impulse}><Surface style={styles.rack}>
     <View style={styles.header}>
       <Label style={styles.title}>{title}</Label>
       <View style={styles.aside}>{aside}</View>
@@ -93,17 +117,19 @@ export const JarRack = memo(function JarRack({ title, aside, jars, wind, onWind,
     <View style={styles.jars}>
       {jars.map((weather, index) => {
         const noTargets = canRelease?.(weather) === false;
-        return <Jar key={index} weather={weather} armed={armed === index} reducedMotion={reducedMotion} noTargets={noTargets}
+        return <Jar key={`${weather}:${index}`} weather={weather} armed={armed === index} reducedMotion={reducedMotion} noTargets={noTargets}
           disabled={disabled || noTargets || (armed !== undefined && armed !== index)}
           onPress={() => hold.press(index)} onLetGo={hold.cancel}
           onActivate={() => Alert.alert(`Release ${displayName(weather)}?`, describe(weather),
-            [{ text: 'Keep it', style: 'cancel' }, { text: 'Release', onPress: () => latest.current.release(index) }])} />;
+            [{ text: 'Keep it', style: 'cancel' }, { text: 'Release', onPress: () => {
+              if (latest.current.key === key) latest.current.release(index);
+            } }])} />;
       })}
     </View>
     <Body numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} muted={!held} style={styles.odds}>
       {held ? describe(held) : hint ?? 'Hold a jar to see the odds. Let go early to keep it.'}
     </Body>
-  </Surface>;
+  </Surface></Animated.View>;
 });
 
 export function StormRack({ firstFront, racks, nowMs, disabled, note, reducedMotion, wind, onWind, describe, hasTargets, onArm, perform }: {
@@ -125,7 +151,7 @@ export function StormRack({ firstFront, racks, nowMs, disabled, note, reducedMot
       'This uses one jar. Plant a Sprint Seed, wait for it to grow, or turn the wind to try for a strike.',
       [{ text: 'Keep it', style: 'cancel' }, { text: 'Discard', style: 'destructive',
         onPress: () => perform({ type: 'fireFirstFront', jarIndex: 0, handRevision, wind, discard: true }) }]);
-    return <><JarRack {...shared} title="First Front" jars={firstFront.hand} disabled={disabled || cooling}
+    return <><JarRack {...shared} title="First Front" jars={firstFront.hand} handId={`first:${handRevision}`} disabled={disabled || cooling}
       hint={note ?? (cooling ? 'The next jar is filling.' : noTargets ? 'No targets. Grow a Sprint Seed or turn the wind.' : undefined)}
       aside={<>
         <Body muted style={styles.count}>{remaining === 1 ? 'Last jar' : `${remaining} jars left`}</Body>
@@ -138,7 +164,7 @@ export function StormRack({ firstFront, racks, nowMs, disabled, note, reducedMot
   if (!rack) return null;
   const { day, rackNumber, handRevision } = rack;
   const noTargets = rack.jars.length > 0 && !rack.jars.some(hasTargets);
-  return <JarRack {...shared} title="Storm Rack" jars={rack.jars} disabled={disabled}
+  return <JarRack {...shared} title="Storm Rack" jars={rack.jars} handId={`${day}:${rackNumber}:${handRevision}`} disabled={disabled}
     hint={note ?? (noTargets ? 'No targets. Grow a plant or turn the wind.' : undefined)}
     aside={<Body muted style={styles.count}>{racks.length > 1 ? `${racks.length} racks waiting` : 'Storms you missed'}</Body>}
     onRelease={jarIndex => perform({ type: 'fireStormRack', day, rackNumber, jarIndex, handRevision, wind })} />;
@@ -156,7 +182,8 @@ const styles = StyleSheet.create({
   jars: { flexDirection: 'row', justifyContent: 'space-evenly', gap: 4 },
   jar: { flex: 1, maxWidth: 92, alignItems: 'center', gap: 2 },
   spent: { opacity: 0.45 },
-  face: { width: ringSize, height: ringSize, alignItems: 'center', justifyContent: 'center', borderRadius: ringSize / 2,
+  ring: { width: ringSize, height: ringSize, alignItems: 'center', justifyContent: 'center' },
+  face: { width: ringSize - 10, height: ringSize - 10, alignItems: 'center', justifyContent: 'center', borderRadius: ringSize / 2,
     backgroundColor: colors.deep },
   jarName: { fontSize: 12, letterSpacing: 0.4, color: colors.text },
   odds: { minHeight: 22, fontSize: 15, textAlign: 'center' },

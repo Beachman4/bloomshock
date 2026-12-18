@@ -3,6 +3,7 @@ import {
 } from '@bloomshock/engine';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
+import { impactAsync, ImpactFeedbackStyle } from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import type { CueId } from '../audio/cues';
@@ -14,6 +15,7 @@ import { ApiError, ApiProtocolError, ApiUnavailableError } from '../net/api';
 import { definitiveStatus } from '../net/intents';
 import { decodeMe } from '../game/server-sync';
 import { integer, member, object, text } from '../net/decode-fields';
+import { haptic } from '../platform/haptics';
 import { storage } from '../platform/native-storage';
 import { SpecimenImage } from '../renderer/SpecimenImage';
 import { TrophyCloche } from '../renderer/TrophyCloche';
@@ -105,6 +107,8 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
   const audible = useAudioFocus();
   const sounded = useRef(new Set<string>());
   const revealSound = useRef<(() => void) | undefined>(undefined);
+  const revealHaptic = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const revealFocused = useRef(false);
   const pendingFanfare = useRef<{ cue: CueId; visibleAt: number }>(undefined);
   const disclosure = useQuery({
     queryKey: ['hatch-banner', accountId, disclosureGeneration, target],
@@ -133,12 +137,23 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
   }, [results, revealed, reduceMotion]);
 
   useEffect(() => {
+    revealFocused.current = audible;
+    return () => {
+      revealFocused.current = false;
+      clearTimeout(revealHaptic.current);
+    };
+  }, [audible]);
+
+  useEffect(() => {
     const next = pendingFanfare.current;
     if (!next) return;
     if (!audible) { pendingFanfare.current = undefined; return; }
     if (revealed >= next.visibleAt) {
       pendingFanfare.current = undefined;
       revealSound.current = sound([next.cue], 240);
+      if (next.cue === 'hatch_fanfare') {
+        revealHaptic.current = setTimeout(() => haptic('success'), 240);
+      }
     }
   }, [audible, revealed, results, sound]);
 
@@ -149,14 +164,19 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
 
   function reveal(pulls: readonly HatchPull[], id: string, replayed = false) {
     pendingFanfare.current = undefined;
+    clearTimeout(revealHaptic.current);
     if (!replayed && !sounded.current.has(id)) {
       sounded.current.add(id);
       const fanfare = hatchCue(pulls.flatMap(pull => pull.refunded ? [] : [pull.rarity]));
-      if (fanfare && audible) {
+      if (fanfare && revealFocused.current) {
         const visibleAt = pulls.findIndex(pull => !pull.refunded &&
           (fanfare === 'hatch_fanfare' || hatchCue([pull.rarity]) === fanfare)) + 1;
         pendingFanfare.current = { cue: fanfare, visibleAt };
         sound(['hatch_crack']);
+        if (fanfare === 'hatch_mythic') {
+          void impactAsync(ImpactFeedbackStyle.Heavy).catch(() => undefined);
+          revealHaptic.current = setTimeout(() => haptic('success'), 400);
+        } else haptic('strike');
       }
     }
     setRevealed(reduceMotion ? pulls.length : 1);
@@ -256,7 +276,7 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
     {offline && <Notice>Practice mode. Tickets, pets and Mythic progress here stay offline.</Notice>}
     {message ? <Notice>{message}</Notice> : null}
     {!offline && disclosure.isError && <Notice tone="danger">{disclosure.error.message}
-      {target && <Body onPress={() => void refreshTarget()} accessibilityRole="button"> Try again</Body>}
+      <Body onPress={() => void disclosure.refetch()} accessibilityRole="button"> Try again</Body>
     </Notice>}
     {!banner && !disclosure.isError && <Body muted>Loading hatch odds…</Body>}
     {pending && <Button label={pending.kind === 'pull' ? `Retry ${pending.count}× ${petName(pending.target)}` : 'Retry craft'}
@@ -352,13 +372,16 @@ function Hatchery({ offline, accountId }: { offline: boolean; accountId: string 
       onClose={() => {
         pendingFanfare.current = undefined;
         revealSound.current?.();
+        clearTimeout(revealHaptic.current);
         playCue('ui_close');
         setResults([]);
       }}>
       {results.slice(0, revealed).map((pull, index) => <View style={styles.result} key={index}>
         {pull.refunded ? <Body><CurrencyText>{refundLabel(pull, offline) ?? 'Pull refunded'}</CurrencyText></Body> : <>
-          <SpecimenImage artId={petArt(pull.petId)} size={56} />
-          <Body>{petName(pull.petId)} · ★{pull.stars}</Body>
+          <View style={styles.resultRow}>
+            <SpecimenImage artId={petArt(pull.petId)} size={56} />
+            <Body style={styles.grow}>{petName(pull.petId)} · ★{pull.stars}</Body>
+          </View>
           {!offline && pull.rarity === 'mythic' && <PeakShareButton label="Share Mythic hatch"
             peak={{ kind: 'hatch', name: petName(pull.petId), artId: petArt(pull.petId), stars: pull.stars }} />}
         </>}
@@ -382,5 +405,6 @@ const styles = StyleSheet.create({
   cost: { flex: 1, gap: 6, justifyContent: 'space-between' },
   collection: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   companion: { width: '30%', alignItems: 'center', borderBottomColor: colors.trace, borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: 8 },
-  result: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  result: { gap: 8 },
+  resultRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 });

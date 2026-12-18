@@ -105,6 +105,10 @@ it('describes Android install referrer attribution in the privacy policy', () =>
   expect(main.textContent).toContain('Google Play Install Referrer');
   expect(main.textContent).toContain('campaign label and source');
   expect(main.textContent).toContain('Turn off Share install campaign under Display and privacy');
+  expect(main.textContent).toContain('Google Play Integrity');
+  expect(main.textContent).toContain('IP address or country information derived from it');
+  expect(main.textContent).toContain('Personal data is purged within 30 days');
+  expect(main.textContent).toContain('not directed to children under 13');
   expect(main.textContent).not.toContain('AppsFlyer');
 });
 
@@ -120,6 +124,7 @@ it.each([
     expect(main.textContent).toContain(subject);
   }
   expect(main.textContent).toContain(path === '/privacy' ? 'Analytics' : 'analytics');
+  expect(main.textContent).toContain('Settings (gear icon) → Account and legal → Delete account');
   expect(main.querySelector('a[href="/delete-account"]')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Delete account' }).getAttribute('href')).toBe('/delete-account');
   expect(screen.getByRole('contentinfo').querySelector('a[href="mailto:moderation@bloomshock.the9grounds.com"]')).toBeTruthy();
@@ -136,7 +141,9 @@ it.each([
   vi.stubGlobal('fetch', fetch);
   render(<App path="/delete-account" />);
 
-  expect(screen.getByText('Settings → Account Deletion')).toBeTruthy();
+  expect(screen.getByText('Settings (gear icon) → Account and legal → Delete account')).toBeTruthy();
+  expect(screen.getByRole('main').textContent).toContain('Personal data is purged within 30 days.');
+  expect(screen.getByRole('main').textContent).toContain('de-identified records for purchase audits');
   fireEvent.change(screen.getByLabelText(/contact email/i), { target: { value: 'player@example.com' } });
   fireEvent.change(screen.getByLabelText(field), { target: { value: ' ' + Object.values(payload)[0] + ' ' } });
   if (reason) fireEvent.change(screen.getByLabelText(/reason/i), { target: { value: reason } });

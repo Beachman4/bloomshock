@@ -4,6 +4,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { cascadeEffects, cascadeNote } from '../src/audio/events';
 import { cascadeFrame, cascadeMoments, decodeGardenStorm, localStorm, planCascade, takeStorm, withWaitingPlants } from '../src/conservatory/cascade';
 import { actualShatterPercent, heartbeatMs, needsHeartbeat } from '../src/conservatory/risk';
+import { playCascade } from '../src/conservatory/useCascade';
 import { shatterLosses } from '../src/conservatory/shatter';
 import { strikeFeedback } from '../src/conservatory/view';
 import { cascadeHaptic, shatterHaptic } from '../src/platform/haptics';
@@ -194,5 +195,47 @@ describe('pitch ladder and haptics', () => {
     shatterHaptic()();
     await vi.advanceTimersByTimeAsync(500);
     expect(native.log).toEqual(['heavy', 'error', 'heavy']);
+  });
+
+  it('skips during the heartbeat, cancels its second tap, and lands the remaining shatter', async () => {
+    const plan = planCascade(shatterStorm, motion);
+    const sound = vi.fn();
+    const reveal = vi.fn();
+    const playback = playCascade(plan, 1600, false, () => ({ audible: true, sound }), reveal, vi.fn());
+    expect(native.log).toEqual(['light']);
+    playback.skip();
+    expect(reveal).toHaveBeenLastCalledWith(plan.endMs);
+    expect(sound).toHaveBeenLastCalledWith(['plant_shatter'], 0, 30);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(native.log).toEqual(['light', 'heavy', 'error']);
+    playback.stop();
+  });
+
+  it('reveals a reduced-motion loss immediately and gives its cues priority over coincident results', () => {
+    const plan = planCascade(shatterStorm, { ...motion, reducedMotion: true });
+    expect(plan.endMs).toBe(0);
+    expect(plan.heartbeat).toBeUndefined();
+    expect(cascadeFrame(shatterStorm, plan, 0)).toMatchObject({ frozen: [], shattered: 1, total: 940, salvage: 33 });
+    const sound = vi.fn();
+    const playback = playCascade(plan, 2600, true, () => ({ audible: true, sound }), vi.fn(), vi.fn());
+    expect(sound).toHaveBeenCalledExactlyOnceWith(['plant_shatter'], 0, 30);
+    expect(native.log).toEqual(['heavy']);
+    playback.stop();
+    vi.advanceTimersByTime(100);
+    expect(native.log).toEqual(['heavy']);
+  });
+
+  it('staggers lightning, reactions, and the rising note ahead of incidental cues', () => {
+    const storm = payload([
+      { phase: 1, kind: 'fern', cell: 0, from: 1 },
+      { phase: 3, kind: 'bolt', cell: 0, outcome: 'hit' },
+      { phase: 5, kind: 'reaction', cell: 0, weather: 'lightning', reaction: 'conducted', depth: 2 },
+      pop(0),
+    ]);
+    const plan = planCascade(storm, { ...motion, reducedMotion: true });
+    const sound = vi.fn();
+    const playback = playCascade(plan, 2600, true, () => ({ audible: true, sound }), vi.fn(), vi.fn());
+    expect(sound).toHaveBeenCalledExactlyOnceWith(['storm_lightning', 'reaction_conducted', 'cascade_01', 'weather_wet'], 0, 30);
+    playback.stop();
   });
 });

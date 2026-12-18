@@ -121,7 +121,9 @@ export function boardScene(size: BoardSize, width: number, height: number, occup
       Math.min(width - inset - (artX + artWidth) * spriteSize, Math.max(inset - artX * spriteSize, position)),
     centerX) : centerX;
     const x = Math.min(first.x, left.x);
-    return { ...occupant, footprintRect: { x, y: first.y, width: Math.max(right.x + right.width, rearRight.x + rearRight.width) - x,
+    const artId = recipe?.id;
+    const sways = artId !== 'copper_reed' && artId !== 'mist_fern' && artId !== 'canopy';
+    return { ...occupant, sways, footprintRect: { x, y: first.y, width: Math.max(right.x + right.width, rearRight.x + rearRight.width) - x,
       height: left.y + left.height - first.y },
     spriteRect: { x: spriteX, y: bottom - spriteSize, width: spriteSize, height: spriteSize },
     crownTop: bottom - spriteSize + Math.min(...(recipe?.layers.map(layer => layer.bounds[1]) ?? [0])) * spriteSize,
@@ -164,12 +166,18 @@ export function displayBatch(layout: BoardScene, slots: Pick<SlotAllocator, 'get
   const batch = buildDrawAtlasBatch(layout, slots);
   const occupants = new Map(layout.occupants.map(occupant => [occupant.id, occupant]));
   return batch.occupantIds.map((id, index) => {
-    const { stemAnchor = [0.5, 1], cellId, depth } = occupants.get(id)!;
+    const { stemAnchor = [0.5, 1], cellId, depth, sways } = occupants.get(id)!;
     const [x, y, width, height] = batch.sprites.subarray(index * 4, index * 4 + 4);
     const [scale, , tx, ty] = batch.transforms.subarray(index * 4, index * 4 + 4);
-    return { id, cellId, depth, x: x!, y: y!, width: width!, height: height!, scale: scale!,
+    return { id, cellId, depth, sways, x: x!, y: y!, width: width!, height: height!, scale: scale!,
       tx: tx!, ty: ty!, stemX: stemAnchor[0] * width!, stemY: stemAnchor[1] * height! };
   });
+}
+
+export function spriteSway(time: number, cell: number, depth: number, direction: number) {
+  'worklet';
+  const phase = cell * 0.5;
+  return (0.021 * Math.sin(1.25 * time + phase) + 0.007 * Math.sin(2.1 * time + 1.7 * phase)) * (1 - 0.08 * depth) * direction;
 }
 
 export function spriteTransform(sprite: Pick<ReturnType<typeof displayBatch>[number], 'scale' | 'tx' | 'ty' | 'stemX' | 'stemY'>, angle: number) {

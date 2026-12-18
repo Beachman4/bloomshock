@@ -28,6 +28,7 @@ import { storage } from '../platform/native-storage';
 import { requestPushAfterFtue } from '../platform/notifications';
 import { prepareRaidPreview, prewarmVinePictures, RaidVines, type RaidPreviewArt } from '../raid/Vines';
 import { ConservatoryCanvas, type CanvasDropPoint, type ConservatoryOccupant } from '../renderer/ConservatoryCanvas';
+import { useTotalPulse } from '../renderer/AppraisalPop';
 import { boardCellAt, boardScene } from '../renderer/scene';
 import { PeakShareButton } from '../share/PeakShareButton';
 import { colors, fonts, space } from '../theme';
@@ -209,6 +210,7 @@ export default function Tutorial() {
     });
   };
   const conducted = step === 'blood_moon';
+  const appraisalPulse = useTotalPulse(conducted ? appraisal : 0, reduced);
   const eclipse = useMemo(() => step === 'siren' ? tutorialEclipseMultiplier(garden) : undefined,
     [garden.offline.board, garden.ftue.primaryId, step]);
   const elapsedConsignment = (deadlineMs ?? 0) <= state.nowMs;
@@ -344,12 +346,12 @@ export default function Tutorial() {
           <Label>Preparing the glasshouse</Label>
         </View>}
         {usesBoard && boardPainted && <View style={styles.readout} pointerEvents="none">
-          {fruit && <View style={styles.appraisalPill}>
+          {fruit && <Animated.View style={[styles.appraisalPill, appraisalPulse]}>
             {reduced || conducted ? <Body accessibilityLabel={`${appraisal.toLocaleString()} trophy value`}
               style={styles.appraisal}><CurrencyGlyph kind="appraisal" /> {appraisal.toLocaleString()}</Body> :
               <AppraisalText editable={false} caretHidden accessibilityLabel={`${appraisal.toLocaleString()} trophy value`}
                 defaultValue="✦ 0" animatedProps={appraisalProps} style={styles.appraisal} />}
-          </View>}
+          </Animated.View>}
           {step === 'north_wing' && trophy && <><Label>Heirloom trophy</Label><Currency kind="appraisal" amount={trophy.appraisal} />
             <Currency kind="suncoins" amount={garden.suncoins} /></>}
           {step === 'siren' && <NpcName name="Baroness Mara" />}

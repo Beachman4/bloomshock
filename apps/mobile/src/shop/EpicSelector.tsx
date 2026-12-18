@@ -2,6 +2,7 @@ import { SKU_REGISTRY } from '@bloomshock/engine';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { playCue } from '../audio/manager';
+import { haptic } from '../platform/haptics';
 import { api, gardenStore, useGarden } from '../game/native-store';
 import { selectEpicSelector } from '../game/store';
 import { SpecimenImage } from '../renderer/SpecimenImage';
@@ -28,6 +29,7 @@ export function EpicSelector() {
     setMessage('');
     void redeemEpicSelector(api, inventoryId, choice.speciesId).then(receipt => {
       playCue('shop_buy');
+      haptic('success');
       setMessage(receipt.seedId ? `${displayName(choice.artId)} is in your seed tray.`
         : `You already had that seed, so you got ${receipt.duplicateDust} Dust.`);
       setOpen(false);

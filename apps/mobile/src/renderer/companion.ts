@@ -1,5 +1,7 @@
 export type CompanionMood = 'idle' | 'alert' | 'startled' | 'delighted';
 
+export const companionIdleLift = 0.03;
+
 /** Only what the board already shows everyone. A companion must never hint at a roll before it lands. */
 export function companionMood(frame: {
   readonly heartbeat: readonly number[]; readonly frozen: readonly number[]; readonly shattered: number; readonly jackpot: boolean;

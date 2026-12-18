@@ -11,6 +11,7 @@ import { ApiError, ApiProtocolError, ApiUnavailableError } from '../net/api';
 import { definitiveStatus, guildReservationKey } from '../net/intents';
 import { integer, object } from '../net/decode-fields';
 import { track } from '../net/track';
+import { haptic } from '../platform/haptics';
 import { displayName } from '../renderer/species';
 import { colors } from '../theme';
 import { Badge, Body, Button, CurrencyGlyph, CurrencyText, Footnote, Label, Notice, Icon, Screen, Sheet, Surface, Title, type IconName } from '../ui';
@@ -46,7 +47,7 @@ function recoveredReservation(accountId: string | undefined) {
 }
 
 const starterRule = 'One starter offer per account. Buying the Welcome Crate or the Starter Collection closes the other.';
-const renewalCopy = `Auto-renews every ${greenhouse.renewalDays} days at the price shown until you cancel. Manage or cancel anytime in your app store account.`;
+const renewalCopy = 'Auto-renews monthly at the price shown until you cancel. Manage or cancel anytime in your app store account.';
 const greenhousePerks: readonly { icon: IconName; text: string }[] = [
   { icon: 'dome', text: `${greenhouse.entitlements.exhibitionRows.count} extra shelves for your trophies. No extra growing beds. If your pass ends, shelved trophies go back to your Vault.` },
   { icon: 'jar', text: `Your Bell Jar holds ${BELL_JAR.pass.slots} missed seeds for ${BELL_JAR.pass.expiryHours} hours each.` },
@@ -102,6 +103,7 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
     if (sounded.current.has(id)) return;
     sounded.current.add(id);
     sound(['shop_buy']);
+    haptic('success');
   };
   const reserveKeys = useRef(new Map<SkuId, string>());
   const profile = useQuery({ queryKey: ['store-profile', accountId], enabled: online && !!accountId,
@@ -318,6 +320,7 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
         <Title style={styles.heroTitle}>{catalogName(entry)}</Title>
         <Body>{benefits(entry)}</Body>
         {isStarter(entry.id) && !restriction && <Footnote>{starterRule}</Footnote>}
+        <Button label="See hatch odds" variant="quiet" onPress={() => router.navigate('/hatchery')} />
         {online && restriction && <Body muted>{restriction}</Body>}
         <Button label={price} variant="secondary" accessibilityLabel={`Buy ${catalogName(entry)} for ${price}`}
           disabled={!online || !product || !!restriction || busy} onPress={() => showOffer(entry)} />
@@ -382,7 +385,13 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
     <Sheet visible={!!selected} title={selected ? catalogName(selected) : 'Store'} onClose={closeOffer} onShow={() => visit.showSheet()}>
       {selected && <>
         <Body><CurrencyText>{benefits(selected)}</CurrencyText></Body>
-        {selected.id === 'bs_gh_pass_999' && <Body muted>{renewalCopy}</Body>}
+        {selected.id === 'bs_gh_pass_999' && <>
+          <Body muted>{renewalCopy}</Body>
+          <View style={styles.links}>
+            <Button label="Terms" variant="quiet" onPress={() => open(`${legalSite}/terms`)} />
+            <Button label="Privacy" variant="quiet" onPress={() => open(`${legalSite}/privacy`)} />
+          </View>
+        </>}
         {isStarter(selected.id) && <Footnote>{starterRule}</Footnote>}
         {selected.id === starter.id && <Button label="No thanks" variant="quiet" onPress={() => { contextualStarter?.decline(); closeOffer(); }} />}
         {selected.id === 'bs_totem_9999' && <Body>{monumentCopy}</Body>}
@@ -397,10 +406,11 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
           const price = product?.localizedPrice ?? `${referencePrice(selected.sku.priceCents)} USD`;
           const requiresReservation = isTotem(selected.id) && activeReservation?.sku !== selected.id;
           const disableReason = unavailable(selected) || !online || !product || !!submitted[productId] || isTotem(selected.id) && !!awaitingTotem;
+          const purchaseLabel = selected.id === 'bs_gh_pass_999' ? `Subscribe · ${price} / month` : `Buy · ${price}`;
           return <View key={productId} style={styles.row}>
             {selected.sku.cap === 'once_per_item' && <Body>{product?.title ?? `${catalogName(selected)} · ${String(index + 1).padStart(2, '0')}`}</Body>}
             {!product && online && !reason && <Body muted>Not available in your app store.</Body>}
-            <Button label={submitted[productId] ? 'Processing…' : requiresReservation ? `Reserve slot · ${price}` : `Buy · ${price}`}
+            <Button label={submitted[productId] ? 'Processing…' : requiresReservation ? `Reserve slot · ${price}` : purchaseLabel}
               cue={false} disabled={busy || !!disableReason} onPress={() => {
                 if (requiresReservation && isTotem(selected.id)) reserve(selected.id);
                 else purchase(selected, productId);

@@ -112,7 +112,10 @@ import re
 test_publisher = "3940256099942544"
 app_id_pattern = re.compile(r"ca-app-pub-([0-9]{16})~[0-9]{10}")
 unit_id_pattern = re.compile(r"ca-app-pub-([0-9]{16})/[0-9]{10}")
-placements = {"harvest_bonus", "incubator_boost", "contract_fragment", "post_raid_shield"}
+placements = {
+    "harvest_bonus", "incubator_boost", "contract_fragment", "post_raid_shield",
+    "restock_peek", "shatter_seed",
+}
 
 
 def invalid(setting):

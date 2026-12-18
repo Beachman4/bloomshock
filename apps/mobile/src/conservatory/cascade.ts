@@ -149,7 +149,7 @@ export function planCascade(storm: GardenStormPayload, { reducedMotion, shelled 
   )));
   const cheats = pops.filter(pop => pop.outcome === 'intercepted').length;
   const reserved = cheats * cheatFreezeMs + (risky.length ? heartbeatMs : 0) +
-    (pops.some(pop => pop.outcome === 'shattered') ? shatterSilenceMs : 0);
+    (!reducedMotion && pops.some(pop => pop.outcome === 'shattered') ? shatterSilenceMs : 0);
   const timeline = buildCascadeTimeline(storm.beats, reducedMotion ? 0 : Math.max(0, budgetMs - reserved));
   const steps: CascadeStep[] = [];
   let shift = 0;
@@ -165,7 +165,7 @@ export function planCascade(storm: GardenStormPayload, { reducedMotion, shelled 
     const startMs = baseMs + shift;
     let hold = 0;
     if (isPop(beat) && beat.outcome === 'intercepted' && !reducedMotion) hold = cheatFreezeMs;
-    if (isPop(beat) && beat.outcome === 'shattered' && !silenced) {
+    if (!reducedMotion && isPop(beat) && beat.outcome === 'shattered' && !silenced) {
       hold = shatterSilenceMs;
       silenced = true;
     }
