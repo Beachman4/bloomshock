@@ -127,7 +127,7 @@ it.each([
   expect(main.textContent).toContain('Settings (gear icon) → Account and legal → Delete account');
   expect(main.querySelector('a[href="/delete-account"]')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Delete account' }).getAttribute('href')).toBe('/delete-account');
-  expect(screen.getByRole('contentinfo').querySelector('a[href="mailto:moderation@bloomshock.the9grounds.com"]')).toBeTruthy();
+  expect(screen.getByRole('contentinfo').querySelector('a[href="mailto:support@the9grounds.com"]')).toBeTruthy();
 });
 
 it.each([

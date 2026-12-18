@@ -3,7 +3,7 @@ import type { AdPlacement } from '@bloomshock/telemetry';
 import { isIP } from 'node:net';
 
 export const defaultPublicBaseUrl = 'https://bloomshock.the9grounds.com';
-const defaultModerationEmail = 'moderation@bloomshock.the9grounds.com';
+const defaultModerationEmail = 'support@the9grounds.com';
 
 export function adUnitId(value: string) {
   return value.slice(value.lastIndexOf('/') + 1);

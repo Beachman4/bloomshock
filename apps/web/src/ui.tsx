@@ -4,7 +4,7 @@ import { art, specimenArt } from './art';
 import { dailyLink, installLink, inviteAppLink, storeLinks, validInviteCode } from './links';
 import { emit } from './telemetry';
 
-const contactEmail = 'moderation@bloomshock.the9grounds.com';
+const contactEmail = 'support@the9grounds.com';
 
 export function Brand() {
   return <a className="brand" href="/" aria-label="Bloomshock home">
