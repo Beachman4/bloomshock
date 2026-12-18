@@ -94,6 +94,7 @@ async function purgeAccount(tx: Transaction, deps: AppDeps, account: AccountsRow
     'founding_discoveries', 'account_activity_days', 'daily_storm_ledger', 'championship_attempts', 'championship_seasons',
     'guild_cup_attempts', 'guild_cup_members', 'hatch_receipts', 'pets', 'pity', 'item_inventory',
     'shop_purchases', 'seed_inventory', 'mailbox', 'row_members', 'sister_row_invites', 'guild_members', 'blocks', 'account_claims',
+    'herbarium_entries', 'daily_gene_rolls',
   ] as const satisfies readonly TableName[];
   for (const table of privateTables) await eraseRows(tx, table, { account_id });
   await eraseRows(tx, 'blocks', { blocked_id: account_id });
@@ -102,8 +103,14 @@ async function purgeAccount(tx: Transaction, deps: AppDeps, account: AccountsRow
 
   for (const trophy of await tx.find('trophies', { account_id })) {
     if ((await tx.find('auctions', { trophy_id: trophy.id }, { limit: 1 })).length) {
-      await tx.update('trophies', trophy.id, { plant_id: null, frame: null, ladder_eligible: false });
+      await tx.update('trophies', trophy.id, { plant_id: null, frame: null, ladder_eligible: false, cultivated_by: null });
     } else await tx.delete('trophies', trophy.id);
+  }
+  // Provenance cards on specimens now owned by others must not keep the deleted grower's handle.
+  if (account.handle) {
+    for (const trophy of await tx.find('trophies', { cultivated_by: account.handle })) {
+      await tx.update('trophies', trophy.id, { cultivated_by: null });
+    }
   }
   const retainedBeds = new Set<string>();
   for (const plant of await tx.find('plants', { account_id })) {

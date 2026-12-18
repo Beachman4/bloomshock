@@ -1,7 +1,7 @@
-import { BELL_JAR, LEGACY, RAID, REACTION_CLASSES, STRIKE_MATH, WEIGHT_TIERS } from './constants.js';
+import { BELL_JAR, GENES, LEGACY, RAID, REACTION_CLASSES, STRIKE_MATH, WEIGHT_TIERS } from './constants.js';
 import { assertMoney, EngineError } from './errors.js';
 import { uniformDraw } from './prng.js';
-import type { RandomSource, ReactionClass } from './types.js';
+import type { GenePattern, GeneVariant, RandomSource, ReactionClass } from './types.js';
 
 export function floorStable(value: number): number {
   return Math.floor(value + Math.max(1, Math.abs(value)) * 1e-12);
@@ -33,10 +33,48 @@ export function M(rawMultiplier: number): number {
   return 1 + STRIKE_MATH.hyperbolicScale * (excess / (STRIKE_MATH.hyperbolicScale + excess));
 }
 
-export function displayAppraisal(baseValue: number, stacks: number, goodReactions: number, weightGrams: number): number {
+export function geneAppraisalMultiplier(gene?: GeneVariant | null): number {
+  return gene ? GENES.variants[gene].appraisalMultiplier : 1;
+}
+
+export function geneShatterDeltaPoints(gene?: GeneVariant | null): number {
+  return gene ? GENES.variants[gene].shatterDeltaPoints : 0;
+}
+
+export function isGeneSterile(gene?: GeneVariant | null): boolean {
+  return gene ? GENES.variants[gene].sterile : false;
+}
+
+export function rollPlantGene(random: RandomSource): { readonly gene?: GeneVariant; readonly genePattern?: GenePattern } {
+  const draw = uniformDraw(random);
+  if (draw < GENES.odds.ghost) return { gene: 'ghost' };
+  if (draw < GENES.odds.ghost + GENES.odds.half_moon) {
+    const pattern = Math.floor(uniformDraw(random) * GENES.patterns) as GenePattern;
+    return { gene: 'half_moon', genePattern: pattern };
+  }
+  return {};
+}
+
+export function rollMysteryBulbGene(
+  medal: 'silver' | 'gold' | 'storm',
+  random: RandomSource,
+): { readonly gene: GeneVariant; readonly genePattern?: GenePattern } {
+  const ghostOdds = GENES.mysteryBulb[medal].ghost;
+  if (ghostOdds > 0 && uniformDraw(random) < ghostOdds) return { gene: 'ghost' };
+  const pattern = Math.floor(uniformDraw(random) * GENES.patterns) as GenePattern;
+  return { gene: 'half_moon', genePattern: pattern };
+}
+
+export function displayAppraisal(
+  baseValue: number,
+  stacks: number,
+  goodReactions: number,
+  weightGrams: number,
+  gene?: GeneVariant | null,
+): number {
   assertMoney(baseValue);
   validateWeight(weightGrams);
-  return appraisalAtWeight(baseValue * M(R(stacks, goodReactions)), weightGrams);
+  return appraisalAtWeight(baseValue * M(R(stacks, goodReactions)) * geneAppraisalMultiplier(gene), weightGrams);
 }
 
 function appraisalAtWeight(factor: number, grams: number): number {
@@ -121,6 +159,7 @@ export interface StrikePreviewInput {
   readonly glassShell?: boolean;
   /** True when this strike grants the unused Overload draw. */
   readonly overload?: boolean;
+  readonly gene?: GeneVariant | null;
 }
 
 export interface StrikePreview {
@@ -167,15 +206,16 @@ export function previewStrike(input: StrikePreviewInput): StrikePreview {
     throw new EngineError('INVALID_RAID_CHANCE', 'Expected a raid probability in [0, 1].');
   }
   const h = spendableSuncoins(baseValue, stacks, goodReactions, weightGrams);
-  const currentAppraisalFactor = baseValue * M(R(stacks, goodReactions));
+  const geneMult = geneAppraisalMultiplier(input.gene);
+  const currentAppraisalFactor = baseValue * M(R(stacks, goodReactions)) * geneMult;
   const rawAppraisal = currentAppraisalFactor * (weightGrams / 1000);
   const appraisal = appraisalAtWeight(currentAppraisalFactor, weightGrams);
   const reaction = effectiveReaction(goodReactions, input.reaction);
   const strike = stacks + 1;
-  const p = shatterProbability(strike, reaction);
+  const p = shatterProbability(strike, reaction, REACTION_CLASSES[reaction].shatterDeltaPoints + geneShatterDeltaPoints(input.gene));
   const next = nextReactionCount(goodReactions, reaction);
   const suncoinMultiplier = suncoinFactor(strike, next);
-  const appraisalFactor = baseValue * M(R(strike, next));
+  const appraisalFactor = baseValue * M(R(strike, next)) * geneMult;
   let successCoins = 0;
   let successAppraisal = 0;
   let rawSuccessAppraisal = 0;

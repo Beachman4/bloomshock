@@ -1,144 +1,161 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  applyStrike, dailyStormBoard, isFlora, planStrike, plantAppraisal, spendableSuncoins,
-  type Plant, type StormDecision,
+  applyStrike, dailyStormBoard, isFlora, planStrike, type GenePattern, type GeneVariant,
 } from '@bloomshock/engine';
-import { chooseDare, getDare, type DarePreview, type DareResult } from './api';
-import { label, specimenArt } from './art';
+import { getPoll, votePoll, type PollResult, type PollView, type Prediction } from './api';
+import { specimenArt } from './art';
+import { applyGenePixels, GeneBadge } from './gene-art';
 import { installLink } from './links';
 import { anonymousId, emit } from './telemetry';
 import { Arch, Header, NotFound } from './ui';
 
-const coins = (plant: Plant) =>
-  spendableSuncoins(plant.baseValue, plant.strikes.length, plant.goodReactions, plant.weightGrams);
+/** The dramatic strike replay plays for 4 seconds after a guess locks in. */
+export const STRIKE_REPLAY_MS = 4_000;
 
-interface Round {
-  preview: DarePreview;
-  example?: (choice: StormDecision) => DareResult;
+export interface Round {
+  poll: PollView;
+  /** Example rounds resolve locally and never touch the server. */
+  example?: (prediction: Prediction) => PollResult;
 }
 
+const examples: readonly { artId: string; plantName: string; gene?: GeneVariant; genePattern?: GenePattern }[] = [
+  { artId: 'stormvein_orchid', plantName: 'Stormvein Orchid', gene: 'half_moon', genePattern: 2 },
+  { artId: 'red_maw', plantName: 'Red Maw', gene: 'ghost' },
+  { artId: 'rainspoon', plantName: 'Rainspoon' },
+];
+
 function exampleRound(index: number): Round {
+  const sample = examples[index % examples.length]!;
   const base = dailyStormBoard([{ pieceId: 'flora-1', cell: 0 }]).pieces.find(isFlora)!.plant;
-  const strikes = index % 2 ? ['rain', 'lightning'] as const : ['rain', 'lightning', 'blood_moon'] as const;
-  const plant = strikes.reduce((current, weather) =>
-    applyStrike(current, planStrike(current, weather, 0)!, { nowMs: 0, failed: false, fixedWeight: true }).plant, base);
-  const plan = planStrike(plant, 'frost', 0)!;
-  const bankSuncoins = coins(plant);
-  const artId = index % 2 ? 'red_maw' : 'stormvein_orchid';
+  const plant = (['rain', 'lightning'] as const).reduce((current, weather) =>
+    applyStrike(current, planStrike(current, weather, 0)!, { nowMs: 0, failed: false, fixedWeight: true }).plant,
+  { ...base, ...(sample.gene ? { gene: sample.gene } : {}) });
+  const plan = planStrike(plant, 'blood_moon', 0)!;
+  const shatterPercent = Math.round(plan.shatterProbability * 100);
+  const poll: PollView = {
+    code: 'demo', source: 'dare', artId: sample.artId, plantName: sample.plantName, shatterPercent,
+    surviveCount: 0, shatterCount: 0, totalVotes: 0, survivePct: 0, shatterPct: 0,
+    ...(sample.gene ? { gene: sample.gene } : {}), ...(sample.genePattern !== undefined ? { genePattern: sample.genePattern } : {}),
+  };
   return {
-    preview: { code: 'demo', artId, plantName: index % 2 ? 'Red Maw' : 'Stormvein Orchid',
-      bankSuncoins, appraisal: plantAppraisal(plant), weather: plan.weather,
-      shatterPercent: Math.round(plan.shatterProbability * 100) },
-    example(choice) {
-      const strike = applyStrike(plant, plan, { nowMs: 0, failed: Math.random() < plan.shatterProbability });
-      const shattered = strike.outcome === 'shattered';
-      const netSuncoins = shattered ? strike.defenderSuncoins : coins(strike.plant);
-      return { outcome: shattered ? 'shattered' : 'accepted', netSuncoins,
-        choiceSuncoins: choice === 'hold' ? netSuncoins : bankSuncoins };
+    poll,
+    example(prediction) {
+      const outcome: Prediction = Math.random() < plan.shatterProbability ? 'shatter' : 'survive';
+      return { ...poll, prediction, outcome, correct: prediction === outcome, sameGuessPct: 100,
+        surviveCount: Number(prediction === 'survive'), shatterCount: Number(prediction === 'shatter'), totalVotes: 1,
+        survivePct: prediction === 'survive' ? 100 : 0, shatterPct: prediction === 'shatter' ? 100 : 0 };
     },
   };
 }
 
-function Specimen({ preview }: { preview: DarePreview }) {
+export function Specimen({ poll }: { poll: Pick<PollView, 'artId' | 'gene' | 'genePattern'> }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   return <Arch className="dare-plant">
     <div className="plate-orbit" aria-hidden="true" />
-    <canvas ref={canvas} width="640" height="640" aria-hidden="true" />
-    <img src={specimenArt(preview.artId)} alt="" fetchPriority="high" onLoad={event => {
-      const ctx = canvas.current?.getContext('2d');
-      if (!ctx) return;
-      ctx.drawImage(event.currentTarget, 0, 0, 640, 640);
-      event.currentTarget.hidden = true;
-    }} />
+    <canvas ref={canvas} width="640" height="640" aria-hidden="true" data-gene={poll.gene} />
+    <img src={specimenArt(poll.artId)} alt="" fetchPriority="high" className={poll.gene ? 'gene-' + poll.gene : undefined}
+      onLoad={event => {
+        const ctx = canvas.current?.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(event.currentTarget, 0, 0, 640, 640);
+        if (poll.gene) applyGenePixels(ctx, 640, 640, poll.gene, poll.genePattern);
+        event.currentTarget.hidden = true;
+      }} />
   </Arch>;
 }
 
 const failures: Record<string, string> = {
-  OWN_DARE: 'This is your dare. Send it to a friend to play.',
-  DARE_ALREADY_PLAYED: 'Your first choice is final. You’ve already played this dare.',
-  DARE_NOT_FOUND: 'This dare is no longer available.',
+  OWN_POLL: 'This is your specimen. Send it to a friend so they can guess.',
+  POLL_ALREADY_VOTED: 'Your first guess is locked in.',
+  POLL_NOT_FOUND: 'This specimen is no longer available.',
+  DARE_NOT_FOUND: 'This specimen is no longer available.',
 };
 
-function PlayDare({ round: { preview, example }, another }: { round: Round; another: () => void }) {
-  const [deadline, setDeadline] = useState(() => Date.now() + 5_000);
-  const [seconds, setSeconds] = useState(5);
-  const [choice, setChoice] = useState<StormDecision>();
-  const [result, setResult] = useState<DareResult>();
+const upper = (prediction: Prediction) => prediction === 'shatter' ? 'SHATTER' : 'SURVIVE';
+
+export function crowdLine(result: Pick<PollResult, 'prediction' | 'correct' | 'sameGuessPct' | 'totalVotes'>) {
+  const verdict = result.correct ? 'you called it!' : 'the storm had other plans.';
+  return `${result.sameGuessPct}% guessed ${upper(result.prediction)} — ${verdict}`;
+}
+
+/** Lock a free prediction, then watch the 4-second strike replay resolve with the live community split. */
+export function SurviveOrShatter({ round: { poll, example }, onReplay, onResolved, children }: {
+  round: Round; onReplay?: (() => void) | undefined; onResolved?: (() => void) | undefined; children?: ReactNode;
+}) {
+  const [prediction, setPrediction] = useState<Prediction>();
+  const [replayDone, setReplayDone] = useState(false);
+  const [result, setResult] = useState<PollResult>();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const pending = Boolean(choice && !result && !error);
   useEffect(() => {
-    if (choice) return;
-    function tick() { setSeconds(Math.max(0, Math.ceil((deadline - Date.now()) / 1000))); }
-    const timer = setInterval(tick, 200);
-    document.addEventListener('visibilitychange', tick);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
-  }, [deadline, choice]);
-
+    if (!prediction) return;
+    setReplayDone(false);
+    onReplay?.();
+    const timer = setTimeout(() => setReplayDone(true), STRIKE_REPLAY_MS);
+    return () => clearTimeout(timer);
+  }, [prediction]);
   useEffect(() => {
-    if (!choice) return;
+    if (!prediction) return;
+    if (example) { setResult(example(prediction)); return; }
     const controller = new AbortController();
-    const timeout = setTimeout(() => {
-      controller.abort();
-      setError('offline');
-    }, 5_000);
-    const beat = setTimeout(async () => {
-      if (example) {
-        clearTimeout(timeout);
-        setResult(example(choice));
-        return;
-      }
-      const answer = await chooseDare(preview.code, choice, anonymousId(), controller.signal);
+    const timeout = setTimeout(() => { controller.abort(); setError('offline'); }, 8_000);
+    void votePoll(poll.code, prediction, anonymousId(), controller.signal).then(answer => {
       if (controller.signal.aborted) return;
       clearTimeout(timeout);
       if (answer.kind === 'ok') setResult(answer.data);
       else setError(answer.kind === 'error' ? answer.error : 'offline');
-    }, 700);
-    return () => { clearTimeout(beat); clearTimeout(timeout); controller.abort(); };
-  }, [choice, example, preview.code, retry]);
+    });
+    return () => { clearTimeout(timeout); controller.abort(); };
+  }, [prediction, example, poll.code, retry]);
 
-  function commit(pick: StormDecision) {
-    if (Date.now() >= deadline) return setSeconds(0);
-    setChoice(pick);
-  }
-  const crowd = result?.crowd;
-  const held = crowd && Math.round(100 * crowd.heldCount / (crowd.heldCount + crowd.cashedCount));
-  const shattered = result?.outcome === 'shattered';
-  return <main className={'wrap dare' + (pending ? ' heartbeat' : shattered ? ' broken' : '')}>
-    <p className="kicker">{example && <strong>Example · </strong>}10-second dare · {label(preview.weather)}</p>
-    <h1>Hold or cash out?</h1>
-    <Specimen preview={preview} />
-    <h2>{preview.plantName}</h2>
-    <dl className="measurements">
-      <div><dt>Value</dt><dd>{preview.appraisal.toLocaleString('en-US')} ✦</dd></div>
-      <div><dt>Shatter risk</dt><dd className="danger">{preview.shatterPercent}%</dd></div>
-    </dl>
-    {!choice && (seconds ? <>
-      <p>Cash out for {preview.bankSuncoins} ☀ or risk one more strike?</p>
-      <div className="dare-choices">
-        <button className="button primary" onClick={() => commit('harvest')}>CASH OUT</button>
-        <button className="button secondary" onClick={() => commit('hold')}>HOLD</button>
+  const resolved = result && replayDone ? result : undefined;
+  useEffect(() => { if (resolved) onResolved?.(); }, [resolved]);
+  const shattered = resolved?.outcome === 'shatter';
+  const replaying = Boolean(prediction && !resolved && !error);
+  return <section className={'poll' + (replaying ? ' striking' : shattered ? ' broken' : resolved ? ' survived-state' : ' trembling')}
+    aria-label="Survive or shatter">
+    {children}
+    <p className="poll-odds"><strong>{poll.shatterPercent === null ? '?' : poll.shatterPercent}%</strong> SHATTER</p>
+    <GeneBadge gene={poll.gene} />
+    {!prediction && <>
+      <p className="poll-question">Will it survive the next strike?</p>
+      <div className="dare-choices poll-choices">
+        <button className="button primary" onClick={() => setPrediction('survive')}>IT SURVIVES</button>
+        <button className="button secondary" onClick={() => setPrediction('shatter')}>IT SHATTERS</button>
       </div>
-      <p role="timer" aria-label="Time to choose">{seconds}s</p>
-    </> : <>
-      <p role="status">Time’s up. No vote cast.</p>
-      <button className="button primary" onClick={() => { setDeadline(Date.now() + 5_000); setSeconds(5); }}>Try again</button>
-    </>)}
-    {pending && <p role="status">{choice === 'hold' ? 'You held.' : 'You cashed out.'} Waiting for the strike…</p>}
+      <p className="subtle">Free guess · nothing to spend · one guess per link</p>
+    </>}
+    {replaying && <p role="status">Locked in: {upper(prediction!)}. The storm hits…</p>}
     {error && <div role="alert">
-      <p>{failures[error] ?? 'Couldn’t reveal the strike. Retry with the same choice.'}</p>
+      <p>{failures[error] ?? 'Couldn’t reach the storm. Retry with the same guess.'}</p>
       {!failures[error] && <button className="button secondary" onClick={() => { setError(''); setRetry(retry + 1); }}>Retry</button>}
     </div>}
-    {result && <section aria-live="polite">
+    {resolved && <div aria-live="polite" className="poll-result">
       <h2 className={shattered ? 'danger' : 'survived'}>{shattered ? 'It shattered!' : 'It survived!'}</h2>
-      <p>{example ? 'Example hold' : 'Your friend held'} · {result.netSuncoins} ☀</p>
-      <p>You {choice === 'hold' ? 'held' : 'cashed out'} · {result.choiceSuncoins} ☀</p>
-      {held !== undefined && <p className="subtle">Crowd · {held}% held · {100 - held}% cashed out</p>}
-    </section>}
-    {(result || error) && <div className="result-cta">
-      <a className="button primary" href={installLink('dare', example ? undefined : preview.code)}
-        onClick={() => emit('hold_dare', preview.code, { event: 'install_from_share' })}>Get Bloomshock ↗</a>
-      <button className="text-button" onClick={another}>Try another dare</button>
+      <p className="poll-verdict">{example ? 'Example · ' : ''}{crowdLine(resolved)}</p>
+      {!example && <div className="poll-split" role="img"
+        aria-label={`${resolved.survivePct}% guessed survive, ${resolved.shatterPct}% guessed shatter`}>
+        <span style={{ width: resolved.survivePct + '%' }}>SURVIVE {resolved.survivePct}%</span>
+        <span style={{ width: resolved.shatterPct + '%' }}>SHATTER {resolved.shatterPct}%</span>
+      </div>}
+      {!example && <p className="subtle">{resolved.totalVotes.toLocaleString('en-US')} {resolved.totalVotes === 1 ? 'guess' : 'guesses'} so far</p>}
+    </div>}
+  </section>;
+}
+
+function PlayPoll({ round, another }: { round: Round; another: () => void }) {
+  const [done, setDone] = useState(false);
+  return <main className="wrap dare">
+    <p className="kicker">{round.example && <strong>Example · </strong>}Community guess</p>
+    <h1>SURVIVE or SHATTER?</h1>
+    <SurviveOrShatter round={round} onResolved={() => setDone(true)}>
+      <Specimen poll={round.poll} />
+      <h2>{round.poll.plantName}</h2>
+    </SurviveOrShatter>
+    {done && <div className="result-cta">
+      <a className="button primary" href={installLink('dare', round.example ? undefined : round.poll.code)}
+        onClick={() => emit('hold_dare', round.poll.code, { event: 'install_from_share' })}>Grow your own in Bloomshock ↗</a>
+      <button className="text-button" onClick={another}>Try another specimen</button>
     </div>}
   </main>;
 }
@@ -150,18 +167,18 @@ export function Dare({ code }: { code: string }) {
   useEffect(() => {
     if (demo) return;
     const controller = new AbortController();
-    const timeout = setTimeout(() => { controller.abort(); setRound(exampleRound(0)); }, 1_000);
-    void getDare(code, controller.signal).then(answer => {
+    const timeout = setTimeout(() => { controller.abort(); setRound(exampleRound(0)); }, 1_500);
+    void getPoll(code, controller.signal).then(answer => {
       if (controller.signal.aborted) return;
       clearTimeout(timeout);
-      setRound(answer.kind === 'ok' ? { preview: answer.data } : answer.kind === 'error' ? null : exampleRound(0));
+      setRound(answer.kind === 'ok' ? { poll: answer.data } : answer.kind === 'error' ? null : exampleRound(0));
     });
     return () => { clearTimeout(timeout); controller.abort(); };
   }, [code, demo]);
-  if (round === null) return <NotFound title="Dare unavailable" />;
+  if (round === null) return <NotFound title="Specimen unavailable" />;
   // Keep the preview request ahead of the header's display fonts on a cold connection.
-  if (!round) return <main className="wrap dare dare-loading" role="status">Loading the dare…</main>;
-  return <><Header /><PlayDare key={index} round={round} another={() => {
+  if (!round) return <main className="wrap dare dare-loading" role="status">Loading the specimen…</main>;
+  return <><Header /><PlayPoll key={index} round={round} another={() => {
     setIndex(index + 1);
     setRound(exampleRound(index + 1));
   }} /></>;

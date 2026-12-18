@@ -190,8 +190,37 @@ function popFor(storm: GardenStormPayload, beat: Resolution): CanvasPop {
     : beat.reaction ? displayName(beat.reaction) : 'Struck' };
 }
 
+/**
+ * Living Weather Circuit: every conducted arc and Copper Reed redirect revealed so far, joined into one ordered
+ * bed-to-bed path. Presentation only — resolution order, the 3-reaction cap and payouts are untouched.
+ */
+export function weatherCircuit(beats: readonly CascadeBeat[]): readonly number[] {
+  const path: number[] = [];
+  const link = (from: number, to: number) => {
+    if (from === to) return;
+    if (path.at(-1) !== from) path.push(from);
+    path.push(to);
+  };
+  for (const beat of beats) {
+    if (beat.kind === 'bolt' && beat.redirect !== undefined) link(beat.cell, beat.redirect);
+    else if ((beat.kind === 'strike' || beat.kind === 'resolution') && beat.from !== undefined && beat.weather === 'lightning') {
+      link(beat.from, beat.cell);
+    }
+  }
+  return path;
+}
+
+/** Reactions chained so far in this storm. Two or more light the OVERCHARGED bar. */
+export function chainCount(resolutions: readonly Resolution[]): number {
+  return resolutions.filter(beat => beat.outcome === 'accepted' && beat.reaction !== null).length;
+}
+
+export const overchargeThreshold = 2;
+
 export function cascadeFrame(storm: GardenStormPayload, plan: CascadePlan, elapsedMs: number) {
   const revealed = plan.steps.flatMap(({ beat, revealMs }) => beat.kind === 'resolution' && revealMs <= elapsedMs ? [beat] : []);
+  const shown = plan.steps.flatMap(({ beat, revealMs }) => revealMs <= elapsedMs ? [beat] : []);
+  const chain = chainCount(revealed);
   const shattered = new Set(revealed.filter(beat => beat.outcome === 'shattered').map(beat => beat.cell));
   const lost = storm.preShatterSnapshots.filter(snapshot => shattered.has(Math.min(...snapshot.cells)));
   const { heartbeat, endMs, steps } = plan;
@@ -211,6 +240,10 @@ export function cascadeFrame(storm: GardenStormPayload, plan: CascadePlan, elaps
     jackpot: revealed.some(beat => beat.outcome === 'accepted' && beat.depth === WEATHER.maxStrikes),
     salvage: storm.settlements.filter(item => lost.some(snapshot => snapshot.plantId === item.plantId))
       .reduce((sum, item) => sum + item.netSuncoins, 0),
+    /** Ordered bed cells for the one continuous ricocheting bolt. */
+    circuit: weatherCircuit(shown),
+    chain,
+    overcharged: chain >= overchargeThreshold,
   };
 }
 
@@ -226,5 +259,6 @@ export function withWaitingPlants(occupants: readonly ConservatoryOccupant[], wa
     ids.has(snapshot.plantId) || snapshot.cells.some(cell => taken.has(cell)) ? [] : [{
       id: snapshot.plantId, cellId: Math.min(...snapshot.cells), speciesId: snapshot.artId, rarity: 'common',
       strikes: snapshot.strikes, reactions: reactionsFromStrikes(snapshot.strikes), footprint: snapshot.cells.length === 4 ? 2 : 1,
+      ...(snapshot.gene ? { gene: snapshot.gene, ...(snapshot.genePattern === undefined ? {} : { genePattern: snapshot.genePattern }) } : {}),
     }])];
 }

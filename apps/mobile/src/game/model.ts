@@ -20,6 +20,8 @@ export interface Seed {
   readonly noFractureDrop?: boolean;
   readonly provenance?: PlantProvenance;
   readonly weightFloorGrams?: number;
+  /** A bound Daily Storm medal reward that carries a guaranteed gene, revealed when it unfurls. */
+  readonly mysteryBulb?: boolean;
 }
 
 export interface ShopSlot extends Omit<Seed, 'id'> {

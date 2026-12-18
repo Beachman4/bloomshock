@@ -34,7 +34,11 @@ export function buildGardenStormPayload(header: StormHeader, { board, events }: 
         if (result.outcome === 'shattered') {
           const piece = board.pieces.find(item => isFlora(item) && item.plant.id === plant.id);
           if (!piece || !isFlora(piece)) throw new EngineError('MISSING_PLANT', 'Shatter snapshot requires the resolved board.');
-          preShatterSnapshots.push({ plantId: plant.id, cells: piece.cells, artId: artFor(plant.id), strikes: plant.strikes, ...risk });
+          preShatterSnapshots.push({
+            plantId: plant.id, cells: piece.cells, artId: artFor(plant.id), strikes: plant.strikes, ...risk,
+            ...(plant.gene ? { gene: plant.gene } : {}),
+            ...(plant.genePattern !== undefined ? { genePattern: plant.genePattern } : {}),
+          });
           // A failed second strike has only one accepted strike. Its payout can disclose weight too.
           if (revealed) settlements.push({ plantId: plant.id, provenance: plant.provenance ?? 'ordinary',
             netSuncoins: result.defenderSuncoins });

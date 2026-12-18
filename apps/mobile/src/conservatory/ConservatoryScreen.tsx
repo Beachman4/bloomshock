@@ -5,7 +5,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } fr
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { canonicalArtIdV1, RAID, WEATHER, type GardenStormPayload, type StrikeWeather, type Wind } from '@bloomshock/engine';
+import { canonicalArtIdV1, RAID, WEATHER, type GardenStormPayload, type GenePattern, type GeneVariant, type StrikeWeather,
+  type Wind } from '@bloomshock/engine';
+import { geneFields } from '../game/server-sync';
 import { harvestCues, strikeCues, weatherCue } from '../audio/events';
 import { playCue } from '../audio/manager';
 import { useAmbience, useAudioFocus, useScreenAudio } from '../audio/useAudio';
@@ -48,6 +50,10 @@ import { GuideSheet } from './GuideSheet';
 import { HarvestHold } from './HarvestHold';
 import { jarOdds, oddsSummary, richOddsPops, type JarOdds } from './jar-odds';
 import { MuseumSheet } from './MuseumSheet';
+import { GeneReveal, useGeneReveal } from './GeneReveal';
+import { OverchargeBar } from './OverchargeBar';
+import { GeneBadge } from '../ui/GeneBadge';
+import { ProvenanceCard } from '../ui/ProvenanceCard';
 import { useReducedMotion } from './preferences';
 import { dareCodes, replantSeed, shatterLosses, type ShatterLoss } from './shatter';
 import { ShatterCard } from './ShatterCard';
@@ -77,7 +83,7 @@ interface SeedStack {
 function groupTraySeeds(seeds: readonly Seed[]): readonly SeedStack[] {
   const byKey = new Map<string, SeedStack>();
   for (const seed of seeds) {
-    const key = `${seed.speciesId}:${seed.rarity}:${seed.kind}:${seed.growthOverrideMs ?? 'std'}`;
+    const key = `${seed.speciesId}:${seed.rarity}:${seed.kind}:${seed.growthOverrideMs ?? 'std'}:${seed.mysteryBulb ? 'bulb' : ''}`;
     const existing = byKey.get(key);
     if (existing) byKey.set(key, { ...existing, count: existing.count + 1 });
     else byKey.set(key, { key, seed, count: 1 });
@@ -104,9 +110,12 @@ function SeedTile({ stack, selected, reduced, onPress, drop }: {
         onPress={() => onPress(seed)} style={[styles.seed, { borderTopColor: accent }, selected && styles.selectedSeed]}>
         <SurfaceBackdrop rule={false} />
         {count > 1 && <View style={styles.stackBadge}><Text style={styles.stackText}>×{count}</Text></View>}
+        {seed.mysteryBulb && <View style={styles.bulbBadge}><Text style={styles.bulbText}>✦ GENE</Text></View>}
         <SpecimenImage artId={artId} width={54} height={46} />
-        <Body numberOfLines={1} style={styles.seedName}>{displayName(artId)}</Body>
-        <Label numberOfLines={1} style={[styles.seedRarity, { color: accent }]}>{displayName(seed.rarity)}</Label>
+        <Body numberOfLines={1} style={styles.seedName}>{seed.mysteryBulb ? 'Mystery Bulb' : displayName(artId)}</Body>
+        <Label numberOfLines={1} style={[styles.seedRarity, { color: seed.mysteryBulb ? '#eae4d5' : accent }]}>
+          {seed.mysteryBulb ? 'Guaranteed gene' : displayName(seed.rarity)}
+        </Label>
       </Pressable>
     </Animated.View>
   </GestureDetector>;
@@ -115,13 +124,17 @@ function SeedTile({ stack, selected, reduced, onPress, drop }: {
 interface TrophyFeedback {
   readonly name: string; readonly appraisal: number; readonly suncoins: number; readonly preserved?: boolean;
   readonly artId?: string; readonly glassBreaker?: boolean;
+  readonly gene?: GeneVariant; readonly genePattern?: GenePattern; readonly serial?: number;
+  readonly weightGrams?: number; readonly strikes?: number; readonly peakShatterPercent?: number;
 }
 function trophyFromReceipt(receipt: Record<string, unknown> | undefined, name: string): TrophyFeedback | undefined {
   const body = record(receipt?.harvest) ?? receipt;
   const trophy = record(body?.trophy);
   if (!trophy || typeof trophy.appraisal !== 'number') return undefined;
   return { name, appraisal: trophy.appraisal, suncoins: typeof body?.suncoins === 'number' ? body.suncoins : 0,
-    preserved: body?.terminal === 'preserve' };
+    preserved: body?.terminal === 'preserve', ...geneFields(trophy),
+    ...(typeof trophy.serial === 'number' ? { serial: trophy.serial } : {}),
+    ...(typeof body?.weightGrams === 'number' ? { weightGrams: body.weightGrams } : {}) };
 }
 
 export function ConservatoryScreen() {
@@ -180,8 +193,10 @@ export function ConservatoryScreen() {
 
   useEffect(() => {
     const requests = garden?.plants.map(plant => {
-      const { artId, reactions, weightBucket } = inspectSpecimenArt(plant);
-      return warmSpecimenSnapshot({ id: plant.plantId, artId, reactions, weightBucket, key: spriteKey(artId, reactions, weightBucket) }, inspectSpecimenSize);
+      const { artId, reactions, weightBucket, gene, genePattern } = inspectSpecimenArt(plant);
+      return warmSpecimenSnapshot({ id: plant.plantId, artId, reactions, weightBucket,
+        key: spriteKey(artId, reactions, weightBucket, gene, genePattern),
+        ...(gene ? { gene, ...(genePattern == null ? {} : { genePattern }) } : {}) }, inspectSpecimenSize);
     });
     return () => requests?.forEach(cancel => cancel());
   }, [garden]);
@@ -216,6 +231,7 @@ export function ConservatoryScreen() {
   const [starterAccount, setStarterAccount] = useState<string>();
   const account = online ? state.server?.accountId : undefined;
   const firstHarvest = state.server?.firstHarvestAtMs;
+  const geneReveal = useGeneReveal(offline ? 'demo:' + demo.userId : state.server?.accountId, garden?.plants, state.nowMs);
 
   useEffect(() => {
     if (!ftueComplete) return;
@@ -353,6 +369,7 @@ export function ConservatoryScreen() {
     const targetId = action.type === 'resolvePrompt' ? selectPrompt(before)?.plantId :
       action.type === 'harvest' || action.type === 'preserve' ? action.plantId : undefined;
     const target = targetId ? selectGarden(before)?.plants.find(item => item.plantId === targetId) : undefined;
+    const genetic = target && 'gene' in target ? target as { gene?: GeneVariant; genePattern?: GenePattern; peakShatterPercent?: number } : undefined;
     void before.dispatch(action).then(receipt => {
       success?.();
       if (action.type === 'plant') { setSeedId(undefined); sound(['garden_plant']); }
@@ -390,6 +407,9 @@ export function ConservatoryScreen() {
         if (feedback) {
           if (feedback.suncoins > 0) emitRewardBurst({ kind: 'suncoins', amount: feedback.suncoins, sound: false });
           setTrophy({ ...feedback, ...(artId ? { artId } : {}),
+            ...(target ? { strikes: target.strikes.length } : {}),
+            ...(genetic?.peakShatterPercent !== undefined ? { peakShatterPercent: genetic.peakShatterPercent } : {}),
+            ...(!feedback.gene && genetic?.gene ? { gene: genetic.gene, ...(genetic.genePattern === undefined ? {} : { genePattern: genetic.genePattern }) } : {}),
             glassBreaker: (target?.weightGrams ?? 0) >= 250_000 || (target?.strikes.length ?? 0) >= 4 });
           setPage('trophy');
         }
@@ -540,15 +560,21 @@ export function ConservatoryScreen() {
               {growing ? <View style={styles.growBadge}>
                 <View style={styles.growMiniTrack}><View style={[styles.growMiniFill, { width: `${pct}%` }]} /></View>
                 <Text style={styles.growMiniText}>{formatCountdown(item.readyAtMs, now)}</Text>
-              </View> : <View style={[styles.readyBadge, item.strikes.length >= 2 && styles.stackReadyBadge]}>
-                <Text style={styles.readyBadgeText}>
-                  {item.strikes.length >= 2 ? `⚡ ${item.strikes.length}-STACK` : 'READY'}
-                  {item.glassShell ? ' 🛡' : ''}
-                </Text>
+              </View> : <View style={styles.readyColumn}>
+                {'gene' in item && item.gene && <GeneBadge gene={item.gene} compact style={styles.boardGene} />}
+                <View style={[styles.readyBadge, item.strikes.length >= 2 && styles.stackReadyBadge]}>
+                  <Text style={styles.readyBadgeText}>
+                    {item.strikes.length >= 2 ? `⚡ ${item.strikes.length}-STACK` : 'READY'}
+                    {item.glassShell ? ' 🛡' : ''}
+                  </Text>
+                </View>
               </View>}
             </View>;
           })}
         </View>}
+
+        {/* Living Weather Circuit: Balatro-style OVERCHARGED bar when 2+ reactions chain in one storm */}
+        {frame?.overcharged && <OverchargeBar chain={frame.chain} reducedMotion={reducedMotion} />}
 
         {/* Floating Top-Left Translucent Weather Pill (Item 7) */}
         <Pressable accessibilityRole="button" accessibilityLabel="Open Storm Forecast and Bottling"
@@ -668,7 +694,10 @@ export function ConservatoryScreen() {
       footer={<HarvestHold harvestDisabled={state.pending} holdDisabled={state.pending} shatterPercent={livePrompt.shatterPercent}
         onHarvest={() => perform({ type: 'resolvePrompt', promptId: livePrompt.promptId, choice: 'harvest' })}
         onHold={() => perform({ type: 'resolvePrompt', promptId: livePrompt.promptId, choice: 'hold' })} />}>
-      <LoginDecision prompt={livePrompt} />
+      <LoginDecision prompt={livePrompt} gene={(() => {
+        const target = garden?.plants.find(item => item.plantId === livePrompt.plantId);
+        return target && 'gene' in target ? target.gene ?? null : null;
+      })()} />
       {error ? <Notice tone="danger">{error}</Notice> : null}
     </Sheet>}
 
@@ -682,8 +711,18 @@ export function ConservatoryScreen() {
         pending={state.pending} perform={perform} close={close} />}
       {page === 'trophy' && trophy && <>
         <Label>{trophy.name}</Label>
+        {trophy.gene && <GeneBadge gene={trophy.gene} latin />}
         <Title style={{ color: colors.copper }}>{amount(trophy.appraisal)} <CurrencyGlyph kind="appraisal" /></Title>
-        <PeakShareButton label="Share trophy" peak={{ kind: 'trophy', ...trophy }} />
+        {(() => {
+          const provenance = { species: trophy.name, gene: trophy.gene, weightGrams: (trophy.strikes ?? 0) >= 2 ? trophy.weightGrams : null,
+            stormsSurvived: trophy.strikes ?? null, peakShatterPercent: trophy.peakShatterPercent ?? null,
+            cultivatedBy: state.server?.profile.privacyEnabled ? null : state.server?.profile.handle ?? null,
+            recordedAtMs: now, serial: trophy.serial ?? null };
+          return <>
+            <ProvenanceCard card={provenance} />
+            <PeakShareButton label="Share trophy" peak={{ kind: 'trophy', ...trophy, provenance }} />
+          </>;
+        })()}
         {!trophy.preserved && <>
           <Body><CurrencyGlyph kind="suncoins" /> {amount(trophy.suncoins)} earned</Body>
           <RewardedButton placement="harvest_bonus" />
@@ -715,6 +754,9 @@ export function ConservatoryScreen() {
         })}
       </>}
     </Sheet>}
+
+    {geneReveal.reveal && !page && !livePrompt && !frame?.playing && !showCard &&
+      <GeneReveal key={geneReveal.reveal.plantId} plant={geneReveal.reveal} onDone={geneReveal.dismiss} reducedMotion={reducedMotion} />}
 
     <MuseumSheet visible={page === 'museum'} cosmeticsAccount={cosmeticsAccount} onClose={close} />
     <DailyQuestsSheet visible={page === 'quests'} onClose={close} />
@@ -795,6 +837,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.gold, zIndex: 2,
   },
   stackText: { color: colors.obsidian, fontFamily: fonts.label, fontSize: 10, includeFontPadding: false },
+  bulbBadge: {
+    position: 'absolute', top: 4, left: 4, paddingHorizontal: 4, paddingVertical: 1, borderRadius: 6,
+    backgroundColor: '#1d2a20', borderWidth: 1, borderColor: '#eae4d5', zIndex: 2,
+  },
+  bulbText: { color: '#eae4d5', fontFamily: fonts.label, fontSize: 8, letterSpacing: 0.6, includeFontPadding: false },
+  readyColumn: { alignItems: 'center', gap: 2 },
+  boardGene: { alignSelf: 'center' },
   seedName: { textAlign: 'center', fontSize: 12, lineHeight: 14 },
   seedRarity: { fontSize: 10, letterSpacing: 0.6 },
   emptyTray: { height: 74, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.sm },

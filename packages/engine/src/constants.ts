@@ -97,6 +97,38 @@ export const STRIKE_MATH = freeze({
   maxGoodReactions: 3, hyperbolicScale: 9999, suncoinCap: 100, shatterPayoutPercent: 25,
 } as const);
 
+export const GENES = freeze({
+  dailyPlantCap: 8,
+  odds: { half_moon: 0.04, ghost: 0.01 },
+  patterns: 4,
+  variants: {
+    half_moon: {
+      label: 'Half-Moon',
+      latin: 'var. dimidiata',
+      appraisalMultiplier: 1.5,
+      suncoinMultiplier: 1,
+      npcAuctionMultiplier: 1,
+      shatterDeltaPoints: 0,
+      sterile: false,
+    },
+    ghost: {
+      label: 'Ghost',
+      latin: 'var. albina',
+      appraisalMultiplier: 3,
+      suncoinMultiplier: 1,
+      npcAuctionMultiplier: 1,
+      shatterDeltaPoints: 10,
+      sterile: true,
+    },
+  },
+  mysteryBulb: {
+    dailyCap: 1,
+    silver: { half_moon: 1, ghost: 0 },
+    gold: { half_moon: 1, ghost: 0 },
+    storm: { half_moon: 0.8, ghost: 0.2 },
+  },
+} as const);
+
 export const WEIGHT_TIERS = freeze([
   { lowerKg: 1, upperKg: 3, probability: .75 },
   { lowerKg: 3, upperKg: 10, probability: .2 },

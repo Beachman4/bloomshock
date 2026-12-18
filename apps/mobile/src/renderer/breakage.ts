@@ -117,6 +117,26 @@ interface BreakageArt {
     readonly gap: string;
   };
   readonly roof?: NonNullable<ReturnType<typeof makeRoof>>;
+  /** 50 kg: a single roof pane popped out of its glazing bars. */
+  readonly pane?: { readonly shard: string; readonly x: number; readonly y: number };
+  /** Roof-Breaker light: warm brass glow bursting upward from the bed, stronger per band. */
+  readonly burst: { readonly path: string; readonly top: number; readonly bottom: number; readonly strength: number };
+}
+
+const burstReach: Record<BreakingBucket, number> = { kg10: 1.1, kg50: 2.1, kg250: 3.6 };
+const burstStrength: Record<BreakingBucket, number> = { kg10: 0.45, kg50: 0.7, kg250: 1 };
+
+/** A tapered shaft of warm light rising from the tray towards the roof. */
+function burstArt(tray: { x: number; y: number; width: number }, bucket: BreakingBucket, roofBottom?: number) {
+  const s = tray.width;
+  const bottom = tray.y + s * 0.42;
+  const reach = s * burstReach[bucket];
+  const top = Math.max(roofBottom ?? 0, bottom - reach);
+  const flare = s * (0.22 + 0.16 * burstStrength[bucket]);
+  const cx = tray.x + s / 2;
+  const path = `M${(cx - s * 0.18).toFixed(2)} ${bottom.toFixed(2)}L${(cx - flare).toFixed(2)} ${top.toFixed(2)}` +
+    `H${(cx + flare).toFixed(2)}L${(cx + s * 0.18).toFixed(2)} ${bottom.toFixed(2)}Z`;
+  return { path, top, bottom, strength: burstStrength[bucket] };
 }
 
 type PanePoint = readonly [across: number, down: number];
@@ -191,7 +211,7 @@ export function breakageArt({ cell, bucket }: Breakage, layout: BreakageLayout, 
   const fork = { x: tray.x + s * 0.50, y: tray.y + s * 0.68 };
   const trayCracks = crack({ x: tray.x + s * 0.36, y: tray.y + s * 0.42 }, fork, seed, s * 0.05) +
     crack(fork, front, seed + 9, s * 0.04) + crack(fork, { x: tray.x + s * 0.84, y: tray.y + s * 0.62 }, seed + 21, s * 0.05);
-  if (bucket === 'kg10') return { tray: trayCracks };
+  if (bucket === 'kg10') return { tray: trayCracks, burst: burstArt(tray, bucket) };
 
   const { x, right, lip, apron } = bench;
   const root = { x: front.x, y: lip + apron * 0.12 };
@@ -205,9 +225,14 @@ export function breakageArt({ cell, bucket }: Breakage, layout: BreakageLayout, 
     gap: fracturePath([{ x: root.x - s * 0.03, y: root.y }, { x: root.x + s * 0.035, y: root.y },
       { x: joint.x + s * 0.019, y: joint.y }, tip, joint]) + 'Z',
   };
-  if (bucket === 'kg50') return { tray: trayCracks, bench: split };
   const roof = makeRoof(cell, layout, width, height);
-  return { tray: trayCracks, bench: split, ...(roof ? { roof } : {}) };
+  if (bucket === 'kg50') {
+    const shard = roof?.shards[0];
+    const mid = roof && { x: (roof.mouth.left + roof.mouth.right) / 2, y: roof.top + (roof.bottom - roof.top) * 0.45 };
+    return { tray: trayCracks, bench: split, burst: burstArt(tray, bucket, roof?.bottom),
+      ...(shard && mid ? { pane: { shard, ...mid } } : {}) };
+  }
+  return { tray: trayCracks, bench: split, burst: burstArt(tray, bucket, roof ? roof.mouth.y : undefined), ...(roof ? { roof } : {}) };
 }
 
 /** The column of rain that falls in through an open roof. */

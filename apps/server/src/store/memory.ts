@@ -117,6 +117,12 @@ function adAttemptChecks(row: Data): boolean {
   }
 }
 
+/** Half-Moon carries one of 4 split orientations; Ghost and ordinary rows carry none. */
+function geneShape(row: Data): boolean {
+  const pattern = row.gene_pattern ?? null;
+  return row.gene === 'half_moon' ? pattern !== null && range(pattern, 0, 3) : pattern === null;
+}
+
 function domainChecks(table: TableName, row: Data): boolean {
   if ((table === 'plants' || table === 'seed_inventory') && row.provenance === 'first_front' &&
       !(row.bound && row.no_fracture_drop && row.rarity === 'common' && row.kind === 'flora')) return false;
@@ -143,12 +149,13 @@ function domainChecks(table: TableName, row: Data): boolean {
       if (row.version !== 1 || !jsonObject(preview) || !jsonObject(result)) return false;
       if (preview.kind === 'ghost') return Object.keys(preview).length === 2 && 'archivedDay' in preview &&
         'score' in result && 'replayId' in result;
-      return preview.kind === 'hold' && Object.keys(preview).length === 5 && 'artId' in preview &&
+      const extra = Object.keys(preview).filter(key => !['kind', 'artId', 'bankSuncoins', 'shatterPercent', 'weather'].includes(key));
+      return preview.kind === 'hold' && extra.every(key => key === 'gene' || key === 'genePattern') && 'artId' in preview &&
         'bankSuncoins' in preview && 'shatterPercent' in preview && 'weather' in preview &&
         'outcome' in result && 'netSuncoins' in result;
     }
     case 'seed_inventory':
-      return row.weight_floor_grams === null || range(row.weight_floor_grams, 1, 4_500_000);
+      return geneShape(row) && (row.weight_floor_grams === null || range(row.weight_floor_grams, 1, 4_500_000));
     case 'championship_attempts':
       return range(row.attempt_number, 1, 12) && range(row.score, 0, Number.MAX_VALUE);
     case 'championship_seasons':
@@ -179,12 +186,22 @@ function domainChecks(table: TableName, row: Data): boolean {
       return range(row.day_slot, 1, 2) && row.day === Math.floor(Number(row.extended_at) / 86_400_000);
     case 'rows':
       return range(row.capacity, 5, 8);
+    case 'herbarium_entries':
+      return geneShape(row) && range(row.weight_grams, 1, 4_500_000) && range(row.storms_survived, 0, 5) && range(row.peak_shatter_pp, 0, 100);
+    case 'daily_gene_rolls':
+      return range(row.rolls, 0, 8);
+    case 'specimen_serials':
+      return Number(row.last_serial) > 0;
     case 'plants':
-      return range(row.checks_used, 0, 6) && range(row.good_reactions, 0, 3) &&
+      return geneShape(row) && (row.gene === null) === (row.gene_source === null) && range(row.peak_shatter_pp, 0, 100) &&
+        range(row.checks_used, 0, 6) && range(row.good_reactions, 0, 3) &&
         range(row.weight_grams, 1, 4_500_000) && Array.isArray(row.strikes) && row.strikes.length <= 5 &&
         compare(row.ready_at, row.planted_at) >= 0 && (row.kind === 'copper_reed') === (row.redirect !== null);
     case 'trophies':
-      return row.provenance !== 'heirloom' || (row.tradeable === false && row.ladder_eligible === false);
+      return geneShape(row) && (row.gene === null) === (row.gene_source === null) && range(row.peak_shatter_pp, 0, 100) &&
+        range(row.storms_survived, 0, 5) && (row.serial === null || Number(row.serial) > 0) &&
+        (row.weight_grams === null || range(row.weight_grams, 1, 4_500_000)) &&
+        (row.provenance !== 'heirloom' || (row.tradeable === false && row.ladder_eligible === false));
     case 'audit_ledger':
       return (row.currency === 'dewdrops') === (row.subledger !== null);
     case 'idempotency_keys':

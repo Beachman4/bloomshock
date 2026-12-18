@@ -56,9 +56,19 @@ describe('breakage and gold seams', () => {
     const [width, height] = [387, 590];
     const layout = boardScene('2x2', width, height, [], [], [0, 1]);
     const art = (bucket: Breakage['bucket']) => breakageArt({ cell: 0, bucket, mended: false }, layout, width, height)!;
-    expect(Object.keys(art('kg10'))).toEqual(['tray']);
-    expect(Object.keys(art('kg50'))).toEqual(['tray', 'bench']);
-    expect(Object.keys(art('kg250'))).toEqual(['tray', 'bench', 'roof']);
+    // Roof-Breaker bands: 10 kg cracked bench tray, 50 kg popped pane, 250 kg burst roof, each with rising brass light.
+    expect(Object.keys(art('kg10'))).toEqual(['tray', 'burst']);
+    expect(Object.keys(art('kg50'))).toEqual(['tray', 'bench', 'burst', 'pane']);
+    expect(Object.keys(art('kg250'))).toEqual(['tray', 'bench', 'burst', 'roof']);
+    const strength = (['kg10', 'kg50', 'kg250'] as const).map(bucket => art(bucket).burst.strength);
+    expect(strength).toEqual([...strength].sort((a, b) => a - b));
+    for (const bucket of ['kg10', 'kg50', 'kg250'] as const) {
+      const { burst } = art(bucket);
+      // The light bursts upward: its top sits above the tray it rises from.
+      expect(burst.top).toBeLessThan(burst.bottom);
+      expect(burst.path).toMatch(/^M.*Z$/);
+    }
+    expect(art('kg250').burst.bottom - art('kg250').burst.top).toBeGreaterThan(art('kg10').burst.bottom - art('kg10').burst.top);
     expect(art('kg250')).toEqual(art('kg250'));
     expect(JSON.stringify(art('kg250'))).not.toContain('NaN');
     const rain = (bucket: Breakage['bucket'], mended: boolean) => roofRain([{ cell: 0, bucket, mended }], layout, width, height);

@@ -18,16 +18,26 @@ import { reactionsFromStrikes } from './occupants';
 import { actualShatterPercent } from './risk';
 import { useReducedMotion } from './preferences';
 import { revealedBucket } from '../renderer/breakage';
+import { GeneBadge } from '../ui/GeneBadge';
+import { SwipeToHarvest } from './SwipeToHarvest';
 
 export const inspectSpecimenSize = 140;
 
-export function inspectSpecimenArt({ kind, speciesId, rarity, strikes, weightGrams }: PlantView) {
+export function inspectSpecimenArt(plant: PlantView) {
+  const { kind, speciesId, rarity, strikes, weightGrams } = plant;
+  // Genes are flora-only and hidden until the sprout unfurls; the server sends them only once revealed.
+  const gene = kind === 'flora' ? plant.gene ?? null : null;
   return {
     artId: kind === 'titan' ? 'starfruit_titan' : speciesArtId(speciesId, rarity),
     reactions: artReactions(reactionsFromStrikes(strikes)),
     weightBucket: revealedBucket(strikes.length, weightGrams),
+    gene,
+    genePattern: gene === 'half_moon' ? plant.genePattern ?? 0 : null,
   };
 }
+
+/** Ghost fragility is already inside every shatter number shown; this line says so out loud. */
+export const ghostFragilityNote = 'Ghost · fragile +10% shatter (included)';
 
 type Forecast = ReturnType<typeof localForecast>;
 export type Perform = (action: GardenAction, success?: () => void) => void;
@@ -113,10 +123,11 @@ export function ForecastDetails({ forecast, now, bottle, jar, pending, perform, 
   </>;
 }
 
-export function LoginDecision({ prompt }: { readonly prompt: GardenPrompt }) {
+export function LoginDecision({ prompt, gene }: { readonly prompt: GardenPrompt; readonly gene?: PlantView['gene'] | null }) {
   return <>
     <Body>{displayName(prompt.weather)} · {prompt.reaction ? displayName(prompt.reaction) : 'No reaction'}</Body>
     <OddsRow label="Shatter chance" value={prompt.shatterPercent + '%'} />
+    {gene === 'ghost' && <OddsRow label="Ghost fragility" value="+10% (included)" />}
     {!!prompt.interceptPercent && <OddsRow label="Chance your Glass Shell breaks" value={prompt.interceptPercent + '%'} />}
   </>;
 }
@@ -171,7 +182,7 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
   const { kind, strikes, rarity, readyAtMs, plantId } = plant;
   const { width, fontScale } = useWindowDimensions();
   const stackComparison = width / fontScale < 300;
-  const { artId, reactions, weightBucket } = useMemo(() => inspectSpecimenArt(plant), [plant]);
+  const { artId, reactions, weightBucket, gene, genePattern } = useMemo(() => inspectSpecimenArt(plant), [plant]);
   const ability = speciesAbility(artId);
   const [graft, setGraft] = useState(false);
   const [graftPartner, setGraftPartner] = useState<string>();
@@ -234,12 +245,17 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
     onHold={() => live ? close() : perform({ type: 'hold', plantId }, close)} /> : undefined}>
     {error ? <Notice tone="danger">{error}</Notice> : null}
     <View style={styles.inspection}>
-      <Surface tone="raised" style={[styles.specimenHero, { borderColor: colors.rarity[rarity] }]}>
-        <View style={[styles.halo, { backgroundColor: colors.rarity[rarity] }]} />
-        <SpecimenImage artId={artId} reactions={reactions} weightBucket={weightBucket} size={inspectSpecimenSize} placeholder />
-      </Surface>
+      <SwipeToHarvest enabled={isPlant && !locked} reducedMotion={reducedMotion}
+        onHarvest={() => perform({ type: 'harvest', plantId }, close)}>
+        <Surface tone="raised" style={[styles.specimenHero, { borderColor: colors.rarity[rarity] }]}>
+          <View style={[styles.halo, { backgroundColor: colors.rarity[rarity] }]} />
+          <SpecimenImage artId={artId} reactions={reactions} weightBucket={weightBucket} size={inspectSpecimenSize} placeholder
+            gene={gene} genePattern={genePattern} />
+        </Surface>
+      </SwipeToHarvest>
       <View style={styles.identity}>
         <Badge label={displayName(rarity)} tone={rarity} />
+        <GeneBadge gene={gene} latin />
         {ability && <Body>{ability}</Body>}
         <Label>Bed {bed?.number ?? '—'}</Label>
         {warming ? <Countdown label="Growth ready in" endsAtMs={readyAtMs} nowMs={now} /> :
@@ -247,6 +263,7 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
         {isPlant && <Body muted>{strikes.length}/{WEATHER.maxStrikes} strikes · {plant.checksUsed}/{WEATHER.maxChecks} storms faced</Body>}
       </View>
     </View>
+    {isPlant && !locked && <Body muted style={styles.swipeHint}>Swipe the specimen → to harvest</Body>}
     {isPlant && warming && <Surface tone="raised" style={styles.growthCard}>
       <View style={styles.bottleRow}>
         <Label style={{ color: colors.gold }}>Growing ({growthPct}%)</Label>
@@ -287,6 +304,7 @@ export function SpecimenDetails({ title, state, plant, garden, forecast, perform
               </Title>
               <Body muted style={styles.caption}>{displayName(model.next.weather)} · {localDate(model.next.atMs)}</Body>
               <Body style={styles.caption}>{amount(shatterRisk)}% shatter chance</Body>
+              {gene === 'ghost' && <Body muted style={styles.caption}>{ghostFragilityNote}</Body>}
               <View style={styles.meter} importantForAccessibility="no-hide-descendants">
                 <View style={[styles.meterFill, { width: `${shatterRisk}%` }]} />
               </View>
@@ -401,4 +419,5 @@ const styles = StyleSheet.create({
   inspection: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   identity: { flex: 1, gap: 3 },
   twoButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  swipeHint: { fontSize: 12, letterSpacing: 0.4 },
 });

@@ -2,6 +2,7 @@ import { requireAuth } from '../auth.js';
 import { idempotencyKey } from '../idempotency.js';
 import { activateGuildStorm, guildMembership, reserveGuildStorm, rowMembership } from '../services/guild.js';
 import type { TotemSku } from '../services/guild.js';
+import { neighborProfiles } from '../services/genetics.js';
 import type { RoutePlugin } from './types.js';
 
 const id = { type: 'string', minLength: 1, maxLength: 128 };
@@ -11,6 +12,7 @@ const body = (properties: Record<string, object>, required: string[] = []) => ({
 });
 
 export const guildRoutes: RoutePlugin = async (app, { deps }) => {
+  app.get('/v1/social/neighbors', async request => neighborProfiles(deps, requireAuth(request)));
   app.post<{ Body: { sku: TotemSku; idempotencyKey?: string } }>('/v1/guild/storm/reserve',
     body({ sku, idempotencyKey: id }, ['sku']), async (request, reply) => {
       const result = await reserveGuildStorm(deps, requireAuth(request), request.body.sku,

@@ -173,6 +173,47 @@ describe.each(['memory', 'pglite'] as const)('%s store contract', adapter => {
     }
   });
 
+  it('enforces gene shapes, provenance bounds, Herbarium uniqueness and append-only poll votes', async () => {
+    const guest = await harness.guest();
+    const now = harness.clock.now();
+    const [plant] = await harness.store.read(reader => reader.find('plants', { account_id: guest.accountId }));
+    if (!plant) throw new Error('Missing starter plant');
+    const seed = { account_id: guest.accountId, species_id: 'sp_common_01', rarity: 'common', kind: 'flora', source: 'test', acquired_at: now } as const;
+    await harness.store.transaction(async tx => {
+      await tx.insert('seed_inventory', { ...seed, id: 'gene-moon', gene: 'half_moon', gene_pattern: 3 });
+      await tx.insert('seed_inventory', { ...seed, id: 'gene-ghost', gene: 'ghost' });
+      await tx.insert('daily_gene_rolls', { account_id: guest.accountId, day: utcDay(now), rolls: 8 });
+    });
+    for (const bad of [{ gene: 'half_moon' }, { gene: 'ghost', gene_pattern: 1 }, { gene_pattern: 2 }, { gene: 'half_moon', gene_pattern: 4 }] as const) {
+      await expect(harness.store.transaction(tx => tx.insert('seed_inventory', { ...seed, id: 'bad-' + JSON.stringify(bad), ...bad as unknown as Record<string, never> })))
+        .rejects.toMatchObject({ code: 'constraint' });
+    }
+    await expect(harness.store.transaction(tx => tx.update('daily_gene_rolls', { account_id: guest.accountId, day: utcDay(now) }, { rolls: 9 })))
+      .rejects.toMatchObject({ code: 'constraint' });
+    await expect(harness.store.transaction(tx => tx.update('plants', plant.id, { gene: 'ghost' })))
+      .rejects.toMatchObject({ code: 'constraint' });
+    await expect(harness.store.transaction(tx => tx.update('plants', plant.id, { peak_shatter_pp: 101 })))
+      .rejects.toMatchObject({ code: 'constraint' });
+    const entry = {
+      account_id: guest.accountId, plant_id: plant.id, species_id: plant.species_id, art_id: 'rainspoon', rarity: 'common',
+      gene: 'ghost', gene_source: 'roll', terminal: 'harvest', weight_grams: 2_000, appraisal: 10, recorded_at: now,
+    } as const;
+    await harness.store.transaction(async tx => {
+      await tx.update('plants', plant.id, { gene: 'ghost', gene_source: 'roll', peak_shatter_pp: 35 });
+      await tx.insert('herbarium_entries', { ...entry, id: 'herbarium-1' });
+      expect(await tx.insertIfAbsent('herbarium_entries', { ...entry, id: 'herbarium-2' })).toBeUndefined();
+      await tx.insert('hold_poll_votes', { code: 'poll', voter_hash: 'v1', prediction: 'shatter', voted_at: now });
+      await tx.insert('hold_poll_tallies', { code: 'poll', shatter_count: 1 });
+      await tx.insert('specimen_serials', { species_id: 'sp_common_01', last_serial: 1 });
+    });
+    await expect(harness.store.transaction(tx => tx.update('hold_poll_votes', { code: 'poll', voter_hash: 'v1' }, { prediction: 'survive' })))
+      .rejects.toMatchObject({ code: 'constraint' });
+    await expect(harness.store.transaction(tx => tx.insert('hold_poll_votes', {
+      code: 'poll', voter_hash: 'v2', prediction: 'maybe' as 'survive', voted_at: now,
+    }))).rejects.toMatchObject({ code: 'constraint' });
+    expect(await harness.store.read(reader => reader.get('plants', plant.id))).toMatchObject({ gene: 'ghost', gene_pattern: null, peak_shatter_pp: 35 });
+  });
+
   it('gives the same outbox ordering and cursor semantics on both adapters', async () => {
     const clock = harness.clock;
     const [first, second] = await harness.store.transaction(async tx => [
@@ -230,7 +271,7 @@ it('migrates an empty Postgres schema and records a single application on rerun'
     expect(before.rows).toEqual([{ accounts: null }]);
     const expected = ['001_init.sql', '002_ad_rewards.sql', '002_push_segments.sql', '003_replay_exports.sql',
       '004_competitive_modes.sql', '005_account_deletion.sql', '006_ops.sql', '007_purchase_transfer.sql', '008_season_settlement.sql',
-      '009_wave0_launch_contracts.sql', '010_wave2a.sql', '011_round4.sql', '012_overhaul_meta.sql'];
+      '009_wave0_launch_contracts.sql', '010_wave2a.sql', '011_round4.sql', '012_overhaul_meta.sql', '013_genetics_and_polls.sql'];
     expect(await migrate(source)).toEqual(expected);
     expect(await migrate(source)).toEqual([]);
     const versions = await database.query<{ version: string }>('SELECT version FROM schema_migrations ORDER BY version');

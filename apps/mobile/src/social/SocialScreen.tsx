@@ -18,9 +18,12 @@ import { suncoin } from '../shop/exchange';
 import { colors, fonts, space } from '../theme';
 import { Badge, Body, Button, Countdown, CurrencyGlyph, CurrencyText, Icon, Label, Notice, NpcName, OddsRow, Screen, SegmentedTabs, Sheet, Surface, Title } from '../ui';
 import { emitMilestone } from '../ui/MilestoneBanner';
+import { GeneBadge } from '../ui/GeneBadge';
+import { ProvenanceCard } from '../ui/ProvenanceCard';
 import {
-  decodeAuction, decodeAuctionBrowse, decodePublicAuction, decodeReferral, decodeSocialProfile, eligibility,
-  hourMs, listingFee, parseSuncoins, type AuctionView, type SocialProfile,
+  auctionBrowsePath, auctionGeneFilters, decodeAuction, decodeAuctionBrowse, decodeNeighbors, decodePublicAuction, decodeReferral,
+  decodeSocialProfile, eligibility, hourMs, listingFee, parseSuncoins, roofBreakerLabel, type AuctionGeneFilter, type AuctionView,
+  type SocialProfile,
 } from './social';
 import { decodeDomeCache, mergeTrophyEvents, speciesRarity, type DomeTrophy } from './trophies';
 
@@ -75,6 +78,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
   const [groupInput, setGroupInput] = useState('');
   const [groupAction, setGroupAction] = useState<MemberAction>();
   const [auctionId, setAuctionId] = useState<string>();
+  const [geneFilter, setGeneFilter] = useState<AuctionGeneFilter>('all');
   const [maxBid, setMaxBid] = useState('');
   const [listingOpen, setListingOpen] = useState(false);
   const [trophyId, setTrophyId] = useState('');
@@ -95,8 +99,10 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
   const nemesisKey = ['social-nemesis', accountId] as const;
   const profile = useQuery({ queryKey: profileKey, enabled: online && !!accountId,
     queryFn: ({ signal }) => api.request('/v1/me', decodeSocialProfile, { signal }) });
-  const auctions = useQuery({ queryKey: auctionsKey, enabled: online && pane === 'Auctions',
-    queryFn: ({ signal }) => api.request('/v1/auction', decodeAuctionBrowse, { signal }) });
+  const auctions = useQuery({ queryKey: [...auctionsKey, geneFilter], enabled: online && pane === 'Auctions',
+    queryFn: ({ signal }) => api.request(auctionBrowsePath(geneFilter), decodeAuctionBrowse, { signal }) });
+  const neighbors = useQuery({ queryKey: ['social-neighbors', accountId], enabled: online && pane === 'Guilds',
+    queryFn: ({ signal }) => api.request('/v1/social/neighbors', decodeNeighbors, { signal }) });
   const listing = useQuery({ queryKey: ['auction-detail', accountId, auctionId], enabled: online && !!auctionId,
     queryFn: ({ signal }) => api.request(`/v1/auction/${encodeURIComponent(auctionId ?? '')}`, decodePublicAuction, { signal }) });
   const referral = useQuery({ queryKey: ['social-referrals', accountId], enabled: online && pane === 'Invite',
@@ -280,6 +286,23 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
         <Button compact variant="secondary" icon="trophy" label="Enter Conservation Cup" onPress={() => setCupOpen(true)} />
       </Surface>
 
+      {/* Row & Guild neighbors with Roof-Breaker badges */}
+      {!!neighbors.data?.neighbors.length && <Surface style={styles.card}>
+        <View style={styles.rowBetween}>
+          <Label>Row & Guild Gardeners</Label>
+          {neighbors.data.roofBreakerBucket && <Badge label={roofBreakerLabel(neighbors.data.roofBreakerBucket)} tone="gold" />}
+        </View>
+        {neighbors.data.neighbors.map(entry => <View key={entry.group + entry.handle} style={styles.rowBetween}>
+          <Body numberOfLines={1} style={[styles.small, styles.fill]}>
+            {/^\[NPC\]/i.test(entry.handle) ? entry.handle : '@' + entry.handle}{entry.self ? ' (you)' : ''} · {entry.group === 'row' ? 'Row' : 'Guild'}
+          </Body>
+          {entry.roofBreakerBucket && <View style={[styles.roofBadge, entry.roofBreakerBucket === 'kg250' && styles.roofBadgeBig]}>
+            <Label style={styles.roofText}>{roofBreakerLabel(entry.roofBreakerBucket)}</Label>
+          </View>}
+        </View>)}
+        <Body muted style={styles.tiny}>Roof-Breakers are growing a 50 kg+ or 250 kg+ specimen that’s bursting their glasshouse.</Body>
+      </Surface>}
+
       {/* Weekly Nemesis Spotlight */}
       <Surface style={styles.card}>
         <View style={styles.rowBetween}>
@@ -304,15 +327,24 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
       {online && <Button label="List a Trophy for Auction" variant="secondary" disabled={!auctionEnabled || busy}
         onPress={() => { setTrophyId(''); setReserve(''); setDuration(AUCTION.minHours); setListingOpen(true); }} />}
 
+      {online && <View style={styles.panes} accessibilityRole="tablist">
+        {auctionGeneFilters.map(filter => <Button key={filter.key} compact label={filter.label}
+          variant={geneFilter === filter.key ? 'primary' : 'quiet'} onPress={() => setGeneFilter(filter.key)} />)}
+      </View>}
+      {online && geneFilter !== 'all' && auctions.isSuccess && !auctions.data.length &&
+        <Body muted style={styles.small}>No {geneFilter === 'ghost' ? 'Ghost' : 'Half-Moon'} specimens are on the block right now.</Body>}
+
       {/* Live Listings */}
       {online && auctions.isError && <Notice>{auctions.error.message}</Notice>}
       {liveListings.map(entry => {
         const art = speciesArtId(entry.trophy.speciesId, speciesRarity(entry.trophy.speciesId));
         return <Surface key={entry.id} tone="raised" style={styles.card}>
           <View style={styles.iconRow}>
-            <TrophyCloche artId={art} size={74} lit />
+            <TrophyCloche artId={art} size={74} lit gene={entry.trophy.gene} genePattern={entry.trophy.genePattern}
+              rarity={speciesRarity(entry.trophy.speciesId)} />
             <View style={styles.fill}>
               <Body>{displayName(art)}</Body>
+              <GeneBadge gene={entry.trophy.gene} compact />
               <Body muted style={styles.small}>
                 <CurrencyGlyph kind="appraisal" /> {entry.trophy.appraisal.toLocaleString()} · Bid <CurrencyGlyph kind="suncoins" /> {entry.price.toLocaleString()}
               </Body>
@@ -326,7 +358,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
       })}
 
       {/* Aspirational Curated Collector Showcase (Always Browsable Pre-Day 7 — Item 37) */}
-      {liveListings.length === 0 && <>
+      {liveListings.length === 0 && geneFilter === 'all' && <>
         <Label>Featured Collector Showcase</Label>
         <Body muted style={styles.small}>Preview prized glasshouse specimens traded in the Auction Hall.</Body>
         {showcaseAuctions.map(item => {
@@ -474,12 +506,24 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
       {listing.isError && <Notice>{listing.error.message}</Notice>}
       {currentAuction && <>
         <View style={styles.iconRow}>
-          <SpecimenImage artId={speciesArtId(currentAuction.trophy.speciesId, speciesRarity(currentAuction.trophy.speciesId))} size={56} />
+          <SpecimenImage artId={speciesArtId(currentAuction.trophy.speciesId, speciesRarity(currentAuction.trophy.speciesId))} size={56}
+            gene={currentAuction.trophy.gene} genePattern={currentAuction.trophy.genePattern} />
           <View style={styles.fill}>
             <Body>{displayName(speciesArtId(currentAuction.trophy.speciesId, speciesRarity(currentAuction.trophy.speciesId)))}</Body>
+            <GeneBadge gene={currentAuction.trophy.gene} compact />
             <Body muted><CurrencyGlyph kind="appraisal" /> {currentAuction.trophy.appraisal.toLocaleString()}</Body>
           </View>
         </View>
+        {currentAuction.provenance && <ProvenanceCard compact card={{
+          species: displayName(speciesArtId(currentAuction.trophy.speciesId, speciesRarity(currentAuction.trophy.speciesId))),
+          gene: currentAuction.provenance.gene, weightGrams: currentAuction.provenance.weightGrams,
+          stormsSurvived: currentAuction.provenance.stormsSurvived, peakShatterPercent: currentAuction.provenance.peakShatterPercent,
+          cultivatedBy: currentAuction.provenance.cultivatedBy, recordedAtMs: currentAuction.provenance.recordedAtMs,
+          serial: currentAuction.provenance.serial,
+        }} />}
+        {currentAuction.trophy.gene && <Body muted style={styles.tiny}>
+          Genes are prestige only: Gallery NPC bids value the base specimen, and payouts in ☀ Suncoins stay 1.00×.
+        </Body>}
         <OddsRow label="Starting price" value={`${suncoin} ${currentAuction.reserve.toLocaleString()}`} />
         <OddsRow label="Current bid" value={`${suncoin} ${currentAuction.price.toLocaleString()}`} />
         <Countdown endsAtMs={currentAuction.endAt} nowMs={now} label="Closes in" />
@@ -515,6 +559,9 @@ const styles = StyleSheet.create({
   gold: { color: colors.gold },
   small: { fontSize: 14, lineHeight: 19 },
   tiny: { fontSize: 12 },
+  roofBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5, borderWidth: 1, borderColor: colors.brass, backgroundColor: '#2b2113' },
+  roofBadgeBig: { borderColor: colors.gold, backgroundColor: '#3a2a10' },
+  roofText: { fontSize: 10, letterSpacing: 0.8, color: colors.gold },
   input: {
     minHeight: 44, backgroundColor: colors.panel, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace,
     borderRadius: 6, color: colors.text, fontFamily: fonts.body, fontSize: 17, fontVariant: ['tabular-nums'], paddingHorizontal: 10,

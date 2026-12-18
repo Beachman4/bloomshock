@@ -48,9 +48,15 @@ function engineListing(row: AuctionsRow, leader?: AuctionBidsRow): AuctionListin
   };
 }
 
+/** NPC Collector valuation is strictly 1.00×: genes never raise the NPC price band. */
+export function npcAppraisal(row: Pick<TrophiesRow, 'appraisal' | 'base_appraisal'>): number {
+  return row.base_appraisal ?? row.appraisal;
+}
+
 function trophyView(row: TrophiesRow, listingId?: string): AuctionTrophy {
   return {
-    owner: row.account_id, species: row.species_id, appraisal: row.appraisal,
+    owner: row.account_id, species: row.species_id, appraisal: row.appraisal, baseAppraisal: npcAppraisal(row),
+    ...(row.gene ? { gene: row.gene } : {}), ...(row.gene_pattern !== null ? { genePattern: row.gene_pattern } : {}),
     provenance: row.provenance === 'earned' && row.tradeable ? 'earned' :
       row.provenance === 'auction_purchase' ? 'auction_purchase' : 'ineligible',
     retired: row.retired_at !== null,
@@ -208,7 +214,7 @@ async function makeBid(tx: Transaction, deps: AppDeps, scope: Awaited<ReturnType
   const loaded = await loadAuctions(tx, {
     now, accountIds: ids, listing, trophy, ...(bidder.kind === 'player' ? { bidFor: bidder.id } : {}),
   });
-  const band = priceBand(trophy.species_id, trophy.appraisal);
+  const band = priceBand(trophy.species_id, npcAppraisal(trophy));
   if (bidder.kind === 'npc' && (!band || previous?.npc_id === bidder.id)) {
     throw new HttpError(409, 'NPC_BID_UNAVAILABLE', 'Collectors aren’t bidding on this one.');
   }
@@ -303,22 +309,43 @@ export const settleDueListing = (deps: AppDeps, id: string, viewerId?: string) =
 /** Moderation and rollover workers may adjudicate frozen escrow. */
 export const adjudicateListing = (deps: AppDeps, id: string, decision: 'honor' | 'void') => settleListing(deps, id, decision);
 
-async function publicListing(tx: Reader, row: AuctionsRow, viewer: string) {
-  const trophy = await tx.get('trophies', row.trophy_id);
+/** Victorian Naturalist provenance card fields stamped on every listing. */
+export function provenanceCard(trophy: TrophiesRow) {
+  return {
+    speciesId: trophy.species_id, gene: trophy.gene, genePattern: trophy.gene_pattern,
+    weightGrams: trophy.storms_survived >= 2 ? trophy.weight_grams : null, stormsSurvived: trophy.storms_survived,
+    peakShatterPercent: trophy.peak_shatter_pp,
+    cultivatedBy: trophy.cultivated_by, recordedAtMs: trophy.created_at, serial: trophy.serial,
+  };
+}
+
+async function publicListing(tx: Reader, row: AuctionsRow, viewer: string, known?: TrophiesRow) {
+  const trophy = known ?? await tx.get('trophies', row.trophy_id);
   if (!trophy) throw new StoreError('missing');
   return {
-    ...auctionView(engineListing(row)), trophy: { speciesId: trophy.species_id, appraisal: trophy.appraisal, frame: trophy.frame },
+    ...auctionView(engineListing(row)), trophy: {
+      speciesId: trophy.species_id, appraisal: trophy.appraisal, frame: trophy.frame,
+      gene: trophy.gene, genePattern: trophy.gene_pattern,
+    },
+    provenance: provenanceCard(trophy),
     sellerHandle: await publicHandle(tx, row.seller_id, viewer),
   };
 }
 
-export async function browseAuctions(deps: AppDeps, actor: AccountsRow) {
+export type AuctionGeneFilter = 'half_moon' | 'ghost';
+
+export async function browseAuctions(deps: AppDeps, actor: AccountsRow, gene?: AuctionGeneFilter) {
   return deps.store.read(async tx => {
     const now = deps.clock.now();
     const rows = await tx.find('auctions', { status: 'open' }, { gt: { end_at: now }, orderBy: [['end_at', 'asc']], limit: 100 });
     const result = [];
-    for (const row of rows) if (!await isBlocked(tx, actor.id, row.seller_id)) result.push(await publicListing(tx, row, actor.id));
-    return { listings: result };
+    for (const row of rows) {
+      if (await isBlocked(tx, actor.id, row.seller_id)) continue;
+      const trophy = await tx.get('trophies', row.trophy_id);
+      if (!trophy || (gene && trophy.gene !== gene)) continue;
+      result.push(await publicListing(tx, row, actor.id, trophy));
+    }
+    return { listings: result, ...(gene ? { gene } : {}) };
   });
 }
 

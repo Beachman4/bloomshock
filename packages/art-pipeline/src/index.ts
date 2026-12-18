@@ -1,6 +1,7 @@
 export * from './types.js';
 export * from './binary.js';
 export * from './overlays.js';
+export * from './gene.js';
 export * from './generated/recipes.js';
 export * from './generated/atlas-manifest.js';
 export * from './atlas.js';

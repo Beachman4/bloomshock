@@ -1,4 +1,4 @@
-import type { Rarity } from '@bloomshock/engine';
+import type { GenePattern, GeneVariant, Rarity } from '@bloomshock/engine';
 import { record } from '../net/api';
 import { array, boolean, integer, member, object, text } from '../net/decode-fields';
 import type { GardenStore } from '../game/store';
@@ -9,6 +9,9 @@ type Provenance = typeof provenance[number];
 
 export type DomeTrophy = {
   id: string; speciesId?: string; rarity?: Rarity; appraisal: number; mark: Provenance; harvestReceipt: boolean;
+  /** Provenance card fields, present for server trophies. Genes never change the payout. */
+  gene?: GeneVariant; genePattern?: GenePattern; weightGrams?: number | null; stormsSurvived?: number | null;
+  peakShatterPercent?: number | null; cultivatedBy?: string | null; serial?: number | null; createdAtMs?: number;
 };
 
 export function speciesRarity(speciesId: string): Rarity {
@@ -29,6 +32,9 @@ export function selectOwnedTrophies(state: GardenStore): readonly DomeTrophy[] {
     speciesId: trophy.speciesId, rarity: trophy.rarity ?? speciesRarity(trophy.speciesId),
     mark: trophy.provenance === 'auction_purchase' ? 'purchased' :
       trophy.provenance === 'ineligible' ? 'earned' : trophy.provenance,
+    ...(trophy.gene ? { gene: trophy.gene, ...(trophy.genePattern === undefined ? {} : { genePattern: trophy.genePattern }) } : {}),
+    weightGrams: trophy.weightGrams, stormsSurvived: trophy.stormsSurvived, peakShatterPercent: trophy.peakShatterPercent,
+    cultivatedBy: trophy.cultivatedBy, serial: trophy.serial, createdAtMs: trophy.createdAtMs,
   }));
 }
 

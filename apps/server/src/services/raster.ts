@@ -1,5 +1,8 @@
+import { geneTone, halfMoonPaleSide, type GenePattern, type GeneVariant } from '@bloomshock/engine';
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { botanicalSprites, cardFonts } from './raster-assets.js';
+
+const genePaletteCache = new Map<string, Uint8Array>();
 
 export type Color = readonly [number, number, number];
 type Glyph = readonly [offset: number, width: number, height: number, left: number, top: number, advance: number];
@@ -44,7 +47,7 @@ export class Raster {
   }
 
   sprite(name: string, left: number, top: number, size: number, options: {
-    opacity?: number; disperse?: number; tint?: Color;
+    opacity?: number; disperse?: number; tint?: Color; gene?: GeneVariant; genePattern?: GenePattern;
   } = {}) {
     const sprite = botanicalSprites[name];
     if (!sprite) return;
@@ -54,6 +57,20 @@ export class Raster {
     const opacity = options.opacity ?? 1;
     const disperse = options.disperse ?? 0;
     const tint = options.tint;
+    const gene = options.gene;
+    const genePalettes = gene && !name.startsWith('reaction:') ? [true, false].map(pale => {
+      const key = name + ':' + gene + ':' + pale;
+      let palette = genePaletteCache.get(key);
+      if (!palette) {
+        palette = new Uint8Array(1024);
+        for (let index = 0; index < 256; index++) {
+          const [r, g, b] = geneTone(gene, [decoded[index * 4]!, decoded[index * 4 + 1]!, decoded[index * 4 + 2]!], pale);
+          palette.set([r, g, b, decoded[index * 4 + 3]!], index * 4);
+        }
+        genePaletteCache.set(key, palette);
+      }
+      return palette;
+    }) : undefined;
     const wedges = 13;
     const segments = Array.from({ length: wedges }, (_, index) => {
       const angle = (index + 0.5) * Math.PI * 2 / wedges;
@@ -66,7 +83,13 @@ export class Raster {
       if (!alpha) continue;
       const wedge = disperse ? Math.floor(Math.atan2(y - size * 0.48, x - size * 0.5) * wedges / (2 * Math.PI)) : 0;
       const [dx, dy] = disperse ? segments[(wedge + wedges) % wedges]! : [0, 0];
-      const red = decoded[offset]!, green = decoded[offset + 1]!, blue = decoded[offset + 2]!;
+      let red = decoded[offset]!, green = decoded[offset + 1]!, blue = decoded[offset + 2]!;
+      if (genePalettes) {
+        // Same pigment math as the mobile recipe transform and the web filter: foliage only, beneath overlays.
+        const pale = options.gene === 'ghost' || halfMoonPaleSide(options.genePattern ?? 0, x / size, y / size);
+        const toned = genePalettes[pale ? 0 : 1]!;
+        red = toned[offset]!; green = toned[offset + 1]!; blue = toned[offset + 2]!;
+      }
       this.blend(left + x + dx, top + y + dy, tint ? 0.7 * red + 0.3 * tint[0] : red,
         tint ? 0.7 * green + 0.3 * tint[1] : green, tint ? 0.7 * blue + 0.3 * tint[2] : blue, alpha);
     }

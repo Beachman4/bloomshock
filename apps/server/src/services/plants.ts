@@ -13,6 +13,7 @@ import type { AccountsRow, PlantsRow, Reader, RowPatch, Transaction, WeatherEpoc
 import { writeTelemetry } from '../telemetry.js';
 import { recordDare } from './challenges.js';
 import { collectDiscovery } from './discoveries.js';
+import { geneOf } from './genetics.js';
 import { presenceLeaseMs, presenceSince, wasOnline } from './presence.js';
 import { progressAccountIds, recordVoluntaryHold } from './progress.js';
 import { advanceRaids, lockRaidScope, noteBeacon, noteTimedBeacons, raidDeadline, settleFruitTerminal } from './raid-state.js';
@@ -40,6 +41,7 @@ export function plantFromRow(row: PlantsRow): Plant {
     weatherFrozen: row.state === 'COMMITTED' || row.weather_frozen,
     ...(row.cloak_until === null ? {} : { beaconCloakedUntilMs: row.cloak_until }),
     ...(terminal === undefined ? {} : { terminal }),
+    ...geneOf(row),
   };
 }
 
@@ -249,6 +251,10 @@ export async function persistStorm(tx: Transaction, deps: AppDeps, account: Acco
       }
     }
     const saved = await savePlant(tx, row, result.plant, {
+      // Provenance: the highest shatter odds this specimen has beaten (accepted or intercepted strikes).
+      ...(result.outcome !== 'shattered' ? {
+        peak_shatter_pp: Math.max(row.peak_shatter_pp ?? 0, Math.round(candidate.plan.shatterProbability * 100)),
+      } : {}),
       ...(result.outcome === 'accepted' ? { last_strike_at: atMs } : {}),
       ...(result.outcome === 'shattered' ? { terminal_at: atMs } : {}),
       ...(result.outcome === 'accepted' && result.plant.strikes.length >= RAID.lantern.beaconStacks &&
@@ -296,7 +302,8 @@ export async function persistStorm(tx: Transaction, deps: AppDeps, account: Acco
       const { plant, plan } = event.candidate;
       const cells = cellsByPlant.get(plant.id);
       if (cells && !before.has(plant.id)) before.set(plant.id, { plantId: plant.id, cells, artId: art(plant),
-        strikes: plant.strikes, shatterProbability: plan.shatterProbability, reactionClass: plan.reaction.class });
+        strikes: plant.strikes, shatterProbability: plan.shatterProbability, reactionClass: plan.reaction.class,
+        ...(plant.gene ? { gene: plant.gene } : {}), ...(plant.genePattern !== undefined ? { genePattern: plant.genePattern } : {}) });
     }
     const replay = { ...payload, preStormSnapshots: [...before.values()] };
     const previous = await tx.get('garden_replays', account.id);

@@ -2,13 +2,14 @@ import {
   buildDrawAtlasBatch, createBoardLayout,
   type BoardSize, type SlotAllocator,
 } from '@bloomshock/art-pipeline';
+import { geneArtKey, type GenePattern, type GeneVariant } from '@bloomshock/engine';
 import { artReactions, artRecipe, speciesArtId } from './species';
 import { bucketSize, type Breakage, type WeightBucket } from './breakage';
 import type { ConservatoryOccupant } from './types';
 import type { WingId } from './wing-ironwork';
 
 export interface SpriteSource { readonly id: string; readonly key: string; readonly artId: string; readonly reactions: ReturnType<typeof artReactions>;
-  readonly weightBucket?: WeightBucket }
+  readonly weightBucket?: WeightBucket; readonly gene?: GeneVariant | undefined; readonly genePattern?: GenePattern | undefined }
 
 export function spriteSources(occupants: readonly ConservatoryOccupant[]): readonly SpriteSource[] {
   return occupants.map(occupant => {
@@ -16,13 +17,19 @@ export function spriteSources(occupants: readonly ConservatoryOccupant[]): reado
       : speciesArtId(occupant.speciesId, occupant.rarity));
     const reactions = artReactions(occupant.reactions);
     const { weightBucket } = occupant;
-    return { id: occupant.id, artId, reactions, key: spriteKey(artId, reactions, weightBucket),
-      ...(weightBucket ? { weightBucket } : {}) };
+    // Support pieces never carry a gene; only flora foliage is pigmented.
+    const gene = occupant.supportKind ? undefined : occupant.gene;
+    return { id: occupant.id, artId, reactions, key: spriteKey(artId, reactions, weightBucket, gene, occupant.genePattern),
+      ...(weightBucket ? { weightBucket } : {}),
+      ...(gene ? { gene, ...(occupant.genePattern === undefined ? {} : { genePattern: occupant.genePattern }) } : {}) };
   });
 }
 
-export function spriteKey(artId: string, reactions: readonly string[], weightBucket: WeightBucket = 'under10'): string {
-  return [artId, ...reactions, ...(weightBucket === 'under10' ? [] : [weightBucket])].join('-');
+/** Bounded cache key: art × reactions × weight bucket × gene ('', hm0–hm3, gh). Fits the 16-slot atlas like any sprite. */
+export function spriteKey(artId: string, reactions: readonly string[], weightBucket: WeightBucket = 'under10',
+  gene?: GeneVariant | null, genePattern?: GenePattern | null): string {
+  const geneKey = geneArtKey(gene, genePattern);
+  return [artId, ...reactions, ...(weightBucket === 'under10' ? [] : [weightBucket]), ...(geneKey ? [geneKey] : [])].join('-');
 }
 
 export function pillarInset(width: number, archScale = 1) {

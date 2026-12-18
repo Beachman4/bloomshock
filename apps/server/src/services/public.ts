@@ -1,4 +1,4 @@
-import { REACTIONS, utcDay, WEATHER } from '@bloomshock/engine';
+import { isGenePattern, isGeneVariant, REACTIONS, utcDay, WEATHER } from '@bloomshock/engine';
 import { validateAnonymousWebEvent } from '@bloomshock/telemetry';
 import { HttpError } from '../errors.js';
 import { containsProfanity } from '../moderation/filter.js';
@@ -100,8 +100,10 @@ export function publicReplay(deps: AppDeps, code: string, viewerId?: string) {
     const reactions = Array.isArray(log.reactions) ? log.reactions.filter((value): value is string =>
       typeof value === 'string' && Object.hasOwn(REACTIONS, value)).slice(0, 5) : [];
     const ownerName = await publicHandle(tx, row.account_id, viewerId);
+    const gene = isGeneVariant(log.gene) ? log.gene : undefined;
     return {
       code, outcome: row.kind, speciesId, speciesName, ...(ownerName ? { ownerName } : {}),
+      ...(gene ? { gene, ...(gene === 'half_moon' ? { genePattern: isGenePattern(log.genePattern) ? log.genePattern : 0 } : {}) } : {}),
       ...(log.source === 'garden_storm' ? { source: 'garden_storm' as const } : {
         appraisal: safeNumber(log.appraisal) ? log.appraisal : 0,
         weightGrams: safeNumber(log.weightGrams) ? log.weightGrams : 0,
@@ -150,7 +152,7 @@ export function dareImage({ plantName, appraisal, shatterPercent }: ReturnType<t
     <text x="65" y="240" font-size="80" font-weight="bold">${name}</text>
     <text x="65" y="360" font-size="52">Value ${Number(appraisal).toLocaleString('en-US')}</text>
     <text x="670" y="360" font-size="52" fill="#ffb399">${Number(shatterPercent)}% shatter risk</text>
-    <text x="65" y="565" font-size="65" fill="#ffda88">Harvest or hold?</text>
+    <text x="65" y="565" font-size="65" fill="#ffda88">Survive or shatter?</text>
   </g></svg>`;
 }
 

@@ -7,7 +7,7 @@ export interface AtlasFrame {
 }
 
 ﻿import type { BoardSize, ReactionId, Rarity } from '@bloomshock/art-pipeline';
-import type { CascadeBeat, StormEvent, Weather, Wind } from '@bloomshock/engine';
+import type { CascadeBeat, GenePattern, GeneVariant, StormEvent, Weather, Wind } from '@bloomshock/engine';
 import type { Breakage, WeightBucket } from './breakage';
 import type { CompanionMood } from './companion';
 import type { WingId } from './wing-ironwork';
@@ -24,6 +24,9 @@ export interface ConservatoryOccupant {
   readonly kind?: 'flora' | 'titan' | SupportKind;
   readonly supportKind?: SupportKind;
   readonly weightBucket?: WeightBucket;
+  /** Genes / Variants pigment the foliage fill only, beneath veins and reaction overlays. */
+  readonly gene?: GeneVariant | undefined;
+  readonly genePattern?: GenePattern | undefined;
 }
 export interface CanvasStrike {
   readonly atMs: number;
@@ -37,6 +40,9 @@ export interface CanvasCascade {
   readonly frozen: readonly number[];
   readonly heartbeat: readonly number[];
   readonly total: number;
+  /** Ordered bed cells of the Living Weather Circuit, drawn as one continuous ricocheting bolt. */
+  readonly circuit?: readonly number[];
+  readonly chain?: number;
 }
 export interface CanvasDropPoint { readonly x: number; readonly y: number }
 export interface CanvasPop {

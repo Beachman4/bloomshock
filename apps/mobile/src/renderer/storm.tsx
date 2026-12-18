@@ -333,3 +333,61 @@ export function ThreatEdge({ layout, weather, wind }: { layout: BoardScene; weat
     <Path path={edge} color={color} strokeWidth={1.15} opacity={0.82} />
   </Group>;
 }
+
+/**
+ * Living Weather Circuit: one unmistakable continuous ricocheting bolt bed-to-bed through every conducted arc and
+ * Copper Reed redirect, with a sequential impact burst at each bed it passes. Presentation only.
+ */
+export function WeatherCircuit({ layout, cells, clock, reducedMotion }: {
+  layout: BoardScene; cells: readonly number[]; clock: SharedValue<number>; reducedMotion: boolean;
+}) {
+  const points = useMemo(() => cells.flatMap(cell => strikePoint(layout, cell) ?? []), [layout, cells]);
+  const key = points.map(point => point.x.toFixed(1) + ',' + point.y.toFixed(1)).join(';');
+  const frames = useMemo(() => Array.from({ length: 23 }, (_, frame) => {
+    let main = '';
+    let branches = '';
+    for (let index = 1; index < points.length; index++) {
+      const segment = arcPath(points[index - 1]!, points[index]!, frame * 7 + index * 13, 6);
+      main += index === 1 ? segment.main : segment.main.replace(/^M[^L]*/, '');
+      branches += segment.branches;
+    }
+    return { main: Skia.Path.MakeFromSVGString(main) ?? Skia.Path.Make(), branches: Skia.Path.MakeFromSVGString(branches) ?? Skia.Path.Make() };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [key]);
+  const travel = useSharedValue(reducedMotion ? 1 : 0);
+  useEffect(() => {
+    if (reducedMotion) return;
+    travel.value = 0;
+    travel.value = withTiming(1, { duration: 260 + 140 * points.length, easing: Easing.out(Easing.cubic) });
+    return () => cancelAnimation(travel);
+  }, [key, reducedMotion, travel, points.length]);
+  const frame = useDerivedValue(() => reducedMotion ? 3 : Math.floor(clock.value * 17) % frames.length);
+  const main = useDerivedValue(() => frames[frame.value]!.main);
+  const branches = useDerivedValue(() => frames[frame.value]!.branches);
+  const flicker = useDerivedValue(() => reducedMotion ? 0.9 : 0.72 + noise(Math.floor(clock.value * 29)) * 0.28);
+  if (points.length < 2) return null;
+  return <Group blendMode="plus">
+    <Group opacity={flicker} style="stroke" strokeCap="round" strokeJoin="round">
+      {arcInk.map(([part, color, strokeWidth, blur]) =>
+        <Path key={part + color} path={part === 'main' ? main : branches} color={color} strokeWidth={strokeWidth * 1.15}
+          start={0} end={travel}>
+          {blur > 0 && <BlurMask blur={blur} style="normal" />}
+        </Path>)}
+    </Group>
+    {points.map((point, index) => <CircuitBurst key={index} at={point} index={index} count={points.length} travel={travel} />)}
+  </Group>;
+}
+
+function CircuitBurst({ at, index, count, travel }: { at: Point; index: number; count: number; travel: SharedValue<number> }) {
+  // Each bed lights as the bolt reaches it, then rings outward.
+  const threshold = count <= 1 ? 0 : index / (count - 1);
+  const ring = useDerivedValue(() => Math.max(0, Math.min(1, (travel.value - threshold) * 4 + (travel.value >= 1 ? 1 : 0))));
+  const radius = useDerivedValue(() => 8 + ring.value * 22);
+  const opacity = useDerivedValue(() => travel.value + 0.001 >= threshold ? 0.95 - ring.value * 0.35 : 0);
+  return <Group opacity={opacity}>
+    <Circle cx={at.x} cy={at.y} r={radius} style="fill">
+      <RadialGradient c={vec(at.x, at.y)} r={30} colors={['#effcff', '#79cffa99', '#565fff00']} />
+    </Circle>
+    <Path path={impactStar(at)} color="#effcff" />
+  </Group>;
+}

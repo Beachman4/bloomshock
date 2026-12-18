@@ -7,6 +7,8 @@ export type ReactionId = 'conducted' | 'glasswort' | 'overload' | 'eclipse' | 'b
 export type ReactionClass = 'good' | 'neutral' | 'bad';
 export type PetRarity = 'common' | 'rare' | 'epic' | 'mythic';
 export type Rarity = PetRarity | 'prismatic';
+export type GeneVariant = 'half_moon' | 'ghost';
+export type GenePattern = 0 | 1 | 2 | 3;
 export type TerminalState = 'harvest' | 'shatter' | 'preserve' | 'graft';
 export type Currency = 'appraisal' | 'suncoins' | 'dewdrops' | 'legacy' | 'essence' | 'dust';
 export type CellId = number;
@@ -43,6 +45,8 @@ export interface Plant {
   readonly harvestDisabled?: boolean;
   readonly weatherFrozen?: boolean;
   readonly terminal?: TerminalState;
+  readonly gene?: GeneVariant;
+  readonly genePattern?: GenePattern;
 }
 
 export type BoardPiece =
@@ -92,6 +96,8 @@ export type StormSpecimenSnapshot = {
   readonly strikes: readonly StrikeWeather[];
   readonly shatterProbability?: number;
   readonly reactionClass?: ReactionClass;
+  readonly gene?: GeneVariant;
+  readonly genePattern?: GenePattern;
 };
 
 export type GardenStormPayload = {
@@ -113,7 +119,8 @@ export type GardenStormPayload = {
 
 export type ChallengePreview =
   | { readonly kind: 'hold'; readonly artId: SpeciesArtId; readonly bankSuncoins: number;
-      readonly shatterPercent: number; readonly weather: StrikeWeather }
+      readonly shatterPercent: number; readonly weather: StrikeWeather;
+      readonly gene?: GeneVariant; readonly genePattern?: GenePattern }
   | { readonly kind: 'ghost'; readonly archivedDay: number };
 
 /** Public readers receive only the preview. The committed result stays server-side until play. */

@@ -3,6 +3,7 @@ export * from './types.js';
 export * from './constants.js';
 export * from './prng.js';
 export * from './math.js';
+export * from './gene-art.js';
 export * from './gacha.js';
 export * from './ua.js';
 export * from './isolation.js';

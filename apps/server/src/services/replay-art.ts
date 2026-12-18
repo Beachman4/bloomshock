@@ -31,6 +31,7 @@ function drawFrame(timeline: ReplayTimeline, index: number, elapsed: number) {
   frame.rect(112, 778, 496, 2, brass);
   frame.rect(112, 1148, 496, 2, brass);
 
+  const gene = timeline.gene ? { gene: timeline.gene, ...(timeline.genePattern === undefined ? {} : { genePattern: timeline.genePattern }) } : {};
   const depth = previous.stacks + (state.stacks - previous.stacks) * Math.min(1, elapsed / 12);
   const size = Math.round(495 + 24 * depth);
   const left = Math.round((artWidth - size) / 2);
@@ -38,7 +39,7 @@ function drawFrame(timeline: ReplayTimeline, index: number, elapsed: number) {
   if (state.shattered) {
     const scatter = previous.shattered ? 17 : Math.min(17, elapsed);
     frame.sprite(timeline.artId, left, top, size, {
-      disperse: 4 + scatter * 4, opacity: 1 - scatter / 25, tint: [255, 124, 144],
+      disperse: 4 + scatter * 4, opacity: 1 - scatter / 25, tint: [255, 124, 144], ...gene,
     });
     for (let i = 0; i < 25; i++) {
       const angle = i * 2.4;
@@ -52,7 +53,7 @@ function drawFrame(timeline: ReplayTimeline, index: number, elapsed: number) {
     return frame.pixels;
   }
 
-  frame.sprite(timeline.artId, left, top, size, { ...(flash ? { tint } : {}) });
+  frame.sprite(timeline.artId, left, top, size, { ...(flash ? { tint } : {}), ...gene });
   const activeReaction = state.latest?.reaction;
   if (activeReaction) frame.sprite('reaction:' + activeReaction, left, top, size, {
     opacity: state.latest?.outcome === 'intercepted' ? 1 : 0.72,

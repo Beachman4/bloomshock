@@ -1,4 +1,5 @@
-import { REACTIONS, WEATHER, type ReactionId, type StrikeWeather, type Weather, type Wind } from '@bloomshock/engine';
+import { isGenePattern, isGeneVariant, REACTIONS, WEATHER, type GenePattern, type GeneVariant, type ReactionId, type StrikeWeather,
+  type Weather, type Wind } from '@bloomshock/engine';
 import { ApiClient, ApiError, ApiProtocolError, record, type ApiPath } from '../net/api';
 import { decodeCosmetics } from '../net/cosmetics';
 import type { GardenAction } from './local-garden';
@@ -60,6 +61,12 @@ function wind(value: unknown): Wind {
 }
 
 const rarities = ['common', 'rare', 'epic', 'mythic', 'prismatic'] as const;
+
+/** Optional gene fields. Unknown values are ignored so an older client never rejects a sync. */
+export function geneFields(data: Record<string, unknown>): { gene?: GeneVariant; genePattern?: GenePattern } {
+  if (!isGeneVariant(data.gene)) return {};
+  return { gene: data.gene, ...(data.gene === 'half_moon' ? { genePattern: isGenePattern(data.genePattern) ? data.genePattern : 0 } : {}) };
+}
 const provenances = ['ordinary', 'first_front', 'experiment'] as const;
 const kinds = ['flora', 'titan', 'mist_fern', 'copper_reed', 'canopy'] as const satisfies readonly SeedKind[];
 
@@ -83,6 +90,9 @@ function plant(value: unknown) {
     ...(data.escrowClaim == null ? {} : { escrowClaim: nonnegative(data.escrowClaim) }),
     ...(data.harvestSuncoins == null ? {} : { harvestSuncoins: nonnegative(data.harvestSuncoins) }),
     ...(data.harvestAppraisal == null ? {} : { harvestAppraisal: nonnegative(data.harvestAppraisal) }),
+    ...(typeof data.peakShatterPercent === 'number' ? { peakShatterPercent: nonnegative(data.peakShatterPercent) } : {}),
+    ...(data.geneIntro === true ? { geneIntro: true } : {}),
+    ...geneFields(data),
   };
 }
 
@@ -105,6 +115,7 @@ function seed(value: unknown): Seed {
     ...(data.growthOverrideMs == null ? {} : { growthOverrideMs: nonnegative(data.growthOverrideMs) }),
     ...(data.noFractureDrop == null ? {} : { noFractureDrop: boolean(data.noFractureDrop) }),
     ...(data.provenance == null ? {} : { provenance: member(data.provenance, provenances) }),
+    ...(data.mysteryBulb === true ? { mysteryBulb: true } : {}),
   };
 }
 
@@ -164,7 +175,12 @@ export function decodeSync(value: unknown) {
         strikes: array(item.strikes, strike), reactions: array(item.reactions, value => member(value, Object.keys(REACTIONS) as ReactionId[])),
         goodReactions: item.goodReactions == null ? null : nonnegative(item.goodReactions),
         provenance: member(item.provenance, ['earned', 'purchased', 'auction_purchase', 'exhibition', 'heirloom', 'ineligible']),
-        frame: item.frame == null ? null : string(item.frame), tradeable: boolean(item.tradeable), createdAtMs: nonnegative(item.createdAtMs) };
+        frame: item.frame == null ? null : string(item.frame), tradeable: boolean(item.tradeable), createdAtMs: nonnegative(item.createdAtMs),
+        ...geneFields(item),
+        peakShatterPercent: typeof item.peakShatterPercent === 'number' ? nonnegative(item.peakShatterPercent) : null,
+        stormsSurvived: typeof item.stormsSurvived === 'number' ? nonnegative(item.stormsSurvived) : null,
+        cultivatedBy: typeof item.cultivatedBy === 'string' && item.cultivatedBy ? item.cultivatedBy : null,
+        serial: typeof item.serial === 'number' ? nonnegative(item.serial) : null };
     }),
     hasOwnedTrophies: Object.hasOwn(data, 'ownedTrophies'),
     pendingAdCompensations: data.pendingAdCompensations === undefined ? [] : array(data.pendingAdCompensations, value => {

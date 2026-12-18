@@ -1,4 +1,4 @@
-import { AUCTION, listAuction, type AuctionState } from '@bloomshock/engine';
+import { AUCTION, isGenePattern, isGeneVariant, listAuction, type AuctionState, type GenePattern, type GeneVariant } from '@bloomshock/engine';
 import { array, boolean, integer, member, object, text } from '../net/decode-fields';
 import { decodeCosmetics } from '../net/cosmetics';
 
@@ -58,11 +58,57 @@ export function decodeAuction(value: unknown) {
     endAt: integer(data.endAt), status: member(data.status, ['open', 'unsold', 'sold', 'disputed'] as const) };
 }
 
+export type AuctionGeneFilter = 'all' | GeneVariant;
+export const auctionGeneFilters = [
+  { key: 'all', label: 'All' }, { key: 'half_moon', label: 'Half-Moon' }, { key: 'ghost', label: 'Ghost' },
+] as const satisfies readonly { key: AuctionGeneFilter; label: string }[];
+
+export function auctionBrowsePath(filter: AuctionGeneFilter) {
+  return filter === 'all' ? '/v1/auction' as const : `/v1/auction?gene=${filter}` as const;
+}
+
+/** Optional gene; unknown values are ignored so an older app keeps browsing. */
+function geneOf(data: Record<string, unknown>): { gene: GeneVariant | null; genePattern: GenePattern | null } {
+  const gene = isGeneVariant(data.gene) ? data.gene : null;
+  return { gene, genePattern: gene === 'half_moon' && isGenePattern(data.genePattern) ? data.genePattern : null };
+}
+
+const optionalCount = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+
+export function decodeProvenance(value: unknown) {
+  const data = object(value);
+  return {
+    ...geneOf(data),
+    weightGrams: optionalCount(data.weightGrams), stormsSurvived: optionalCount(data.stormsSurvived),
+    peakShatterPercent: optionalCount(data.peakShatterPercent),
+    cultivatedBy: typeof data.cultivatedBy === 'string' && data.cultivatedBy ? data.cultivatedBy : null,
+    recordedAtMs: optionalCount(data.recordedAtMs), serial: optionalCount(data.serial),
+  };
+}
+
 export function decodePublicAuction(value: unknown) {
   const data = object(value);
   const trophy = object(data.trophy);
   return { ...decodeAuction(data), sellerHandle: data.sellerHandle === null ? null : text(data.sellerHandle),
-    trophy: { speciesId: text(trophy.speciesId), appraisal: integer(trophy.appraisal), frame: trophy.frame === null ? null : text(trophy.frame) } };
+    trophy: { speciesId: text(trophy.speciesId), appraisal: integer(trophy.appraisal), frame: trophy.frame === null ? null : text(trophy.frame),
+      ...geneOf(trophy) },
+    provenance: data.provenance == null ? null : decodeProvenance(data.provenance) };
+}
+
+export type RoofBreakerBucket = 'kg50' | 'kg250';
+const roofBreaker = (value: unknown): RoofBreakerBucket | null => value === 'kg50' || value === 'kg250' ? value : null;
+export const roofBreakerLabel = (bucket: RoofBreakerBucket) => bucket === 'kg250' ? 'ROOF-BREAKER · 250 kg' : 'ROOF-BREAKER · 50 kg';
+
+export function decodeNeighbors(value: unknown) {
+  const data = object(value);
+  return {
+    roofBreakerBucket: roofBreaker(data.roofBreakerBucket),
+    neighbors: array(data.neighbors, item => {
+      const row = object(item);
+      return { handle: text(row.handle), group: member(row.group, ['row', 'guild'] as const), self: boolean(row.self),
+        roofBreakerBucket: roofBreaker(row.roofBreakerBucket) };
+    }),
+  };
 }
 
 export function decodeAuctionBrowse(value: unknown) {

@@ -81,7 +81,8 @@ export function specimenOccupants(
     });
     const reactions = [...new Set([...reactionsFromStrikes(plant.strikes), ...counted])];
     return [{ id: plant.plantId, cellId, speciesId: plant.speciesId, kind: plant.kind, rarity: plant.rarity, strikes: plant.strikes,
-      reactions, footprint: plant.kind === 'titan' ? 2 : 1, weightBucket: revealedBucket(plant.strikes.length, plant.weightGrams) }];
+      reactions, footprint: plant.kind === 'titan' ? 2 : 1, weightBucket: revealedBucket(plant.strikes.length, plant.weightGrams),
+      ...(plant.gene ? { gene: plant.gene, ...(plant.genePattern === undefined ? {} : { genePattern: plant.genePattern }) } : {}) }];
   });
 }
 
@@ -118,6 +119,8 @@ export function boardPlant(plant: PlantView, weightGrams: number): Plant {
     ...(plant.provenance === undefined ? {} : { provenance: plant.provenance }),
     overloadUsed: plant.strikes.some((weather, index) => matchReaction(plant.strikes[index - 1], weather, 0).id === 'overload'),
     harvestDisabled: plant.state === 'COMMITTED',
+    // Ghost fragility (+10 shatter points) must show up in every Hold/Harvest preview.
+    ...(plant.gene ? { gene: plant.gene, ...(plant.genePattern === undefined ? {} : { genePattern: plant.genePattern }) } : {}),
   };
 }
 
@@ -174,7 +177,7 @@ export function inspectValues(state: GardenStore, plant: PlantView, forecast: Re
     baseValue: item.baseValue, weightGrams: item.weightGrams, stacks: item.strikes.length, goodReactions: item.goodReactions,
     reaction: plan.reaction.class, raidProbability: 0, releasedTransfers: estimateBeforeDeductions ? 0 : item.releasedTransfers,
     escrowClaim: estimateBeforeDeductions ? 0 : item.escrowClaim ?? 0, glassShell: item.glassShell,
-    overload: plan.reaction.id === 'overload' && !item.overloadUsed,
+    overload: plan.reaction.id === 'overload' && !item.overloadUsed, gene: item.gene ?? null,
   })) : [];
   return { exact, weights, nowSuncoins, nowAppraisal, next, plan, values, repayment, estimateBeforeDeductions,
     authoritativeHarvest: plant.harvestSuncoins !== undefined,

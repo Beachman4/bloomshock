@@ -35,7 +35,7 @@ import { prepareStormImages, StormBoard, StormTray, useStormArtWarmup, weatherNa
 import {
   bedDecisionPreviews, beginPracticePlacement, chooseArchive, confirmedDailyShare, dailyShareCard, decodeArchived, decodeRankedStorm, decisionMs, effectiveThreats,
   finishPracticeResolution, forecastThreatSteps, placePractice, placementsFromBoard, nextTrayPiece, putPiece, reactionDisplay, restorePractice, revealPractice,
-  rankedPhase, runOutcome, scorePractice, skipEmptyPractice, startPracticeStorm, stormOutcome, stormTiming, tray, triggerPracticeStorm,
+  mysteryBulbTiers, rankedPhase, runOutcome, scorePractice, skipEmptyPractice, startPracticeStorm, stormOutcome, stormTiming, tray, triggerPracticeStorm,
   type ArchivedStorm, type RankedStormView, type StormResult,
 } from './controller';
 
@@ -707,8 +707,12 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
           ].map(tier => <View key={tier.name} style={styles.medalChip}>
             <Badge label={tier.name} tone={tier.tone} />
             <Body muted style={styles.medalSub}>{tier.par}</Body>
+            {mysteryBulbTiers[tier.name] && <Body style={styles.bulbSub} numberOfLines={2}>✦ {mysteryBulbTiers[tier.name]}</Body>}
           </View>)}
         </View>
+        <Body muted style={styles.medalSub}>
+          Silver or better on your ranked run earns one Mystery Bulb a day for your Conservatory. Ranked boards never carry genes.
+        </Body>
       </Surface>
       <View style={styles.section}>
         <Label>Ranked Daily Storm</Label>
@@ -918,6 +922,19 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
           </View>
           <Body muted>Harvest value {result.realizedAppraisal.toLocaleString()} <CurrencyGlyph kind="appraisal" /></Body>
         </Surface>
+        {result.mysteryBulb && <Surface tone="raised" style={styles.bulbCard}>
+          <View style={styles.bulbHead}>
+            <Icon name="gift" size={20} color={colors.gold} />
+            <Label style={styles.bulbTitle}>Mystery Bulb earned</Label>
+          </View>
+          <Body>{result.mysteryBulb.odds} · bound to you</Body>
+          <Body muted style={styles.medalSub}>
+            {result.mysteryBulb.redeemed ? 'Already planted. Watch it unfurl in your Conservatory.'
+              : 'It waits in your Conservatory Seed Tray, marked ✦ GENE. Plant it to see its gene unfurl.'}
+          </Body>
+          {!result.mysteryBulb.redeemed && <Button compact variant="secondary" icon="garden" label="Plant it in the Conservatory"
+            onPress={() => router.push('/')} />}
+        </Surface>}
         <View style={styles.forecast}>{forecast?.map((item, index) => {
           const mark = competitionResult?.marks[index] ?? stormOutcome(active?.storms[index]).mark;
           return <View key={index} style={styles.scoreStorm} accessible
@@ -999,6 +1016,10 @@ const styles = StyleSheet.create({
   medalRow: { flexDirection: 'row', gap: 6, justifyContent: 'space-between' },
   medalChip: { flex: 1, alignItems: 'center', gap: 3, paddingVertical: 6, borderRadius: 6, backgroundColor: colors.deep, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace },
   medalSub: { fontSize: 11 },
+  bulbSub: { fontSize: 10, lineHeight: 12, color: colors.gold, textAlign: 'center' },
+  bulbCard: { padding: 10, gap: 6, borderRadius: 8, borderWidth: 1, borderColor: colors.gold },
+  bulbHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  bulbTitle: { color: colors.gold },
   mark: { width: 24, height: 24, borderRadius: 6, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   neutralMark: { width: 9, height: 1, backgroundColor: colors.muted },
   resolved: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8 },

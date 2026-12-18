@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import {
-  advanceDailyStorm, completeDailyStorm, DAILY_STORM, dailyStormClientView, dailyStormDecisionScore, dailyStormForecast, dailyStormMedal,
+  GENES, advanceDailyStorm, completeDailyStorm, DAILY_STORM, dailyStormClientView, dailyStormDecisionScore, dailyStormForecast, dailyStormMedal,
   dailyStormPar, dailyStormPercentile, dailyStormShare, dailyStormTray, dailyStormWebDemo, dailyStormWebDemoDay,
   decideDailyStorm, EngineError, revealDailyStorm, submitDailyStormPlacement, updateDailyStormPlacement, utcDay,
 } from '@bloomshock/engine';
@@ -14,6 +14,7 @@ import type { AccountsRow, DailyStormAttemptsRow, DailyStormDaysRow, DailyStormL
 import { enumValues } from '../store/tables/definition.js';
 import { writeTelemetry } from '../telemetry.js';
 import { firstFrontActive } from './first-front.js';
+import { mysteryBulbGene, mysteryBulbSource } from './genetics.js';
 import { matchesSecret, publicHandle } from './moderation.js';
 import { seasonOneId } from './seasons.js';
 import { lockAccounts } from './wallet.js';
@@ -158,6 +159,7 @@ async function saveAttempt(tx: Transaction, deps: AppDeps, account: AccountsRow,
       committed_result: { score: completed.score, replayId: row.id },
     });
     patch.share_code = code;
+    if (state.mode === 'ranked') await awardMysteryBulb(tx, deps, account.id, medal, state.finishedAtMs);
     await writeTelemetry(tx, deps.ids, 'app', {
       account_id: account.id, cohort_id: account.cohort_id, ts_ms: state.finishedAtMs,
       config_version: deps.config.configVersion, tx_id: row.id, balance_delta: [],
@@ -165,6 +167,27 @@ async function saveAttempt(tx: Transaction, deps: AppDeps, account: AccountsRow,
     });
   }
   return tx.update('daily_storm_attempts', row.id, patch);
+}
+
+/** Silver and Gold guarantee a Half-Moon bulb; a Storm medal bulb carries an 80% Half-Moon / 20% Ghost gene. */
+export const MYSTERY_BULB_ODDS = {
+  Silver: 'Guaranteed Half-Moon', Gold: 'Guaranteed Half-Moon', Storm: '80% Half-Moon · 20% Ghost',
+} as const;
+
+export async function awardMysteryBulb(tx: Transaction, deps: AppDeps, accountId: string, medal: string, at: number) {
+  const tier = medal === 'Silver' ? 'silver' : medal === 'Gold' ? 'gold' : medal === 'Storm' ? 'storm' : null;
+  if (!tier) return null;
+  const day = utcDay(at);
+  const prior = await tx.find('seed_inventory', { account_id: accountId, source: mysteryBulbSource }, {
+    gt: { acquired_at: day * dayMs - 1 }, limit: GENES.mysteryBulb.dailyCap,
+  });
+  if (prior.length >= GENES.mysteryBulb.dailyCap) return null;
+  const { gene, gene_pattern } = mysteryBulbGene(deps, accountId, day, tier);
+  const rarity = tier === 'silver' ? 'common' : 'rare';
+  return tx.insert('seed_inventory', {
+    id: deps.ids.next(), account_id: accountId, species_id: `sp_${rarity}_0${1 + (day % 3)}`, rarity, kind: 'flora',
+    source: mysteryBulbSource, acquired_at: at, bound: true, no_fracture_drop: true, gene, gene_pattern,
+  });
 }
 
 async function advanceRanked(tx: Transaction, deps: AppDeps, account: AccountsRow, now: number, beforeDay: number) {
@@ -215,8 +238,14 @@ async function attemptView(tx: Reader, deps: AppDeps, day: DailyStormDaysRow, ro
     ? dailyStormShare(calendar.dayNumber, row.share_code, state.storms, row.score, par, {
       ...(scores ? { leaderboard: { utcDay: row.day, nowMs: now, entrantScores: scores } } : {}),
     }) : null;
+  const medal = row.score === null ? null : dailyStormMedal(row.score, par);
+  const bulb = row.ranked && row.finished_at !== null && medal && medal.medal in MYSTERY_BULB_ODDS
+    ? (await tx.find('seed_inventory', { account_id: row.account_id, source: mysteryBulbSource, acquired_at: row.finished_at }, { limit: 1 }))[0]
+    : undefined;
   const result = row.score === null ? null : {
-    score: row.score, par, ...dailyStormMedal(row.score, par),
+    score: row.score, par, ...medal!,
+    mysteryBulb: bulb ? { seedId: bulb.id, odds: MYSTERY_BULB_ODDS[medal!.medal as keyof typeof MYSTERY_BULB_ODDS],
+      redeemed: bulb.redeemed_at !== null } : null,
     realizedAppraisal: row.realized_appraisal,
     percentile: scores ? dailyStormPercentile(row.day, now, row.score, scores) : null,
     share: share ? share.slice(0, share.lastIndexOf(' ') + 1) + deps.config.publicBaseUrl + shareUrl : null,

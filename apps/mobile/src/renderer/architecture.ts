@@ -16,6 +16,9 @@ export function drawArchitecture(canvas: SkCanvas, width: number, height: number
     return art ? [{ art, cell: item.cell, mended: item.mended, scale: Math.max(1, layout.trays[item.cell]!.width * 0.013) }] : [];
   }).sort((a, b) => Number(b.mended) - Number(a.mended));
   const roofDamage = new Map(damage.filter(item => item.art.roof).map(item => [item.cell % layout.columns, item]));
+  // A popped pane only shows where no roof has burst in that column.
+  const paneDamage = new Map(damage.filter(item => item.art.pane && !item.mended && !roofDamage.has(item.cell % layout.columns))
+    .map(item => [item.cell % layout.columns, item]));
   const drawAt = (id: string, tx: number, ty: number, sx: number, sy = sx) => {
     canvas.save();
     canvas.translate(tx, ty);
@@ -75,6 +78,14 @@ export function drawArchitecture(canvas: SkCanvas, width: number, height: number
       aperture.dispose();
       path(edges, '#c2e3ee9c', scale * 0.68);
     }
+    for (const { art: { pane }, scale } of paneDamage.values()) {
+      if (!pane) continue;
+      // The empty glazing slot glows from the brass light below; the pane itself is gone.
+      path(pane.shard, '#0b1622', 0, [pane.y - 20, pane.y + 20, ['#2a2214', '#0b1622']]);
+      path(pane.shard, '#ffd98a55', scale * 2.6, undefined, scale * 1.2);
+      path(pane.shard, '#e2ab48', scale * 0.7);
+      oval(pane.x, pane.y, width * 0.07, height * 0.018, ['#ffd98a70', '#e9a04530', '#e9a04500']);
+    }
     if (layout.close) {
       oval(mx, lamp, 45, 52, ['#ffc874b0', '#e9a04527', '#e9a04500']);
       path(`M${mx} ${height * 0.07}V${lamp - 13}m-12 6 12-7 12 7-3 17h-18Z`, '#594437', 1.6);
@@ -117,6 +128,12 @@ export function drawArchitecture(canvas: SkCanvas, width: number, height: number
         if (depth) oval(tray.x + s / 2, tray.y + s * 0.54, s * 0.52, s * 0.36,
           [depth > 1 ? '#102c4160' : '#102c413e', '#102c4130', '#102c4100']);
       }
+    }
+    // Roof-Breaker: warm brass light bursts upward out of every bed a giant is still cracking.
+    for (const { art: { burst }, mended } of damage) {
+      if (mended) continue;
+      const alpha = (value: number) => Math.round(value * burst.strength * 255).toString(16).padStart(2, '0');
+      path(burst.path, '#ffffff', 0, [burst.top, burst.bottom, ['#ffe6a000', '#f6c66a' + alpha(0.22), '#e9a045' + alpha(0.42)]]);
     }
     const line = (data: string, mended: boolean, scale: number) => {
       if (mended) {

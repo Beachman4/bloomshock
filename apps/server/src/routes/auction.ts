@@ -29,7 +29,9 @@ export const auctionRoutes: RoutePlugin = async (app, { deps }) => {
     requireHandle(account);
     return settleDueListing(deps, request.body.auctionId, account.id);
   });
-  app.get('/v1/auction', async request => browseAuctions(deps, requireAuth(request)));
+  app.get<{ Querystring: { gene?: 'half_moon' | 'ghost' } }>('/v1/auction', { schema: {
+    querystring: { type: 'object', additionalProperties: false, properties: { gene: { enum: ['half_moon', 'ghost'] } } },
+  } }, async request => browseAuctions(deps, requireAuth(request), request.query.gene));
   app.get<{ Params: { id: string } }>('/v1/auction/:id', { schema: {
     params: { type: 'object', additionalProperties: false, required: ['id'], properties: { id } },
   } }, async request => auctionDetail(deps, requireAuth(request), request.params.id));

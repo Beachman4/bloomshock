@@ -30,7 +30,8 @@ function setup(result: Response | Error) {
 it('shows portrait media, honest rank and reactions, then falls back if loading the video fails', async () => {
   const fetch = setup(json(200, data));
   expect(await screen.findByRole('heading', { name: 'Pearlstorm' })).toBeTruthy();
-  const video = screen.getByLabelText('Pearlstorm replay') as HTMLVideoElement;
+  // Without a live poll for this link, the finished replay shows straight away.
+  const video = await screen.findByLabelText('Pearlstorm replay') as HTMLVideoElement;
   expect(video.width).toBe(720);
   expect(video.height).toBe(1280);
   expect(video.playsInline && video.controls).toBe(true);
@@ -53,6 +54,41 @@ it('shows portrait media, honest rank and reactions, then falls back if loading 
     expect.objectContaining({ ok: true, value: expect.objectContaining({ event: 'share_link_clicked', share_code: 'w42' }) }),
     expect.objectContaining({ ok: true, value: expect.objectContaining({ event: 'install_from_share', share_code: 'w42' }) }),
   ]);
+});
+
+it('gates a shared replay behind a free SURVIVE or SHATTER guess, then plays the strike with gene art', async () => {
+  vi.useFakeTimers();
+  const poll = { code: 'w42', source: 'replay', artId: 'rainspoon', plantName: 'Rainspoon', shatterPercent: 45, gene: 'half_moon',
+    genePattern: 3, surviveCount: 2, shatterCount: 1, totalVotes: 3, survivePct: 67, shatterPct: 33 };
+  const fetch = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path.includes('telemetry')) return json(200, {});
+    if (path.endsWith('/vote')) return json(200, { ...poll, prediction: 'survive', outcome: 'survive', correct: true, sameGuessPct: 75,
+      surviveCount: 3, totalVotes: 4, survivePct: 75, shatterPct: 25 });
+    if (path.includes('/poll/')) return json(200, poll);
+    void options;
+    return json(200, { ...data, speciesId: 'rainspoon', speciesName: 'Rainspoon', gene: 'half_moon', genePattern: 3 });
+  });
+  vi.stubGlobal('fetch', fetch);
+  render(<StrictMode><App path="/r/w42" /></StrictMode>);
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  expect(screen.getByRole('heading', { name: 'Rainspoon' })).toBeTruthy();
+  expect(screen.getByText('45%')).toBeTruthy();
+  expect(screen.getByText('HALF-MOON')).toBeTruthy();
+  // The outcome and the finished video stay hidden until the guess locks in.
+  expect(screen.queryByLabelText('Rainspoon replay')).toBeNull();
+  expect(screen.queryByText('Trophy value')).toBeNull();
+  expect(document.querySelector('[data-gene="half_moon-pale"]')?.getAttribute('clip-path')).toBe('url(#replay-gene-w42-clip)');
+  expect(document.querySelector('[data-gene="half_moon-deep"]')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'IT SURVIVES' }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  expect(fetch).toHaveBeenCalledWith('/v1/public/poll/w42/vote', expect.objectContaining({ method: 'POST' }));
+  expect(screen.getByLabelText('Rainspoon replay')).toBeTruthy();
+  await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
+  expect(screen.getByText('It survived!')).toBeTruthy();
+  expect(screen.getByText('75% guessed SURVIVE — you called it!')).toBeTruthy();
+  expect(screen.getByText('Trophy value')).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/\b(bet|wager)/i);
+  vi.useRealTimers();
 });
 
 it('matches engine canonicalArtIdV1 for numbered species IDs and special Titan IDs', () => {

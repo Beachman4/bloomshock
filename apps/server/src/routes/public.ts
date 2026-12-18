@@ -2,6 +2,7 @@ import { chooseDare } from '../services/challenges.js';
 import { darePng } from '../services/dare-image.js';
 import { dareImage, publicDaily, publicDare, publicProfile, publicReplay, publicSos, recordAccountDeletionRequest, recordWebTelemetry } from '../services/public.js';
 import type { AccountDeletionRequest } from '../services/public.js';
+import { getPoll, votePoll } from '../services/polls.js';
 import type { RoutePlugin } from './types.js';
 
 const code = { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' };
@@ -26,6 +27,18 @@ export const publicRoutes: RoutePlugin = async (app, { deps }) => {
   }, async (request, reply) => {
     reply.header('Cache-Control', 'private, no-store');
     return chooseDare(deps, request.params.code, request.body.choice,
+      request.body.anonWebId ?? JSON.stringify([request.ip, request.headers['user-agent']]), request.account?.id);
+  });
+  app.get<{ Params: Params }>('/v1/public/poll/:code', { schema: { params } }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    return getPoll(deps, request.params.code, request.account?.id);
+  });
+  app.post<{ Params: Params; Body: { predict: 'survive' | 'shatter'; anonWebId?: string } }>('/v1/public/poll/:code/vote', {
+    schema: { params, body: { type: 'object', additionalProperties: false, required: ['predict'],
+      properties: { predict: { enum: ['survive', 'shatter'] }, anonWebId: code } } },
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    return votePoll(deps, request.params.code, request.body.predict,
       request.body.anonWebId ?? JSON.stringify([request.ip, request.headers['user-agent']]), request.account?.id);
   });
   app.get<{ Params: Params }>('/v1/public/daily/:code', { schema: { params } }, async (request, reply) => {

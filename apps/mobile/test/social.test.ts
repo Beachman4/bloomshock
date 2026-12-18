@@ -40,7 +40,9 @@ describe('Auctions and referrals', () => {
   it('decodes anonymous auction listings and referral milestones', () => {
     const entry = { id: 'auction', trophyId: 'trophy', reserve: 100, price: 100, endAt: 5_000,
       status: 'open', sellerHandle: null, trophy: { speciesId: 'sp_common_01', appraisal: 500, frame: null } };
-    expect(decodeAuctionBrowse({ listings: [entry] })).toEqual([entry]);
+    // Listings from before the Genetics wave carry no gene or provenance; they decode to explicit nulls.
+    expect(decodeAuctionBrowse({ listings: [entry] })).toEqual([{ ...entry, trophy: { ...entry.trophy, gene: null, genePattern: null },
+      provenance: null }]);
     expect(() => decodeAuctionBrowse({ listings: [{ ...entry, price: -1 }] })).toThrow(ApiProtocolError);
     const progress = { seasonId: 'season', qualified: 1, day0Earned: false, day3Qualified: false,
       milestones: [{ count: 1, earned: true }, { count: 3, earned: false }, { count: 5, earned: false }] };

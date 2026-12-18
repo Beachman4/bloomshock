@@ -12,6 +12,8 @@ export interface JarOdds {
   readonly reactionId?: ReactionId | null;
   readonly reactionClass?: 'good' | 'neutral' | 'bad';
   readonly possibleRecipe?: boolean;
+  /** A Ghost plant: its +10 shatter points are already inside `shatterPercent`. */
+  readonly fragile?: boolean;
 }
 
 /**
@@ -36,6 +38,7 @@ export function jarOdds(board: Board, weather: StrikeWeather, wind: Wind, nowMs:
       reactionId: plan.reaction.id,
       reactionClass: plan.reaction.class,
       possibleRecipe: provenance === 'ordinary' && plan.reaction.class === 'good' && plant.strikes.length >= 2,
+      ...(plant.gene === 'ghost' ? { fragile: true } : {}),
     }];
   });
 }
@@ -49,14 +52,14 @@ export function oddsPops(odds: readonly JarOdds[]): readonly CanvasPop[] {
 }
 
 export function richOddsPops(odds: readonly JarOdds[]): readonly CanvasPop[] {
-  return odds.map(({ cell, shatterPercent, shellPercent, reactionId, reactionClass, possibleRecipe }) => {
+  return odds.map(({ cell, shatterPercent, shellPercent, reactionId, reactionClass, possibleRecipe, fragile }) => {
     const mult = reactionId && reactionId in REACTIONS && 'multiplier' in REACTIONS[reactionId]
       ? ` ×${(REACTIONS[reactionId] as { multiplier: number }).multiplier}` : '';
     const reactionText = reactionId ? `${displayName(reactionId).toUpperCase()}${mult}` : undefined;
     const text = possibleRecipe
       ? `✨ NEW #0001!`
       : shellPercent ? `🛡 SHELLED${reactionText ? ' · ' + reactionText : ''}`
-      : shatterPercent > 0 ? `⚠ ${shatterPercent}%${reactionText ? ' · ' + reactionText : ' SHATTER'}`
+      : shatterPercent > 0 ? `⚠ ${shatterPercent}%${fragile ? ' GHOST' : ''}${reactionText ? ' · ' + reactionText : ' SHATTER'}`
       : reactionText ?? 'SAFE';
     const tone = possibleRecipe ? 'gold'
       : shellPercent ? 'teal'
@@ -69,5 +72,6 @@ export function richOddsPops(odds: readonly JarOdds[]): readonly CanvasPop[] {
 /** One line for the rack, and the whole story for a screen reader. */
 export function oddsSummary(odds: readonly JarOdds[], bedName: (cell: number) => string): string {
   if (!odds.length) return 'This jar won’t strike anything right now.';
-  return odds.map(({ cell, shatterPercent, shellPercent }) => `${bedName(cell)} ${shellPercent ? 'shelled' : `${shatterPercent}%`}`).join(' · ');
+  return odds.map(({ cell, shatterPercent, shellPercent, fragile }) =>
+    `${bedName(cell)} ${shellPercent ? 'shelled' : `${shatterPercent}%${fragile ? ' (Ghost +10)' : ''}`}`).join(' · ');
 }

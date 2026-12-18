@@ -26,6 +26,13 @@ it('keeps free and max-spend account outcomes identical in all three ranked cont
         rarity: 'rare', kind: 'flora', source: 'tested_paid', acquired_at: now, purchased_entitlement: true });
       await tx.insert('trophies', { id: 'paid-specimen', account_id: paid.accountId, species_id: 'sp_mythic_01',
         appraisal: 1_000_000, provenance: 'purchased', ladder_eligible: false, created_at: now });
+      // Genes / Variants never reach ranked Contexts 1–3: a Ghost trophy, a Half-Moon bulb and a Ghost in the garden.
+      await tx.insert('trophies', { id: 'paid-ghost', account_id: paid.accountId, species_id: 'sp_epic_01', appraisal: 30_000,
+        base_appraisal: 10_000, gene: 'ghost', gene_source: 'roll', provenance: 'earned', created_at: now });
+      await tx.insert('seed_inventory', { id: 'paid-bulb', account_id: paid.accountId, species_id: 'sp_rare_01', rarity: 'rare',
+        kind: 'flora', source: 'daily_storm_mystery_bulb', acquired_at: now, bound: true, gene: 'half_moon', gene_pattern: 2 });
+      const [garden] = await tx.find('plants', { account_id: paid.accountId });
+      await tx.update('plants', garden!.id, { gene: 'ghost', gene_source: 'roll' });
       await tx.insert('entitlements', { id: 'paid-storm', account_id: paid.accountId, kind: 'guild_storm_cosmetic',
         item_id: 'permanent_monument', granted_at: now });
       await tx.insert('entitlements', { id: 'paid-legacy', account_id: paid.accountId, kind: 'legacy_crate',
@@ -44,7 +51,7 @@ it('keeps free and max-spend account outcomes identical in all three ranked cont
           inventory: (await tx.find('seed_inventory', { account_id: id })).map(seed => seed.id),
           paidPetStatsAndProcs: (await tx.find('pets', { account_id: id })).map(pet => pet.pet_id + ':' + pet.copies),
           specimens: (await tx.find('trophies', { account_id: id })).map(trophy => ({
-            specimenId: trophy.id, purchased: trophy.provenance === 'purchased',
+            specimenId: trophy.id, purchased: trophy.provenance === 'purchased', gene: trophy.gene, genePattern: trophy.gene_pattern,
           })),
           exhibitionRows: row.greenhouse_pass_until ? [['extra-plot-1'], ['extra-plot-2']] : [],
           bellJar: row.greenhouse_pass_until ? ['extra-bell-jar-slot'] : [],
@@ -56,6 +63,7 @@ it('keeps free and max-spend account outcomes identical in all three ranked cont
       return { free: await profile(free.accountId), paid: await profile(paid.accountId) };
     });
     expect(profiles.free.inventory).toHaveLength(0);
+    expect(profiles.paid.specimens.map(specimen => specimen.gene)).toContain('ghost');
     expect(profiles.paid.paidPetStatsAndProcs).toHaveLength(owned.length);
     expect(effectiveCompetitiveLoadout({ kind: 'open_exhibition' }, profiles.paid)).not.toEqual(
       effectiveCompetitiveLoadout({ kind: 'open_exhibition' }, profiles.free));
@@ -76,6 +84,7 @@ it('keeps free and max-spend account outcomes identical in all three ranked cont
       const response = await h.authed(player, { method: 'POST', url: '/v1/daily-storm/submit', payload: {} });
       expect(response.statusCode, response.body).toBe(200);
       const state = response.json<{ storms: unknown; board: unknown; result: { score: number }; phase: string }>();
+      expect(JSON.stringify([state.board, state.storms])).not.toMatch(/"gene(Pattern)?"|half_moon|ghost/);
       return JSON.stringify([state.board, state.storms, state.result.score, state.phase]);
     };
     expect(await outcome(free)).toBe(await outcome(paid));
@@ -123,7 +132,7 @@ it('keeps free and max-spend account outcomes identical in all three ranked cont
       { kind: 'guild_conservation_cup', virtualInventory: inventory },
     ] as const satisfies readonly RankedLoadoutContext[];
     for (const context of contexts) {
-      expect(specimenEligibility(context.kind, profiles.paid.specimens[0]!).eligible).toBe(false);
+      expect(specimenEligibility(context.kind, profiles.paid.specimens.find(specimen => specimen.purchased)!).eligible).toBe(false);
       const parity = compareCompetitiveParity(context, profiles.free, profiles.paid, placements,
         (loadout, actions) => {
           const eligibility = actions.map(action => loadout.pieces.some(piece => piece.virtualId === action.pieceId));

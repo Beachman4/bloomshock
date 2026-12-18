@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { recordWingMilestone } from '../conservatory/useWings';
@@ -13,13 +13,19 @@ import { displayName, speciesArtId } from '../renderer/species';
 import { TrophyCloche } from '../renderer/TrophyCloche';
 import { PeakShareButton } from '../share/PeakShareButton';
 import { colors, space } from '../theme';
-import { Badge, Body, Button, Icon, Label, Notice, OddsRow, Screen, Surface, Title, type IconName } from '../ui';
+import { Badge, Body, Button, Icon, Label, Notice, OddsRow, Screen, SegmentedTabs, Surface, Title, type IconName } from '../ui';
 import { emitMilestone } from '../ui/MilestoneBanner';
 import { emitRewardBurst } from '../ui/RewardBurst';
 import {
   decodeAlmanac, emptyAlmanac, families, familyNames, readAlmanac, readFinds, recipeStrikes, recipeTotal, saveAlmanac,
   type Discovery, type Find,
 } from './almanac';
+import { HerbariumPanel } from './HerbariumPanel';
+
+const almanacTabs = [
+  { key: 'recipes', label: 'Recipes', icon: 'star' },
+  { key: 'genetics', label: 'Genetics', icon: 'leaf' },
+] as const;
 
 const familyIcon: Record<string, IconName> = {
   Conducted: 'lightning',
@@ -63,6 +69,8 @@ function DiscoveryCard({ discovery, find }: { readonly discovery: Discovery; rea
 
 export default function AlmanacScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [section, setSection] = useState<'recipes' | 'genetics'>(params.tab === 'genetics' ? 'genetics' : 'recipes');
   const mode = useGarden(state => state.mode);
   const connection = useGarden(state => state.connection);
   const accountId = useGarden(state => state.server?.accountId);
@@ -124,6 +132,8 @@ export default function AlmanacScreen() {
       <Title>Almanac</Title>
       <Badge label={`${almanac.discoveries.length} / ${recipeTotal}`} tone="gold" />
     </View>
+    <SegmentedTabs items={almanacTabs} value={section} onChange={setSection} />
+    {section === 'genetics' ? <HerbariumPanel /> : <>
     <Body muted style={styles.small}>The first gardener worldwide to finish a storm recipe claims permanent serial #0001.</Body>
 
     {/* Milestone Chests Track (5 / 15 / 25 / 40) — Item 26 */}
@@ -195,6 +205,7 @@ export default function AlmanacScreen() {
     {!!answered.length && <>
       <Label>Your dares</Label>
       {answered.map(dare => <OddsRow key={dare.code} label={`${dare.plantName} · ${dare.shatterPercent}% shatter`} value={dareFeedback(dare)!} />)}
+    </>}
     </>}
   </Screen>;
 }

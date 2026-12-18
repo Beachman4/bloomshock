@@ -15,6 +15,7 @@ import type { AppDeps } from '../runtime.js';
 import type { AccountsRow, Json, NpcRaidSessionsRow, PlantsRow, Reader, SosTokensRow, Transaction } from '../store/index.js';
 import { writeTelemetry } from '../telemetry.js';
 import { linkedAccounts } from './accounts.js';
+import { roofBreakerBucket } from './genetics.js';
 import { isBlocked, publicHandle } from './moderation.js';
 import { loadBoard, resolveDueWeather } from './plants.js';
 import {
@@ -425,7 +426,8 @@ async function eligibleTargets(tx: Reader, deps: AppDeps, actor: AccountsRow, in
     const slice = await loadRaidSlice(tx, deps, [actor.id, row.id], [plant.id], now);
     try {
       lockRaid(slice, { id: 'preview', attacker: actor.id, fruitId: plant.id, now, clock: beaconClock(row), randomMatch: true, trapSlot: 0 });
-      out.push({ plantId: plant.id, speciesId: plant.species_id, stacks: plant.strikes.length, handle });
+      out.push({ plantId: plant.id, speciesId: plant.species_id, stacks: plant.strikes.length, handle,
+        roofBreakerBucket: await roofBreakerBucket(tx, row.id) });
     } catch (error) {
       if (!(error instanceof EngineError) || error.code !== 'INVALID_RAID_TRANSITION') throw error;
     }

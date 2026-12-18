@@ -1,5 +1,5 @@
-import { canonicalArtIdV1, isFlora, plantAppraisal, type GardenStormPayload, type Plant, type ReactionClass,
-  type ReactionId, type SpeciesArtId, type StrikeWeather, type Weather } from '@bloomshock/engine';
+import { canonicalArtIdV1, isFlora, isGenePattern, isGeneVariant, plantAppraisal, type GardenStormPayload, type GenePattern,
+  type GeneVariant, type Plant, type ReactionClass, type ReactionId, type SpeciesArtId, type StrikeWeather, type Weather } from '@bloomshock/engine';
 import { containsProfanity } from '../moderation/filter.js';
 import { decodeStrikeLog, replayStrikeLog } from './replay-log.js';
 
@@ -14,13 +14,22 @@ export type ReplayTimeline = {
   states: readonly { appraisal?: number; weightGrams?: number; revealedGain?: number; stacks: number;
     reactions: readonly ReactionId[]; shattered: boolean; latest?: Resolution }[];
   artId: SpeciesArtId;
+  /** Gene pigment for the featured specimen (Half-Moon or Ghost), rendered identically to mobile and web. */
+  gene?: GeneVariant;
+  genePattern?: GenePattern;
   speciesName: string;
   durationMs: number;
   frames: number;
   kind: 'shatter' | 'harvest';
   eventLog: { speciesId: string; speciesName: string; appraisal?: number; weightGrams?: number;
-    strikes: StrikeWeather[]; reactions: ReactionId[]; source?: 'garden_storm' };
+    strikes: StrikeWeather[]; reactions: ReactionId[]; source?: 'garden_storm'; gene?: GeneVariant; genePattern?: GenePattern };
 };
+
+function geneFields(source: { gene?: unknown; genePattern?: unknown } | undefined) {
+  if (!source || !isGeneVariant(source.gene)) return {};
+  const pattern = source.gene === 'half_moon' ? (isGenePattern(source.genePattern) ? source.genePattern : 0) : undefined;
+  return { gene: source.gene, ...(pattern === undefined ? {} : { genePattern: pattern }) };
+}
 
 function displayName(speciesId: string) {
   return speciesId.replaceAll('_', ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase());
@@ -80,10 +89,11 @@ export function replayTimeline(encoded: string) {
     states.push(snapshot(plant, [...reactions], shattered, latest));
   }
   const final = states.at(-1)!;
-  return { cues, states, artId, speciesName, durationMs, frames: durationMs * replayFps / 1000,
+  const genes = geneFields(initial);
+  return { cues, states, artId, speciesName, durationMs, frames: durationMs * replayFps / 1000, ...genes,
     kind: final.shattered ? 'shatter' as const : 'harvest' as const,
     eventLog: { speciesId, speciesName, appraisal: final.appraisal, weightGrams: final.weightGrams,
-      strikes: cues.map(cue => cue.weather).filter(weather => weather !== 'clear'), reactions: [...final.reactions] },
+      strikes: cues.map(cue => cue.weather).filter(weather => weather !== 'clear'), reactions: [...final.reactions], ...genes },
   };
 }
 
@@ -110,14 +120,16 @@ export function exportReplayTimeline(encoded: string): ReplayTimeline {
   const reactions = impact.reaction ? [impact.reaction] : [];
   const durationMs = 6000;
   const cue = { frame: Math.round(720 * replayFps / 1000), weather: impact.weather };
+  const genes = geneFields(specimen);
   return {
-    cues: [cue], artId, speciesName, durationMs, frames: durationMs * replayFps / 1000,
+    cues: [cue], artId, speciesName, durationMs, frames: durationMs * replayFps / 1000, ...genes,
     states: [
       { stacks, reactions: [], shattered: false },
       { stacks: stacks + Number(impact.outcome === 'accepted'), reactions, shattered, latest: impact,
         ...(impact.revealedGain === undefined ? {} : { revealedGain: impact.revealedGain }) },
     ],
     kind: shattered ? 'shatter' : 'harvest',
-    eventLog: { speciesId: specimen?.artId ?? 'specimen', speciesName, strikes: [impact.weather], reactions, source: 'garden_storm' },
+    eventLog: { speciesId: specimen?.artId ?? 'specimen', speciesName, strikes: [impact.weather], reactions, source: 'garden_storm',
+      ...genes },
   };
 }

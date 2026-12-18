@@ -42,7 +42,14 @@ export interface StormResult {
   percentile: number | null;
   share: string | null;
   shareCode?: string | null;
+  /** Silver or better on a ranked run: one bound gene bulb a day for the Conservatory, never for ranked play. */
+  mysteryBulb?: { seedId: string; odds: string; redeemed: boolean } | null;
 }
+
+/** Medal rewards shown before a run. Ranked runs themselves never see genes. */
+export const mysteryBulbTiers: Readonly<Record<string, string>> = {
+  Silver: 'Half-Moon bulb', Gold: 'Half-Moon bulb', Storm: '80/20 Half-Moon · Ghost',
+};
 
 export function confirmedDailyShare(platform: string, action: string) {
   return platform === 'ios' && action === 'sharedAction';

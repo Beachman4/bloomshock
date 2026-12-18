@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { applyStrike, CURRENCIES, dailyStormBoard, isFlora, planStrike, plantAppraisal, REACTIONS,
   type ReactionId, type StrikeWeather } from '@bloomshock/engine';
-import { getReplay, safeMediaUrl, type ReplayView } from './api';
+import { getPoll, getReplay, safeMediaUrl, type ReplayView } from './api';
 import { art, label, reactionLabel, specimenArt } from './art';
+import { SurviveOrShatter, type Round } from './dare';
+import { GeneBadge, GeneSvgImage } from './gene-art';
 import { installLink } from './links';
 import { emit, useOpenEvent } from './telemetry';
 import { Arch, Header, NotFound, PageMessage } from './ui';
@@ -33,12 +35,18 @@ const weatherTrace: Record<StrikeWeather, string> = {
   aurora: 'M100 450q110-146 241-76t278-74M111 469q110-146 241-76t268-61',
 };
 const clipMs = 7_000;
-function Preview({ replay }: { replay: ReplayView }) {
+function Preview({ replay, playKey = 0, conceal = false }: { replay: ReplayView; playKey?: number; conceal?: boolean }) {
   const motion = '(prefers-reduced-motion: reduce)';
   const [reduced, setReduced] = useState(() => matchMedia(motion).matches);
   const [start, setStart] = useState<number>();
   const [step, setStep] = useState(-1);
   const stages = replay.strikes.length;
+
+  useEffect(() => {
+    if (!playKey) return;
+    setStep(-1);
+    setStart(performance.now());
+  }, [playKey]);
 
   useEffect(() => {
     const query = matchMedia(motion);
@@ -66,7 +74,8 @@ function Preview({ replay }: { replay: ReplayView }) {
   }, [stages, start]);
 
   const playing = start !== undefined && !reduced;
-  const frame = playing ? step : stages;
+  // Before a guess locks in, hold on the trembling specimen just ahead of its final strike.
+  const frame = playing ? step : conceal ? Math.max(-1, stages - 1) : stages;
   const strike = replay.strikes[frame];
   const final = frame >= stages;
   const overlay = final ? replay.reactions.at(-1) : replay.reactions.find(id =>
@@ -84,8 +93,10 @@ function Preview({ replay }: { replay: ReplayView }) {
         fill="none" stroke="#80673f" strokeWidth="2" />
       <circle cx="360" cy="600" r="235" stroke="#80673f" strokeWidth="2" strokeDasharray="3 13" fill="none" />
       <path d="M360 276V956M92 600H628M195 1004H525" stroke="#5c5748" strokeWidth="2" />
-      <g key={frame} className={playing && frame >= 0 ? (final && replay.outcome === 'shatter' ? 'preview-shatter' : 'preview-strike') : ''}>
-        <image href={specimenArt(replay.speciesId)} x="-30" y="208" width="780" height="780" />
+      <g key={frame} className={playing && frame >= 0 ? (final && replay.outcome === 'shatter' ? 'preview-shatter' : 'preview-strike')
+        : conceal ? 'preview-tremble' : ''}>
+        <GeneSvgImage id={'replay-gene-' + replay.code} href={specimenArt(replay.speciesId)} gene={replay.gene}
+          pattern={replay.genePattern} x={-30} y={208} size={780} />
         {overlay && <image href={art(overlay)} x="102" y="320" width="510" height="510" opacity={final ? '.45' : '.75'} />}
       </g>
       {strike && <path key={strike} className="preview-flash" d={weatherTrace[strike]}
@@ -102,19 +113,43 @@ function Preview({ replay }: { replay: ReplayView }) {
   </div>;
 }
 
-function ReplayMedia({ data }: { data: ReplayView }) {
+function ReplayMedia({ data, playKey = 0, conceal = false }: { data: ReplayView; playKey?: number; conceal?: boolean }) {
   const [failed, setFailed] = useState(false);
+  const player = useRef<HTMLVideoElement>(null);
   const video = safeMediaUrl(data.videoUrl);
-  return video && !failed
-    ? <video width="720" height="1280" playsInline controls preload="metadata" poster={safeMediaUrl(data.posterUrl)}
+  useEffect(() => {
+    if (!playKey || !player.current) return;
+    player.current.currentTime = 0;
+    void player.current.play?.()?.catch(() => undefined);
+  }, [playKey]);
+  // A hidden outcome cannot show the finished video poster; the animated preview holds the pre-strike frame.
+  return video && !failed && !conceal
+    ? <video ref={player} width="720" height="1280" playsInline controls preload="metadata" poster={safeMediaUrl(data.posterUrl)}
       src={video} onError={() => setFailed(true)} aria-label={data.speciesName + ' replay'} />
-    : <Preview replay={data} />;
+    : <Preview replay={data} playKey={playKey} conceal={conceal} />;
+}
+
+/** Friends lock in a free SURVIVE or SHATTER guess before the strike replay resolves. */
+function ReplayPoll({ code, onReplay, onResolved }: { code: string; onReplay: () => void; onResolved: () => void }) {
+  const [round, setRound] = useState<Round | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    void getPoll(code, controller.signal).then(answer => {
+      if (!controller.signal.aborted) setRound(answer.kind === 'ok' ? { poll: answer.data } : null);
+    });
+    return () => controller.abort();
+  }, [code]);
+  useEffect(() => { if (round === null) onResolved(); }, [round]);
+  if (!round) return null;
+  return <SurviveOrShatter round={round} onReplay={onReplay} onResolved={onResolved} />;
 }
 
 type State = { data: ReplayView; example: boolean } | 'loading' | 'missing';
 
 export function Replay({ code }: { code: string }) {
   useOpenEvent('replay', code);
+  const [playKey, setPlayKey] = useState(0);
+  const [revealed, setRevealed] = useState(false);
   const [state, setState] = useState<State>(code === 'sample' ? { data: sample(code), example: true } : 'loading');
   useEffect(() => {
     if (code === 'sample') return;
@@ -131,18 +166,22 @@ export function Replay({ code }: { code: string }) {
   if (state === 'missing') return <NotFound title="Replay not found" />;
 
   const { data } = state;
+  const polled = !state.example && (data.outcome === 'harvest' || data.outcome === 'shatter');
+  const conceal = polled && !revealed;
   return <><Header /><main className="wrap replay-layout">
-    <div className="replay-stage"><Arch><ReplayMedia key={data.code} data={data} /></Arch></div>
+    <div className="replay-stage"><Arch><ReplayMedia key={data.code} data={data} playKey={playKey} conceal={conceal && !playKey} /></Arch></div>
     <section className="replay-copy">
       <p className="kicker">{state.example ? 'Sample specimen' : 'Specimen replay'}</p>
       <h1>{data.speciesName}</h1>
       {data.ownerName && <p>Grown by {data.ownerName}</p>}
-      <dl className="measurements">
+      {!polled && <GeneBadge gene={data.gene} />}
+      {polled && <ReplayPoll code={data.code} onReplay={() => setPlayKey(key => key + 1)} onResolved={() => setRevealed(true)} />}
+      {!conceal && <dl className="measurements">
         {data.appraisal !== undefined && <div><dt>Trophy value</dt><dd>{CURRENCIES.appraisal.glyph} {data.appraisal.toLocaleString('en-US')}</dd></div>}
         {data.weightGrams !== undefined && <div><dt>Weight</dt><dd>{(data.weightGrams / 1_000).toLocaleString('en-US', { maximumFractionDigits: 3 })} kg</dd></div>}
         <div><dt>Rank</dt><dd>{data.rank ? '#' + data.rank.position + ' of ' + data.rank.entrants.toLocaleString('en-US') : 'Not ranked'}</dd>
           {data.rank && <small>{data.rank.scope}</small>}</div>
-      </dl>
+      </dl>}
       {data.reactions.length > 0 && <ul className="reaction-list" aria-label="Reactions">
         {data.reactions.map((id, i) => <li key={id + i}><span aria-hidden="true">✧</span> {reactionLabel(id)}</li>)}
       </ul>}

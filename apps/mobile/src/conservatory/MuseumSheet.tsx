@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { readAlmanac, readFinds, recipeTotal, trophySerials } from '../almanac/almanac';
+import { HerbariumPanel } from '../almanac/HerbariumPanel';
 import { api, useGarden } from '../game/native-store';
 import { selectOffline } from '../game/store';
 import { storage } from '../platform/native-storage';
@@ -14,6 +15,8 @@ import { decodeLatestReplay } from '../replay/latest';
 import { selectOwnedTrophies, speciesRarity } from '../social/trophies';
 import { colors, space } from '../theme';
 import { Badge, Body, Button, Currency, Icon, Label, Notice, SegmentedTabs, Sheet, Surface } from '../ui';
+import { GeneBadge } from '../ui/GeneBadge';
+import { ProvenanceCard } from '../ui/ProvenanceCard';
 import { useReducedMotion } from './preferences';
 import { WingDetails } from './WingDetails';
 
@@ -22,6 +25,7 @@ const museumTabs = [
   { key: 'almanac', label: 'Almanac', icon: 'star' },
   { key: 'wings', label: 'Wings', icon: 'leaf' },
   { key: 'replays', label: 'Replays', icon: 'replay' },
+  { key: 'herbarium', label: 'Genes', icon: 'leaf' },
 ] as const;
 
 type MuseumTab = typeof museumTabs[number]['key'];
@@ -40,7 +44,8 @@ export function MuseumSheet({ visible, initialTab = 'dome', cosmeticsAccount, on
   const account = !offline && state.connection === 'online' ? state.server?.accountId : undefined;
   const [tab, setTab] = useState<MuseumTab>(initialTab);
   const owned = selectOwnedTrophies(state);
-  const hero = owned.find(item => item.mark === 'heirloom') ?? owned[0];
+  const [focus, setFocus] = useState<string>();
+  const hero = owned.find(item => item.id === focus) ?? owned.find(item => item.mark === 'heirloom') ?? owned[0];
   const rest = owned.filter(item => item !== hero);
   const serials = useMemo(() => trophySerials(account ? readFinds(storage, account) : []), [account, state.server?.snapshot.cursor]);
   const almanac = useMemo(() => account ? readAlmanac(storage, account) : undefined, [account, state.server?.snapshot.cursor]);
@@ -59,21 +64,33 @@ export function MuseumSheet({ visible, initialTab = 'dome', cosmeticsAccount, on
     {tab === 'dome' && <>
       {hero ? <Surface tone="raised" style={styles.heroCard}>
         <TrophyCloche artId={hero.speciesId ? speciesArtId(hero.speciesId, hero.rarity ?? speciesRarity(hero.speciesId)) : ''}
-          size={172} lit serial={serials.get(hero.id)} />
+          size={172} lit serial={serials.get(hero.id)} gene={hero.gene} genePattern={hero.genePattern}
+          rarity={hero.rarity ?? (hero.speciesId ? speciesRarity(hero.speciesId) : null)} />
+        <GeneBadge gene={hero.gene} latin />
         <Badge label={hero.mark === 'heirloom' ? 'Heirloom · Forever Yours' : displayName(hero.mark)} tone="gold" />
         <Body style={styles.heroName}>
           {hero.mark === 'heirloom' ? 'Starfruit Heirloom' : hero.speciesId ? displayName(speciesArtId(hero.speciesId, hero.rarity ?? speciesRarity(hero.speciesId))) : 'Specimen'}
         </Body>
         <Currency kind="appraisal" amount={hero.appraisal} />
+        {hero.createdAtMs !== undefined && hero.speciesId && <ProvenanceCard card={{
+          species: displayName(speciesArtId(hero.speciesId, hero.rarity ?? speciesRarity(hero.speciesId))), gene: hero.gene,
+          weightGrams: hero.weightGrams, stormsSurvived: hero.stormsSurvived, peakShatterPercent: hero.peakShatterPercent,
+          cultivatedBy: hero.cultivatedBy, recordedAtMs: hero.createdAtMs, serial: hero.serial,
+        }} />}
       </Surface> : <Notice>Preserve a prized plant from your Conservatory to display it under glass.</Notice>}
       {rest.length > 0 && <View style={styles.grid}>
         {rest.map(item => {
           const art = item.speciesId ? speciesArtId(item.speciesId, item.rarity ?? speciesRarity(item.speciesId)) : '';
-          return <Surface key={item.id} tone="raised" style={styles.trophyTile}>
-            <TrophyCloche artId={art} size={74} lit serial={serials.get(item.id)} />
-            <Body numberOfLines={1} style={styles.small}>{art ? displayName(art) : 'Specimen'}</Body>
-            <Currency kind="appraisal" amount={item.appraisal} />
-          </Surface>;
+          return <Pressable key={item.id} style={styles.tilePress} accessibilityRole="button"
+            accessibilityLabel={`Show provenance for ${art ? displayName(art) : 'specimen'}`} onPress={() => setFocus(item.id)}>
+            <Surface tone="raised" style={styles.trophyTile}>
+              <TrophyCloche artId={art} size={74} lit serial={serials.get(item.id)} gene={item.gene} genePattern={item.genePattern}
+                rarity={item.rarity ?? (item.speciesId ? speciesRarity(item.speciesId) : null)} />
+              <GeneBadge gene={item.gene} compact />
+              <Body numberOfLines={1} style={styles.small}>{art ? displayName(art) : 'Specimen'}</Body>
+              <Currency kind="appraisal" amount={item.appraisal} />
+            </Surface>
+          </Pressable>;
         })}
       </View>}
     </>}
@@ -96,6 +113,12 @@ export function MuseumSheet({ visible, initialTab = 'dome', cosmeticsAccount, on
 
     {tab === 'wings' && <WingDetails account={cosmeticsAccount} />}
 
+    {tab === 'herbarium' && <>
+      <HerbariumPanel compact />
+      <Button label="Open Full Herbarium" icon="leaf" variant="secondary"
+        onPress={() => { onClose(); router.push({ pathname: '/almanac', params: { tab: 'genetics' } }); }} />
+    </>}
+
     {tab === 'replays' && (offline
       ? (state.demo.replayLog
         ? <ReplayPlayer encoded={state.demo.replayLog} width={playerWidth} height={playerHeight} reducedMotion={reducedMotion} />
@@ -114,7 +137,8 @@ const styles = StyleSheet.create({
   heroCard: { padding: space.md, alignItems: 'center', gap: 6, borderWidth: 1, borderColor: colors.brass, borderRadius: 10 },
   heroName: { fontSize: 20, color: colors.gold, textAlign: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  trophyTile: { width: '48%', padding: space.sm, alignItems: 'center', gap: 4, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace },
+  tilePress: { width: '48%' },
+  trophyTile: { width: '100%', padding: space.sm, alignItems: 'center', gap: 4, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace },
   almanacCard: { padding: space.md, gap: space.sm, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.brass },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   flex: { flex: 1, minWidth: 0 },

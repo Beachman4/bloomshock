@@ -10,7 +10,7 @@ import { ResolveBurst, ResolveStamp } from './ResolveFeedback';
 import { resolveMarks, stampPositions } from './resolve-feedback';
 import { roofRain, type Breakage } from './breakage';
 import { AtmosphereBoundary, CascadeFlash, ElectricArc, FailedBolt, FrostRime, FrozenCracks, Heartbeat, Impact, LightningContact,
-  LightningGlass, RoofRain, StormAtmosphere, ThreatEdge } from './storm';
+  LightningGlass, RoofRain, StormAtmosphere, ThreatEdge, WeatherCircuit } from './storm';
 import { bedPoint, captureShatterOrigins, conduction, elapsedImpactMs, lightningEnergy, occupiedShatterOrigins, strikeCoordinates,
   strikePoint, type ShatterOrigin } from './storm-geometry';
 import { rasterBoard, STAGE_ART_TIMEOUT_MS, useArchitectureImage, useSkiaArchitecture, useStageArchitecture } from './board-image';
@@ -162,7 +162,7 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
   const { image: architecture, cacheHit, rejectImage } = useArchitectureImage(boardSize, width, height, architectureLayout,
     active && !memoryArchitecture);
   const stageArchitecture = useStageArchitecture(width, height, architectureLayout, active && memoryArchitecture);
-  const hasBundledPlants = bundledBoardArt && sources.every(source => dailySpecimenImages[source.artId] && !source.reactions.length);
+  const hasBundledPlants = bundledBoardArt && sources.every(source => dailySpecimenImages[source.artId] && !source.reactions.length && !source.gene);
   const plantKey = sources.length && !hasBundledPlants ? 'board:' + JSON.stringify([width, height,
     layout.occupants.map(plant => [plant.id, plant.spriteRect, plant.depth]), sources.map(source => source.key)]) : '';
   const requestPlants = useCallback(async () => {
@@ -475,6 +475,8 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
         {openRoof !== '' && stage >= 1 && <AtmosphereBoundary>
           <RoofRain column={openRoof} wind={wind} width={width} height={height} clock={clock} reducedMotion={reducedMotion} />
         </AtmosphereBoundary>}
+        {(cascade?.circuit?.length ?? 0) >= 2 && <WeatherCircuit layout={layout} cells={cascade!.circuit!} clock={clock}
+          reducedMotion={reducedMotion} />}
         {!reducedMotion && !!cascade?.heartbeat.length && <Heartbeat layout={layout} cells={cascade.heartbeat} width={width} height={height} />}
         {!reducedMotion && cascade?.frozen.map(cell => <FrozenCracks key={cell} layout={layout} cell={cell} />)}
         {!reducedMotion && stamps.length <= 4 && stamps.map(stamp => <ResolveBurst key={stamp.cell} stamp={stamp} time={feedbackTime}

@@ -19,7 +19,11 @@ export interface DrawOp {
   readonly fillRule?: 'nonzero' | 'evenodd';
   readonly stroke?: { readonly width: number; readonly cap: 'butt' | 'round' | 'square'; readonly join: 'miter' | 'round' | 'bevel'; readonly miter: number };
 }
-export interface RecipeLayer { readonly id: string; readonly layer: 0 | 1 | 2; readonly anchor?: OverlayAnchor; readonly bounds: Bounds; readonly ops: readonly DrawOp[] }
+export interface RecipeLayer {
+  readonly id: string; readonly layer: 0 | 1 | 2; readonly anchor?: OverlayAnchor; readonly bounds: Bounds; readonly ops: readonly DrawOp[];
+  /** Optional unit-space polygon the layer is clipped to (gene variants only; never emitted by the asset compiler). */
+  readonly clip?: readonly Point[];
+}
 export interface ArtRecipe {
   readonly id: string; readonly category: ArtCategory;
   readonly width: number; readonly height: number; // unit space, larger side = 1

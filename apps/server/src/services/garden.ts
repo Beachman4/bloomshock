@@ -1,6 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
 import {
-  bottleStorm, DAILY_STORM, ECONOMY, FIRST_FRONT, growthReadyAt, harvestPlant, isFlora, matchReaction, nextLoginPrompt,
+  assertCanGraft, bottleStorm, DAILY_STORM, ECONOMY, EngineError, FIRST_FRONT, growthReadyAt, harvestPlant, isFlora, matchReaction, nextLoginPrompt,
   plantAppraisal, RAID, raidHazardAppraisal, REACTIONS, resolveLoginChoice, rollWeightAtLeast, unleashBottle, unleashJar, utcDay, validateBoard,
   WEIGHT_TIERS,
 } from '@bloomshock/engine';
@@ -19,6 +19,7 @@ import { reconcileMissedAdRewards, pendingAdCompensations } from './ads.js';
 import { collectDiscovery } from './discoveries.js';
 import { eventPageSize, readEvents } from './events.js';
 import { drawFirstFront, firstFrontActive, firstFrontView, type FirstFrontInput } from './first-front.js';
+import { assignGene, mysteryBulbSource, recordHerbarium, revealedGene, trophyProvenance } from './genetics.js';
 import {
   bedCell, epochFromRow, gardenArt, liveStormOptions, loadBoard, persistStorm, plantFromRow, promptIdentity, replayPageSize, resolveDueWeather,
   saveOfflineState, savePlant,
@@ -143,7 +144,8 @@ function plantView(row: PlantsRow, now: number) {
     kind: row.kind, state: row.state, plantedAtMs: row.planted_at, readyAtMs: row.ready_at, redirect: row.redirect,
     strikes: row.strikes, checksUsed: row.checks_used, goodReactions: row.good_reactions, glassShell: row.glass_shell,
     provenance: row.provenance, weightRange, ...(weightRange ? { weightGrams: row.weight_grams } : {}),
-    overnightRiskHold: row.overnight_risk_hold,
+    overnightRiskHold: row.overnight_risk_hold, peakShatterPercent: row.peak_shatter_pp ?? 0,
+    ...revealedGene(row, now), ...(row.gene && now >= row.ready_at && row.gene_source === 'day1_intro' ? { geneIntro: true } : {}),
   };
 }
 
@@ -242,14 +244,19 @@ async function plantSeed(tx: Transaction, deps: AppDeps, garden: Garden, input: 
   }
   const ready_at = !flora ? now : seed.growth_override_ms !== null ? now + seed.growth_override_ms :
     growthReadyAt(now, seed.rarity, fertilizer !== undefined);
+  // Genes roll server-side at planting on an isolated stream; the client learns them only when the sprout unfurls.
+  const genetics = flora ? await assignGene(tx, deps, account, seed, now) : null;
   const row = await tx.insert('plants', {
     id: deps.ids.next(), account_id: account.id, bed_id: bed.id, species_id: seed.species_id, rarity: seed.rarity,
     kind: seed.kind, provenance: seed.provenance, planted_at: now, ready_at, weight_grams,
     base_value: seed.provenance === 'first_front' ? FIRST_FRONT.baseValue :
       base.baseValue * (seed.kind === 'titan' ? DAILY_STORM.titanMultiplier : 1),
     no_fracture_drop: seed.no_fracture_drop || seed.exhibition_only, overnight_risk_hold: bed.overnight_risk_hold,
-    purchased_provenance: seed.purchased_entitlement, exhibition_only: seed.exhibition_only, bound: seed.bound,
+    purchased_provenance: seed.purchased_entitlement, exhibition_only: seed.exhibition_only,
+    // The scripted Day-1 Half-Moon is account-bound and never reaches auctions.
+    bound: seed.bound || genetics?.gene_source === 'day1_intro',
     redirect: input.redirect ?? null,
+    ...(genetics ?? {}),
   });
   const piece: BoardPiece = seed.kind === 'flora' || seed.kind === 'titan'
     ? { kind: seed.kind, plant: plantFromRow(row), cells: footprint }
@@ -267,11 +274,12 @@ async function plantSeed(tx: Transaction, deps: AppDeps, garden: Garden, input: 
 async function trophy(tx: Transaction, deps: AppDeps, account: AccountsRow, row: PlantsRow, appraisal: number, preserved: boolean) {
   const frame = row.eclipse_frame ? REACTIONS.eclipse.frame : row.lantern_frame ? 'black_lantern' : null;
   const provenance = row.purchased_provenance ? 'purchased' : row.exhibition_only ? 'exhibition' : 'earned';
-  const tradeable = !preserved && provenance === 'earned' && !row.bound;
+  const tradeable = !preserved && provenance === 'earned' && !row.bound && row.gene_source !== 'day1_intro';
   const saved = await tx.insert('trophies', {
     id: deps.ids.next(), account_id: account.id, plant_id: row.id, species_id: row.species_id,
     appraisal: raidHazardAppraisal(raidFruit(row), appraisal),
     provenance, tradeable, ladder_eligible: tradeable, frame, created_at: deps.clock.now(),
+    ...await trophyProvenance(tx, account, row, plantFromRow(row)),
   });
   if (row.lantern_frame && !(await tx.find('item_inventory', { account_id: account.id, item_id: 'black_lantern_frame' }, { limit: 1 })).length) {
     await tx.insert('item_inventory', {
@@ -279,7 +287,8 @@ async function trophy(tx: Transaction, deps: AppDeps, account: AccountsRow, row:
       source: 'black_lantern', acquired_at: deps.clock.now(),
     });
   }
-  return { trophyId: saved.id, appraisal: saved.appraisal, frame, provenance };
+  return { trophyId: saved.id, appraisal: saved.appraisal, frame, provenance, serial: saved.serial,
+    ...(saved.gene ? { gene: saved.gene, ...(saved.gene_pattern !== null ? { genePattern: saved.gene_pattern } : {}) } : {}) };
 }
 
 async function terminalTelemetry(tx: Transaction, deps: AppDeps, account: AccountsRow, row: PlantsRow,
@@ -332,11 +341,16 @@ async function finishPlant(tx: Transaction, deps: AppDeps, account: AccountsRow,
   } else if (terminal === 'preserve') {
     specimen = await trophy(tx, deps, account, row, plantAppraisal(plant), true);
   }
+  // Harvest and preserve both keep permanent visual proof of a genetic specimen; Preserve is never required.
+  const herbarium = terminal === 'harvest' || terminal === 'preserve'
+    ? await recordHerbarium(tx, deps, account, row, terminal, specimen && { id: specimen.trophyId, appraisal: specimen.appraisal }, now)
+    : null;
   await savePlant(tx, settlement.plantRow, { ...plantFromRow(settlement.plantRow), terminal }, { terminal_at: now });
   await terminalTelemetry(tx, deps, account, row, terminal, settlement.suncoins, fee);
   const payload = {
     plantId: row.id, terminal, suncoins: settlement.suncoins, trophy: specimen, fractureSeedIds: seedIds,
     ...(flora && row.strikes.length >= 2 ? { weightGrams: row.weight_grams } : {}),
+    ...(herbarium ? { herbariumEntryId: herbarium.id } : {}),
   };
   deferEvent(tx, deps.clock, { accountId: account.id, topic: 'garden.terminal', payload });
   return payload;
@@ -351,6 +365,14 @@ async function graft(tx: Transaction, deps: AppDeps, garden: Garden, input: Graf
   const parents = [a, b];
   if (parents.some(parent => parent.provenance !== 'ordinary' || (parent.kind !== 'flora' && parent.kind !== 'titan'))) {
     throw new HttpError(409, 'INVALID_GRAFT', 'You need two plants with fruit to graft.');
+  }
+  try {
+    assertCanGraft(plantFromRow(a), plantFromRow(b));
+  } catch (error) {
+    if (error instanceof EngineError && error.code === 'GHOST_STERILE') {
+      throw new HttpError(409, 'GHOST_STERILE', 'Ghost specimens are sterile and can’t be grafted.');
+    }
+    throw error;
   }
   const rarityOrder = ['common', 'rare', 'epic', 'mythic', 'prismatic'];
   const rarity = rarityOrder.indexOf(a.rarity) <= rarityOrder.indexOf(b.rarity) ? a.rarity : b.rarity;
@@ -654,7 +676,9 @@ async function displayedTrophies(tx: Transaction, accountId: string) {
     display.push({ trophyId: trophy.id, speciesId: trophy.species_id, rarity: plant?.rarity ?? null,
       kind: plant?.kind ?? null, appraisal: trophy.appraisal, weightGrams: strikes.length >= 2 ? plant!.weight_grams : null,
       strikes, reactions, goodReactions: plant?.good_reactions ?? null, provenance: trophy.provenance,
-      frame: trophy.frame, tradeable: trophy.tradeable, createdAtMs: trophy.created_at });
+      frame: trophy.frame, tradeable: trophy.tradeable, createdAtMs: trophy.created_at,
+      gene: trophy.gene, genePattern: trophy.gene_pattern, peakShatterPercent: trophy.peak_shatter_pp,
+      stormsSurvived: trophy.storms_survived, cultivatedBy: trophy.cultivated_by, serial: trophy.serial });
   }
   return display;
 }
@@ -695,7 +719,8 @@ export async function syncDelta(deps: AppDeps, accountId: string, cursor: number
     const inventory = {
       seeds: seeds.filter(seed => seed.provenance !== 'first_front' || firstFront?.active)
         .map(seed => ({ seedId: seed.id, speciesId: seed.species_id, rarity: seed.rarity, kind: seed.kind,
-          source: seed.source, provenance: seed.provenance, growthOverrideMs: seed.growth_override_ms, bound: seed.bound })),
+          source: seed.source, provenance: seed.provenance, growthOverrideMs: seed.growth_override_ms, bound: seed.bound,
+          ...(seed.source === mysteryBulbSource ? { mysteryBulb: true } : {}) })),
       items: items.map(item => ({ inventoryId: item.id, itemId: item.item_id, quantity: item.quantity })),
     };
     await flushEvents(tx);

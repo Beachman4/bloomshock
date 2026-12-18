@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 ﻿import {
-  BlendMode, FillType, PaintStyle, PathVerb, Skia, StrokeCap, StrokeJoin, TileMode,
+  BlendMode, ClipOp, FillType, PaintStyle, PathVerb, Skia, StrokeCap, StrokeJoin, TileMode,
   type PathCommand, type SkCanvas, type SkPaint, type SkPath, type SkPicture,
 } from '@shopify/react-native-skia';
-import { composeBedRecipe, type ArtRecipe, type DrawOp, type PathDescriptor, type RecipeLayer } from '@bloomshock/art-pipeline';
+import { composeBedRecipe, geneRecipe, type ArtRecipe, type DrawOp, type PathDescriptor, type RecipeLayer } from '@bloomshock/art-pipeline';
 import { loadArtPaths } from '../platform/art';
 import { bucketGirth } from './breakage';
 import { artRecipe } from './species';
@@ -96,7 +96,22 @@ export function drawRecipe(canvas: SkCanvas, recipe: ArtRecipe, descriptors: rea
   for (const layer of recipe.layers) canvas.drawPicture(layerPicture(layer, descriptors));
 }
 
-export async function specimenPicture(source: Pick<SpriteSource, 'artId' | 'reactions' | 'weightBucket'>, size: number): Promise<SkPicture> {
+type SpecimenSource = Pick<SpriteSource, 'artId' | 'reactions' | 'weightBucket' | 'gene' | 'genePattern'>;
+
+const clipPaths = new Map<string, SkPath>();
+function clipPath(points: NonNullable<RecipeLayer['clip']>) {
+  const key = points.join(';');
+  let path = clipPaths.get(key);
+  if (!path) {
+    path = Skia.Path.Make();
+    points.forEach(([x, y], index) => index ? path!.lineTo(x, y) : path!.moveTo(x, y));
+    path.close();
+    clipPaths.set(key, path);
+  }
+  return path;
+}
+
+export async function specimenPicture(source: SpecimenSource, size: number): Promise<SkPicture> {
   const started = performance.now();
   const descriptors = await loadArtPaths();
   const decoded = performance.now();
@@ -110,10 +125,11 @@ export async function specimenPicture(source: Pick<SpriteSource, 'artId' | 'reac
   return picture;
 }
 
-export function drawSpecimen(canvas: SkCanvas, source: Pick<SpriteSource, 'artId' | 'reactions' | 'weightBucket'>,
-  descriptors: readonly PathDescriptor[]) {
-  const subject = artRecipe(source.artId);
-  if (!subject) return;
+export function drawSpecimen(canvas: SkCanvas, source: SpecimenSource, descriptors: readonly PathDescriptor[]) {
+  const plain = artRecipe(source.artId);
+  if (!plain) return;
+  // Gene pigment is a pure recipe transform of layer-0 foliage; veins, specular and reaction overlays stay above it.
+  const subject = geneRecipe(plain, source.gene, source.genePattern);
   const overlays = subject.anchors ? source.reactions.map(id => artRecipe(id)!) : [];
   const { sx, sy } = bucketGirth(subject.layers.map(layer => layer.bounds), source.weightBucket);
   canvas.save();
@@ -123,6 +139,7 @@ export function drawSpecimen(canvas: SkCanvas, source: Pick<SpriteSource, 'artId
     canvas.save();
     canvas.translate(transform.tx, transform.ty);
     canvas.scale(transform.sx, transform.sy);
+    if (layer.clip) canvas.clipPath(clipPath(layer.clip), ClipOp.Intersect, true);
     canvas.drawPicture(layerPicture(layer, descriptors));
     canvas.restore();
   }

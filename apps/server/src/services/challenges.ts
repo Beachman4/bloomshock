@@ -21,7 +21,8 @@ export async function recordDare(tx: Transaction, deps: AppDeps, account: Accoun
       result.outcome === 'intercepted' || plan.shatterProbability < 0.25) return;
   const code = deps.ids.next();
   const preview = { kind: 'hold', artId: canonicalArtIdV1(row.species_id, row.rarity),
-    bankSuncoins: bank(plant), shatterPercent: Math.round(plan.shatterProbability * 100), weather: plan.weather } as const;
+    bankSuncoins: bank(plant), shatterPercent: Math.round(plan.shatterProbability * 100), weather: plan.weather,
+    ...(row.gene ? { gene: row.gene } : {}), ...(row.gene === 'half_moon' && row.gene_pattern !== null ? { genePattern: row.gene_pattern } : {}) } as const;
   const appraisal = raidHazardAppraisal(raidFruit(row), plantAppraisal(plant));
   await tx.insert('challenge_records', {
     code, account_id: account.id, created_at: at, preview, appraisal,
@@ -49,7 +50,8 @@ export function darePreview(record: ChallengeRecordsRow) {
   if (preview.kind !== 'hold') return unavailable();
   const { artId, bankSuncoins, shatterPercent, weather } = preview;
   const plantName = artId.split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
-  return { code, kind: preview.kind, artId, plantName, appraisal, bankSuncoins, shatterPercent, weather };
+  return { code, kind: preview.kind, artId, plantName, appraisal, bankSuncoins, shatterPercent, weather,
+    ...(preview.gene ? { gene: preview.gene } : {}), ...(preview.genePattern !== undefined ? { genePattern: preview.genePattern } : {}) };
 }
 
 export function chooseDare(deps: AppDeps, code: string, choice: 'harvest' | 'hold', anonymous: string, viewerId?: string) {

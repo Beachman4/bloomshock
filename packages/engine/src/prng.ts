@@ -54,6 +54,11 @@ export function dailyStormForecastStream(daySeed: SeedKey): SplitMix64 {
   return stream('daily-storm-forecast', daySeed);
 }
 
+/** Isolated deterministic PRNG stream for server-side botanical genetic rolls, independent of rarity/weight/weather. */
+export function geneRollStream(secret: SeedKey, accountId: SeedKey, day: number, ordinal: number, seedId: SeedKey): SplitMix64 {
+  return stream('plant-gene', secret, accountId, day, ordinal, seedId);
+}
+
 export function uniformDraw(random: RandomSource): number {
   const value = random();
   if (!(value >= 0 && value < 1)) throw new EngineError('INVALID_RANDOM_DRAW', 'Expected a draw in [0, 1).');

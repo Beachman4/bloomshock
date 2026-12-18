@@ -1,6 +1,7 @@
 import {
-  DAILY_STORM, dailyStormBoard, dailyStormTray, REACTIONS, WEATHER,
-  type RaidSosPage, type ReactionId, type SeedKey, type StormDecision, type StrikeWeather, type TrayPlacement, type Wind,
+  DAILY_STORM, dailyStormBoard, dailyStormTray, isGenePattern, isGeneVariant, REACTIONS, WEATHER,
+  type GenePattern, type GeneVariant, type RaidSosPage, type ReactionId, type SeedKey, type StormDecision, type StrikeWeather,
+  type TrayPlacement, type Wind,
 } from '@bloomshock/engine';
 
 export interface SosView {
@@ -27,6 +28,33 @@ export interface ReplayView {
   rank?: { position: number; entrants: number; scope: string };
   videoUrl?: string;
   posterUrl?: string;
+  gene?: GeneVariant;
+  genePattern?: GenePattern;
+}
+
+export type Prediction = 'survive' | 'shatter';
+
+/** A zero-stake community guess. Nothing is spent or won. */
+export interface PollView {
+  code: string;
+  source: 'dare' | 'replay';
+  artId: string;
+  plantName: string;
+  shatterPercent: number | null;
+  gene?: GeneVariant;
+  genePattern?: GenePattern;
+  surviveCount: number;
+  shatterCount: number;
+  totalVotes: number;
+  survivePct: number;
+  shatterPct: number;
+}
+
+export interface PollResult extends PollView {
+  prediction: Prediction;
+  outcome: Prediction;
+  correct: boolean;
+  sameGuessPct: number;
 }
 
 export interface AccountDeletionRequest {
@@ -76,13 +104,42 @@ function replay(v: unknown): ReplayView | undefined {
       !Array.isArray(v.strikes) || !v.strikes.every((s: unknown) => string(s) && s !== 'clear' && Object.hasOwn(WEATHER.odds, s)) ||
       !Array.isArray(v.reactions) || !v.reactions.every((r: unknown) => reactions.has(r as ReactionId)) ||
       !optional(v.ownerName, string) || !optional(v.videoUrl, string) || !optional(v.posterUrl, string)) return;
-  const data = v as unknown as ReplayView;
+  const data = withGene(v as unknown as ReplayView, v);
   const r = v.rank;
   if (record(r) && number(r.position) && Number.isSafeInteger(r.position) && r.position > 0 &&
       number(r.entrants) && Number.isSafeInteger(r.entrants) && r.entrants >= r.position && string(r.scope)) return data;
   const { rank: ignored, ...unranked } = data;
   return unranked;
 }
+
+function withGene<T extends object>(data: T, v: Record<string, unknown>): T & { gene?: GeneVariant; genePattern?: GenePattern } {
+  const { gene: _gene, genePattern: _pattern, ...rest } = data as T & { gene?: unknown; genePattern?: unknown };
+  if (!isGeneVariant(v.gene)) return rest as T;
+  return { ...rest, gene: v.gene, ...(v.gene === 'half_moon' ? { genePattern: isGenePattern(v.genePattern) ? v.genePattern : 0 } : {}) } as T;
+}
+
+const count = (v: unknown): v is number => number(v) && Number.isSafeInteger(v) && v >= 0;
+const percent = (v: unknown): v is number => count(v) && v <= 100;
+
+function poll(v: unknown, code: string): PollView | undefined {
+  if (!record(v) || v.code !== code || (v.source !== 'dare' && v.source !== 'replay') || !string(v.artId) || !string(v.plantName) ||
+      !(v.shatterPercent === null || percent(v.shatterPercent)) || !count(v.surviveCount) || !count(v.shatterCount) ||
+      !count(v.totalVotes) || !percent(v.survivePct) || !percent(v.shatterPct)) return;
+  // Whitelist the preview: a guess must never see the outcome before it is locked in.
+  return withGene({ code, source: v.source as PollView['source'], artId: v.artId, plantName: v.plantName, shatterPercent: v.shatterPercent,
+    surviveCount: v.surviveCount, shatterCount: v.shatterCount, totalVotes: v.totalVotes, survivePct: v.survivePct,
+    shatterPct: v.shatterPct }, v);
+}
+
+const pollPath = (code: string) => '/v1/public/poll/' + encodeURIComponent(code);
+export const getPoll = (code: string, signal: AbortSignal) => request<PollView>(pollPath(code), v => poll(v, code), { signal });
+export const votePoll = (code: string, predict: Prediction, anonWebId: string | undefined, signal: AbortSignal) =>
+  request<PollResult>(pollPath(code) + '/vote', v => {
+    const view = poll(v, code);
+    if (!view || !record(v) || v.prediction !== predict || (v.outcome !== 'survive' && v.outcome !== 'shatter') ||
+        typeof v.correct !== 'boolean' || !percent(v.sameGuessPct)) return;
+    return { ...view, prediction: predict, outcome: v.outcome, correct: v.correct, sameGuessPct: v.sameGuessPct };
+  }, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ predict, anonWebId }), signal });
 
 export const apiUrl = (path: string) => (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '') + path;
 

@@ -5,6 +5,7 @@ import { HttpError } from '../errors.js';
 import type { AppDeps } from '../runtime.js';
 import type { Json, Reader, Transaction } from '../store/index.js';
 import { currentSeason } from './seasons.js';
+import { HERBARIUM_GOALS, herbariumGoals, herbariumView } from './genetics.js';
 import { countContractHarvest, progressAccountIds } from './progress.js';
 import { applyPostings, lockEconomyAccounts, suncoinGrant, walletAccount, type WalletPosting } from './wallet.js';
 
@@ -154,10 +155,11 @@ export async function getMetaRewardsStatus(deps: AppDeps, accountId: string) {
     assertAccountActive(account);
     const now = deps.clock.now();
     const day = utcDay(now);
-    const [claims, discoveries, { season, tier }] = await Promise.all([
+    const [claims, discoveries, { season, tier }, herbarium] = await Promise.all([
       reader.find('account_claims', { account_id: accountId }),
       reader.find('recipe_discoveries', { account_id: accountId }),
       freeTrackTierFor(reader, accountId, now),
+      reader.find('herbarium_entries', { account_id: accountId }),
     ]);
     const claimed = new Set(claims.map(row => row.claim_key));
     const unlockedDays = Math.min(7, Math.max(1, account.active_days));
@@ -192,6 +194,10 @@ export async function getMetaRewardsStatus(deps: AppDeps, accountId: string) {
           unlocked: discoveries.length >= entry.milestone,
           claimed: claimed.has(`almanac_milestone:${entry.milestone}`),
         })),
+      },
+      herbarium: {
+        recorded: herbarium.length,
+        goals: herbariumGoals(herbarium, claimed),
       },
       seasonPass: {
         seasonId,
@@ -288,5 +294,27 @@ export async function claimSeasonPassTier(deps: AppDeps, accountId: string, trac
       throw new HttpError(403, 'SEASON_PASS_REQUIRED', 'Unlock the Season Pass to claim premium track rewards.');
     }
     return seasonTierReward(track, tier);
+  });
+}
+
+export function getHerbarium(deps: AppDeps, accountId: string) {
+  return deps.store.read(async reader => {
+    const account = await reader.get('accounts', accountId);
+    if (!account) throw new HttpError(401, 'INVALID_SESSION', 'Your session expired. Restart the app to sign back in.');
+    assertAccountActive(account);
+    return herbariumView(reader, accountId);
+  });
+}
+
+export function claimHerbariumGoal(deps: AppDeps, accountId: string, goalId: string) {
+  const goal = HERBARIUM_GOALS.find(entry => entry.id === goalId);
+  if (!goal) throw new HttpError(422, 'INVALID_HERBARIUM_GOAL', 'Choose a valid Herbarium collection goal.');
+  return claimOnce(deps, accountId, `herbarium_goal:${goal.id}`, 'herbarium-goal', 'reward.herbarium-goal', async tx => {
+    const entries = await tx.find('herbarium_entries', { account_id: accountId });
+    const status = herbariumGoals(entries, new Set()).find(entry => entry.id === goal.id)!;
+    if (!status.unlocked) {
+      throw new HttpError(409, 'HERBARIUM_GOAL_LOCKED', `${goal.title}: ${status.progress}/${goal.target} recorded so far.`);
+    }
+    return goal.reward;
   });
 }

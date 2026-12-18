@@ -1,8 +1,11 @@
 import type { ReactionId } from '@bloomshock/art-pipeline';
+import type { GenePattern, GeneVariant, Rarity } from '@bloomshock/engine';
 import { Canvas, Group, ImageFormat, Picture, type SkCanvas, type SkPicture } from '@shopify/react-native-skia';
 import { memo, useCallback } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../theme';
+import { useReducedMotion } from '../conservatory/preferences';
+import { HoloShimmer, holoTones } from './HoloShimmer';
 import { ArtCache, drawSpecimen, recordPicture, useCachedPicture, warmPicture } from './artwork';
 import { rasterSnapshot } from './bake-native';
 import { useCanvasFit } from './canvas-fit';
@@ -60,14 +63,17 @@ function clochePicture(lit: boolean, drawPlant?: (canvas: SkCanvas) => void) {
   });
 }
 
-function clocheKey(artId: string, reactions: readonly ReactionId[] | undefined, lit: boolean) {
-  return 'cloche:' + lit + ':' + spriteKey(artId, artReactions(reactions));
+type GeneArt = { readonly gene?: GeneVariant | null | undefined; readonly genePattern?: GenePattern | null | undefined };
+
+function clocheKey(artId: string, reactions: readonly ReactionId[] | undefined, lit: boolean, { gene, genePattern }: GeneArt = {}) {
+  return 'cloche:' + lit + ':' + spriteKey(artId, artReactions(reactions), 'under10', gene, genePattern);
 }
 
-async function recordCloche(artId: string, reactions: readonly ReactionId[] | undefined, lit: boolean) {
+async function recordCloche(artId: string, reactions: readonly ReactionId[] | undefined, lit: boolean, { gene, genePattern }: GeneArt = {}) {
   if (!artId) return clochePicture(lit);
   const descriptors = await loadArtPaths();
-  return clochePicture(lit, canvas => drawSpecimen(canvas, { artId, reactions: artReactions(reactions) }, descriptors));
+  return clochePicture(lit, canvas => drawSpecimen(canvas, { artId, reactions: artReactions(reactions),
+    ...(gene ? { gene, ...(genePattern == null ? {} : { genePattern }) } : {}) }, descriptors));
 }
 
 export function warmTrophyCloche(artId: string): Promise<string> {
@@ -89,13 +95,21 @@ export function warmTrophyCloche(artId: string): Promise<string> {
   return request;
 }
 
-export const TrophyCloche = memo(function TrophyCloche({ artId, reactions, size, lit = true, serial }: {
+export const TrophyCloche = memo(function TrophyCloche({ artId, reactions, size, lit = true, serial, gene, genePattern, rarity, shimmer = true }: {
   artId: string; reactions?: readonly ReactionId[] | undefined; size: number; lit?: boolean;
   /** The recipe's world discovery number. */
   serial?: number | undefined;
+  gene?: GeneVariant | null | undefined;
+  genePattern?: GenePattern | null | undefined;
+  /** Prismatic glass gets the iridescent tilt sheen; genes get a pearl one. */
+  rarity?: Rarity | null | undefined;
+  /** Tilt shimmer for Ghost, Half-Moon and Prismatic specimens. Off for dense grids. */
+  shimmer?: boolean;
 }) {
-  const key = clocheKey(artId, reactions, lit);
-  const request = useCallback(() => recordCloche(artId, reactions, lit), [artId, reactions, lit]);
+  const reducedMotion = useReducedMotion();
+  const tones = shimmer && artId ? holoTones(gene, rarity) : null;
+  const key = clocheKey(artId, reactions, lit, { gene, genePattern });
+  const request = useCallback(() => recordCloche(artId, reactions, lit, { gene, genePattern }), [artId, reactions, lit, gene, genePattern]);
   const picture = useCachedPicture(key, request, cloches);
   const emptyKey = String(lit);
   const display = picture ?? emptyCloche.get(emptyKey) ?? emptyCloche.set(emptyKey, clochePicture(lit));
@@ -106,6 +120,7 @@ export const TrophyCloche = memo(function TrophyCloche({ artId, reactions, size,
         <Group transform={[{ scale: size / 100 }]}><Picture picture={display} /></Group>
       </Group>
     </Canvas>
+    {tones && <HoloShimmer size={size} tones={tones} reducedMotion={reducedMotion} />}
     {serial !== undefined && <Text accessibilityLabel={serialName(serial)} numberOfLines={1} maxFontSizeMultiplier={1.2}
       style={[styles.serial, serial === 1 && styles.first, { fontSize: Math.max(11, Math.min(18, size * 0.13)) }]}>
       {size >= 160 ? serialName(serial) : serialLabel(serial)}

@@ -1,6 +1,6 @@
-import { REACTIONS, STRIKE_MATH, WEATHER } from './constants.js';
+import { REACTION_CLASSES, REACTIONS, STRIKE_MATH, WEATHER } from './constants.js';
 import { assertMoney, EngineError } from './errors.js';
-import { displayAppraisal, overloadWeight, shatterPayout, shatterProbability, spendableSuncoins } from './math.js';
+import { displayAppraisal, geneShatterDeltaPoints, isGeneSterile, overloadWeight, shatterPayout, shatterProbability, spendableSuncoins } from './math.js';
 import type { LedgerPosting, Plant, RandomSource, ReactionClass, ReactionId, Rarity, StrikeWeather } from './types.js';
 
 export interface Reaction {
@@ -37,7 +37,8 @@ export function planStrike(plant: Plant, weather: StrikeWeather, nowMs: number, 
       plant.strikes.includes(weather)) return null;
   const depth = plant.strikes.length + 1;
   const reaction = matchReaction(plant.strikes.at(-1), weather, plant.goodReactions, inversion);
-  return { weather, depth, reaction, shatterProbability: shatterProbability(depth, reaction.class),
+  const delta = REACTION_CLASSES[reaction.class].shatterDeltaPoints + geneShatterDeltaPoints(plant.gene);
+  return { weather, depth, reaction, shatterProbability: shatterProbability(depth, reaction.class, delta),
     ...(inversion === undefined ? {} : { inversion }) };
 }
 
@@ -69,7 +70,19 @@ function suncoins(plant: Plant): number {
 }
 
 export function plantAppraisal(plant: Plant): number {
+  return displayAppraisal(plant.baseValue, plant.strikes.length, plant.goodReactions, plant.weightGrams, plant.gene);
+}
+
+/** Appraisal without genetic display multiplier — strictly 1.00× for NPC auction valuation. */
+export function basePlantAppraisal(plant: Plant): number {
   return displayAppraisal(plant.baseValue, plant.strikes.length, plant.goodReactions, plant.weightGrams);
+}
+
+/** Ghost specimens are sterile and cannot be grafted. */
+export function assertCanGraft(first: Pick<Plant, 'gene'>, second: Pick<Plant, 'gene'>): void {
+  if (isGeneSterile(first.gene) || isGeneSterile(second.gene)) {
+    throw new EngineError('GHOST_STERILE', 'Ghost specimens are sterile and cannot be grafted.');
+  }
 }
 
 export function plantBeaconCloaked(plant: Plant, nowMs: number): boolean {

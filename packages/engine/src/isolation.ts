@@ -1,5 +1,6 @@
 import { DAILY_STORM } from './constants.js';
 import { dailyStormTray } from './daily-storm.js';
+import type { Board, GenePattern, GeneVariant, Plant } from './types.js';
 
 export type RankedContext = 'daily_storm' | 'botanical_championship' | 'guild_conservation_cup';
 export type CompetitionContext = RankedContext | 'open_exhibition';
@@ -11,11 +12,13 @@ type IsolationRules = {
   readonly paidGuildAndBottledStorms: 'disabled' | 'cosmetic_only' | 'cosmetic_or_personal';
   readonly legacyCratesAndFertilizers: 'disabled' | 'enabled';
   readonly purchasedSpecimens: 'ineligible' | 'provenance_marked';
+  readonly geneticVariants: 'disabled' | 'enabled';
 };
 
 const rankedRules = Object.freeze({
   paidPetStatsAndProcs: 'disabled', extraBedsAndExhibitionRows: 'disabled',
   legacyCratesAndFertilizers: 'disabled', purchasedSpecimens: 'ineligible',
+  geneticVariants: 'disabled',
 } as const);
 
 export const ISOLATION_MATRIX = Object.freeze({
@@ -31,12 +34,31 @@ export const ISOLATION_MATRIX = Object.freeze({
   open_exhibition: Object.freeze({
     inventoryAndBellJar: 'enabled', paidPetStatsAndProcs: 'enabled', extraBedsAndExhibitionRows: 'display_only_shelves',
     paidGuildAndBottledStorms: 'cosmetic_or_personal', legacyCratesAndFertilizers: 'enabled', purchasedSpecimens: 'provenance_marked',
+    geneticVariants: 'enabled',
   }),
 } as const satisfies Record<CompetitionContext, IsolationRules>);
 
 export interface SpecimenProvenance {
   readonly specimenId: string;
   readonly purchased: boolean;
+  readonly gene?: GeneVariant | null;
+  readonly genePattern?: GenePattern | null;
+}
+
+/** Strips genetic metadata completely when entering Competitive Contexts 1–3. */
+export function stripGenesFromPlant(plant: Plant): Plant {
+  if (plant.gene === undefined && plant.genePattern === undefined) return plant;
+  const { gene: _g, genePattern: _p, ...clean } = plant;
+  return clean;
+}
+
+export function stripGenesFromBoard(board: Board): Board {
+  return {
+    ...board,
+    pieces: board.pieces.map(piece =>
+      piece.kind === 'flora' || piece.kind === 'titan' ? { ...piece, plant: stripGenesFromPlant(piece.plant) } : piece,
+    ),
+  };
 }
 
 export function specimenEligibility(context: CompetitionContext, specimen: SpecimenProvenance) {

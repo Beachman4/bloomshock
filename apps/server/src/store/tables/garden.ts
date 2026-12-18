@@ -1,4 +1,4 @@
-import type { PlantProvenance } from '@bloomshock/engine';
+import type { GenePattern, GeneVariant, PlantProvenance } from '@bloomshock/engine';
 import { table } from './definition.js';
 import type { Piece, PlantState, Provenance, Rarity, Reaction, SeasonRules, ShopSource, StrikeSource, StrikeWeather, Weather, Wind } from './definition.js';
 
@@ -47,7 +47,13 @@ export interface PlantsRow {
   bound: boolean;
   lantern_frame: boolean;
   redirect: Wind | null;
+  gene: GeneVariant | null;
+  gene_pattern: GenePattern | null;
+  gene_source: GeneSource | null;
+  peak_shatter_pp: number;
 }
+
+export type GeneSource = 'roll' | 'day1_intro' | 'mystery_bulb';
 
 export interface PlantCellsRow {
   plant_id: string;
@@ -81,6 +87,8 @@ export interface SeedInventoryRow {
   redeemed_at: number | null;
   revoked_at: number | null;
   purchase_id: string | null;
+  gene: GeneVariant | null;
+  gene_pattern: GenePattern | null;
 }
 
 export interface ItemInventoryRow {
@@ -111,6 +119,58 @@ export interface TrophiesRow {
   discovery_name: string | null;
   created_at: number;
   retired_at: number | null;
+  gene: GeneVariant | null;
+  gene_pattern: GenePattern | null;
+  gene_source: GeneSource | null;
+  peak_shatter_pp: number;
+  base_appraisal: number | null;
+  weight_grams: number | null;
+  storms_survived: number;
+  cultivated_by: string | null;
+  serial: number | null;
+}
+
+export interface DailyGeneRollsRow {
+  account_id: string;
+  day: number;
+  rolls: number;
+}
+
+export interface SpecimenSerialsRow {
+  species_id: string;
+  last_serial: number;
+}
+
+export interface HerbariumEntriesRow {
+  id: string;
+  account_id: string;
+  plant_id: string;
+  trophy_id: string | null;
+  species_id: string;
+  art_id: string;
+  rarity: Rarity;
+  gene: GeneVariant;
+  gene_pattern: GenePattern | null;
+  gene_source: GeneSource;
+  terminal: 'harvest' | 'preserve';
+  weight_grams: number;
+  storms_survived: number;
+  peak_shatter_pp: number;
+  appraisal: number;
+  recorded_at: number;
+}
+
+export interface HoldPollVotesRow {
+  code: string;
+  voter_hash: string;
+  prediction: 'survive' | 'shatter';
+  voted_at: number;
+}
+
+export interface HoldPollTalliesRow {
+  code: string;
+  survive_count: number;
+  shatter_count: number;
 }
 
 export interface WeatherEpochsRow {
@@ -293,6 +353,10 @@ export const gardenTables = {
     bound: { type: "b", default: false },
     lantern_frame: { type: "b", default: false },
     redirect: { type: "wind", nullable: true },
+    gene: { type: "gene", nullable: true },
+    gene_pattern: { type: "i", nullable: true },
+    gene_source: { type: "gene_source", nullable: true },
+    peak_shatter_pp: { type: "i", default: 0 },
     },
     unique: [{ columns: ["bed_id"], where: "state IN ('GROWING', 'LOCKED', 'COMMITTED')" }],
   }),
@@ -326,6 +390,8 @@ export const gardenTables = {
     redeemed_at: { type: "n", nullable: true },
     revoked_at: { type: "n", nullable: true },
     purchase_id: { type: "s", nullable: true, reference: ["purchases", "id"] },
+    gene: { type: "gene", nullable: true },
+    gene_pattern: { type: "i", nullable: true },
     },
   }),
   item_inventory: table<ItemInventoryRow>()({
@@ -360,8 +426,69 @@ export const gardenTables = {
     discovery_name: { type: "s", nullable: true },
     created_at: { type: "n" },
     retired_at: { type: "n", nullable: true },
+    gene: { type: "gene", nullable: true },
+    gene_pattern: { type: "i", nullable: true },
+    gene_source: { type: "gene_source", nullable: true },
+    peak_shatter_pp: { type: "i", default: 0 },
+    base_appraisal: { type: "n", nullable: true },
+    weight_grams: { type: "i", nullable: true },
+    storms_survived: { type: "i", default: 0 },
+    cultivated_by: { type: "s", nullable: true },
+    serial: { type: "n", nullable: true },
     },
     unique: [{"columns":["plant_id"]}],
+  }),
+  daily_gene_rolls: table<DailyGeneRollsRow>()({
+    key: ["account_id", "day"],
+    columns: {
+      account_id: { type: "s", reference: ["accounts", "id"] },
+      day: { type: "n" },
+      rolls: { type: "i", default: 0 },
+    },
+  }),
+  specimen_serials: table<SpecimenSerialsRow>()({
+    key: ["species_id"],
+    columns: { species_id: { type: "s" }, last_serial: { type: "n" } },
+  }),
+  herbarium_entries: table<HerbariumEntriesRow>()({
+    key: ["id"],
+    columns: {
+      id: { type: "s" },
+      account_id: { type: "s", reference: ["accounts", "id"] },
+      plant_id: { type: "s", reference: ["plants", "id"] },
+      trophy_id: { type: "s", nullable: true, reference: ["trophies", "id"] },
+      species_id: { type: "s" },
+      art_id: { type: "s" },
+      rarity: { type: "rarity" },
+      gene: { type: "gene" },
+      gene_pattern: { type: "i", nullable: true },
+      gene_source: { type: "gene_source" },
+      terminal: { type: "herbarium_terminal" },
+      weight_grams: { type: "i" },
+      storms_survived: { type: "i", default: 0 },
+      peak_shatter_pp: { type: "i", default: 0 },
+      appraisal: { type: "n" },
+      recorded_at: { type: "n" },
+    },
+    unique: [{ columns: ["plant_id"] }],
+  }),
+  hold_poll_votes: table<HoldPollVotesRow>()({
+    key: ["code", "voter_hash"],
+    columns: {
+      code: { type: "s" },
+      voter_hash: { type: "s" },
+      prediction: { type: "poll_prediction" },
+      voted_at: { type: "n" },
+    },
+    appendOnly: true,
+  }),
+  hold_poll_tallies: table<HoldPollTalliesRow>()({
+    key: ["code"],
+    columns: {
+      code: { type: "s" },
+      survive_count: { type: "n", default: 0 },
+      shatter_count: { type: "n", default: 0 },
+    },
   }),
   weather_epochs: table<WeatherEpochsRow>()({
     key: ["id"],

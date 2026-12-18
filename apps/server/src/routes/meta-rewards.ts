@@ -1,11 +1,23 @@
 import { requireAuth } from '../auth.js';
 import {
-  claimAlmanacMilestone, claimDailyGift, claimGauntletDaily, claimSeasonPassTier, claimWelcomeDay, getMetaRewardsStatus,
+  claimAlmanacMilestone, claimDailyGift, claimGauntletDaily, claimHerbariumGoal, claimSeasonPassTier, claimWelcomeDay, getHerbarium,
+  getMetaRewardsStatus,
 } from '../services/meta-rewards.js';
+import { HERBARIUM_GOALS } from '../services/genetics.js';
 import type { RoutePlugin } from './types.js';
 
 export const metaRewardsRoutes: RoutePlugin = async (app, { deps }) => {
   app.get('/v1/rewards/status', async request => getMetaRewardsStatus(deps, requireAuth(request).id));
+
+  app.get('/v1/herbarium', async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    return getHerbarium(deps, requireAuth(request).id);
+  });
+
+  app.post<{ Body: { goalId: string } }>('/v1/rewards/herbarium/claim', {
+    schema: { body: { type: 'object', additionalProperties: false, required: ['goalId'],
+      properties: { goalId: { type: 'string', enum: HERBARIUM_GOALS.map(goal => goal.id) } } } },
+  }, async request => claimHerbariumGoal(deps, requireAuth(request).id, request.body.goalId));
 
   app.post<{ Body: { day: number } }>('/v1/rewards/welcome/claim', {
     schema: { body: { type: 'object', additionalProperties: false, properties: { day: { type: 'integer', minimum: 1, maximum: 7 } }, required: ['day'] } },

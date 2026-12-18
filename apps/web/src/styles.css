@@ -276,6 +276,36 @@ small { font-size: .86em; }
   18%, 54% { transform: scale(1.045); box-shadow: 0 0 30px #ff4d6d55; }
   36%, 100% { transform: scale(1); }
 }
+/* SURVIVE or SHATTER? — a free community guess with no stake. */
+.poll { display: grid; justify-items: center; gap: 4px; }
+.poll-odds { font: 600 clamp(2rem, 7vh, 3rem)/1 var(--serif); color: #ff8398; letter-spacing: .04em; margin-top: 6px; }
+.poll-odds strong { font-size: 1.25em; }
+.poll-question { font-size: 1.1rem; color: #e9dfcb; }
+.poll-choices { width: 100%; }
+.poll-choices .primary { background: #0f3a34; color: #9ff7e2; }
+.poll.trembling .dare-plant, .preview-tremble { animation: tremble .26s linear infinite; transform-origin: 50% 80%; }
+.poll.striking .dare-plant { animation: heartbeat .7s ease-out infinite, flash-strike 4s ease-in both; }
+.poll.broken .dare-plant { animation: shatter .6s ease-out both; }
+.poll-result { width: 100%; }
+.poll-verdict { font: 600 1.25rem/1.25 var(--serif); color: #f6dfb0; margin-block: 6px; }
+.poll-split { display: flex; width: 100%; min-height: 34px; border: 1px solid var(--trace); overflow: hidden; font-size: .82rem; }
+.poll-split span { display: grid; place-items: center; min-width: 0; white-space: nowrap; overflow: hidden; padding-inline: 4px; }
+.poll-split span:first-child { background: #12443c; color: #9ff7e2; }
+.poll-split span:last-child { background: #48151f; color: #ffb2bf; }
+.gene-badge { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: baseline; justify-content: center; padding: 3px 10px;
+  border: 1px solid #eae4d5aa; color: #eae4d5; background: #1b1c19; font-size: .9rem; letter-spacing: .06em; }
+.gene-badge.gene-ghost { border-color: #cfc8b8; color: #eae5d8; }
+.gene-badge.gene-ghost span { color: #ffb2bf; }
+.gene-badge small { color: var(--muted); font-style: italic; letter-spacing: 0; }
+@keyframes tremble {
+  0%, 100% { transform: translate(0, 0) rotate(0); }
+  25% { transform: translate(-1.5px, .5px) rotate(-.6deg); }
+  75% { transform: translate(1.5px, -.5px) rotate(.6deg); }
+}
+@keyframes flash-strike { 0%, 70% { filter: none; } 74% { filter: brightness(2.2) drop-shadow(0 0 18px #e9fbff); } 100% { filter: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .poll.trembling .dare-plant, .preview-tremble, .poll.striking .dare-plant { animation: none; }
+}
 .daily { max-width: 1000px; padding-block: 18px 24px; }
 .daily-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .daily-heading h1 { font-size: clamp(2rem, 5vw, 4rem); }

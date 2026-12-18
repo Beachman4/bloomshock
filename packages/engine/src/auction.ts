@@ -1,7 +1,7 @@
 import { AUCTION } from './constants.js';
 import { assertMoney, EngineError } from './errors.js';
 import { disputeCredit } from './math.js';
-import type { LedgerPosting } from './types.js';
+import type { GenePattern, GeneVariant, LedgerPosting } from './types.js';
 
 const minute = 60_000;
 const hour = 60 * minute;
@@ -24,6 +24,10 @@ export interface AuctionTrophy {
   readonly owner: string;
   readonly species: string;
   readonly appraisal: number;
+  /** Non-genetic 1.00× appraisal used exclusively for NPC Collector valuation bands. */
+  readonly baseAppraisal?: number;
+  readonly gene?: GeneVariant;
+  readonly genePattern?: GenePattern;
   readonly provenance: 'earned' | 'ineligible' | 'auction_purchase';
   readonly listingId?: string;
   readonly retired?: boolean;
@@ -181,7 +185,7 @@ export function bidAuction(state: AuctionState, id: string, bidder: AuctionBidde
     if (!eligible(player(state, bidder.id), now) || commitments.length >= 5) reject('You can’t bid yet, or you’re at your limit of 5 wins a week.');
   } else {
     const trophy = state.trophies[listing.trophyId] ?? reject('Unknown trophy.');
-    const allowed = band?.(trophy.species, trophy.appraisal);
+    const allowed = band?.(trophy.species, trophy.baseAppraisal ?? trophy.appraisal);
     if (!allowed) reject('No NPC price band.');
     assertMoney(allowed.min);
     assertMoney(allowed.max);

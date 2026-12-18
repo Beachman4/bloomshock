@@ -1,6 +1,7 @@
 ﻿import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, PixelRatio, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import type { ReactionId } from '@bloomshock/art-pipeline';
+import type { GenePattern, GeneVariant } from '@bloomshock/engine';
 import { Canvas, FitBox, Group, ImageFormat, Picture, rect } from '@shopify/react-native-skia';
 import { ArtCache, specimenPicture, useCachedPicture, warmPicture } from './artwork';
 import { rasterSnapshot } from './bake-native';
@@ -23,16 +24,20 @@ export interface SpecimenImageProps {
   readonly style?: StyleProp<ViewStyle>;
   readonly placeholder?: boolean;
   readonly weightBucket?: WeightBucket;
+  readonly gene?: GeneVariant | null | undefined;
+  readonly genePattern?: GenePattern | null | undefined;
 }
 
 export const SpecimenImage = memo(function SpecimenImage({
   artId, reactions, size = 72, width = size, height = size, label, style, placeholder = false, weightBucket = 'under10',
+  gene, genePattern,
 }: SpecimenImageProps) {
   const source = useMemo(() => {
     const overlays = artReactions(reactions);
-    return { id: artId, artId, reactions: overlays, weightBucket, key: spriteKey(artId, overlays, weightBucket) };
-  }, [artId, reactions, weightBucket]);
-  const bundled = placeholder ? dailySpecimenImages[artId] : undefined;
+    return { id: artId, artId, reactions: overlays, weightBucket, key: spriteKey(artId, overlays, weightBucket, gene, genePattern),
+      ...(gene ? { gene, ...(genePattern == null ? {} : { genePattern }) } : {}) };
+  }, [artId, reactions, weightBucket, gene, genePattern]);
+  const bundled = placeholder && !gene ? dailySpecimenImages[artId] : undefined;
   const staticPortrait = bundled !== undefined && source.reactions.length === 0 && weightBucket === 'under10';
   const request = useCallback(() => specimenPicture(source, 1), [source]);
   const picture = useCachedPicture(staticPortrait ? '' : 'specimen:' + source.key, request);
