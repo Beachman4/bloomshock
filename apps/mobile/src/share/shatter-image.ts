@@ -12,10 +12,21 @@ import { drawShatterCard, shatterCardSize, type CardFonts, type ShatterCardText 
 
 let fonts: Promise<CardFonts> | undefined;
 
+async function readAssetBytes(uri: string): Promise<Uint8Array> {
+  try {
+    return await new File(uri).bytes();
+  } catch {
+    const response = await fetch(uri);
+    if (!response.ok) throw new Error('Card font could not be loaded.');
+    return new Uint8Array(await response.arrayBuffer());
+  }
+}
+
 async function typeface(module: number): Promise<SkTypeface> {
   const asset = await Asset.fromModule(module).downloadAsync();
-  if (!asset.localUri) throw new Error('Card font is missing.');
-  const data = Skia.Data.fromBytes(await new File(asset.localUri).bytes());
+  const uri = asset.localUri ?? asset.uri;
+  if (!uri) throw new Error('Card font is missing.');
+  const data = Skia.Data.fromBytes(await readAssetBytes(uri));
   const face = Skia.Typeface.MakeFreeTypeFaceFromData(data);
   if (!face) throw new Error('Card font could not be read.');
   return face;

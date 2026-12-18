@@ -22,7 +22,11 @@ class BloomshockShareModule : Module() {
         clipData = ClipData.newRawUri(null, image)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       }
-      activity.startActivity(Intent.createChooser(send, title))
+      val chooser = Intent.createChooser(send, title).apply {
+        clipData = ClipData.newRawUri(null, image)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+      activity.startActivity(chooser)
     }
   }
 }

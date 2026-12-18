@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { composeBedRecipe, geneRecipe, type ArtRecipe, type DrawOp, type PathDescriptor, type RecipeLayer } from '@bloomshock/art-pipeline';
 import { loadArtPaths } from '../platform/art';
 import { bucketGirth } from './breakage';
-import { artRecipe } from './species';
+import { artRecipe, speciesArtId } from './species';
 import type { SpriteSource } from './scene';
 
 const blends = { normal: BlendMode.SrcOver, screen: BlendMode.Screen, plus: BlendMode.Plus };
@@ -126,7 +126,7 @@ export async function specimenPicture(source: SpecimenSource, size: number): Pro
 }
 
 export function drawSpecimen(canvas: SkCanvas, source: SpecimenSource, descriptors: readonly PathDescriptor[]) {
-  const plain = artRecipe(source.artId);
+  const plain = artRecipe(source.artId) ?? artRecipe(speciesArtId(source.artId, 'mythic'));
   if (!plain) return;
   // Gene pigment is a pure recipe transform of layer-0 foliage; veins, specular and reaction overlays stay above it.
   const subject = geneRecipe(plain, source.gene, source.genePattern);

@@ -272,7 +272,7 @@ export default function Tutorial() {
     previousStep.current = { step, audible, elapsedConsignment };
     if (!audible || !previous.audible) return;
     if ((previous.step !== step && (step === 'first_storm' || step === 'raid_ready' || step === 'consignment' ||
-         step === 'welcome_plant' || step === 'push')) ||
+         step === 'push')) ||
         (step === 'consignment' && previous.step === step && !previous.elapsedConsignment && elapsedConsignment)) {
       playCue('ftue_reveal');
     }
@@ -473,7 +473,7 @@ export default function Tutorial() {
         {step === 'north_wing' && <>
           <Body style={styles.copy}><CurrencyGlyph kind="suncoins" /> Suncoins buy seeds. <CurrencyGlyph kind="appraisal" /> Trophies stay in your Museum. Open North Wing for 2 more beds.</Body>
           {trophy && <PeakShareButton label="Share Glass-Breaker Harvest" peak={{
-            kind: 'trophy', name: 'Starfruit Heirloom', artId: 'ftue_starfruit', appraisal: trophy.appraisal, glassBreaker: true,
+            kind: 'trophy', name: 'Starfruit Heirloom', artId: 'starfruit_titan', appraisal: trophy.appraisal, glassBreaker: true,
           }} />}
           <Button label="Open North Wing" onPress={() => tutorial({ kind: 'north_wing' })} />
         </>}

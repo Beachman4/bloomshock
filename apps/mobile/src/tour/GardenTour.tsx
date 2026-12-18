@@ -21,8 +21,7 @@ export function GardenTour({ tabNames, barHeight, bottomInset }: {
   const advance = (action: 'next' | 'skip') => {
     const next = advanceGardenTour(storage, action);
     if (next === state) return;
-    if (showGardenTour(next, true)) playCue('ftue_reveal');
-    else playCue('ui_tap');
+    playCue('ui_tap');
     setState(next);
   };
   return <View style={styles.overlay} pointerEvents="box-none" accessibilityViewIsModal>

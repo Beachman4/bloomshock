@@ -34,7 +34,7 @@ export function peakCard(peak: Peak): PeakCard {
       artId: peak.artId ?? 'fulmen_coil', url: peak.url ?? install };
     case 'trophy': return { title: peak.preserved ? 'Preserved trophy' : peak.glassBreaker ? 'Glass-Breaker Harvest' : 'Harvest trophy', subject: peak.name,
       detail: `${peak.glassBreaker ? '250 kg or more · ' : ''}✦ ${count(peak.appraisal)}`,
-      artId: peak.artId ?? 'ftue_starfruit', url: install,
+      artId: peak.artId && peak.artId !== 'ftue_starfruit' ? peak.artId : 'starfruit_titan', url: install,
       ...(peak.gene ? { gene: peak.gene, ...(peak.genePattern === undefined ? {} : { genePattern: peak.genePattern }) } : {}),
       ...(peak.provenance ? { provenance: provenanceLines(peak.provenance) } : {}) };
     case 'discovery': return { title: '#0001 World Discovery', subject: peak.name,
