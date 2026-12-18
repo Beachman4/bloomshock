@@ -4,7 +4,12 @@ import { decodeMe } from '../src/game/server-sync';
 import { createGardenStore } from '../src/game/store';
 import { ApiClient, ApiError, ApiProtocolError, type HttpFetch } from '../src/net/api';
 import { ServerClock } from '../src/net/clock';
-import { googleClientIdForPlatform, googleRedirectUri, googleReversedScheme } from '../src/platform/oauth-helpers';
+import {
+  googleClientIdForPlatform,
+  googleRedirectUri,
+  googleReversedScheme,
+  isMatchingGoogleRedirectUrl,
+} from '../src/platform/oauth-helpers';
 import { memoryStorage } from '../src/platform/storage';
 
 const at = 1_800_000_000_000;
@@ -295,5 +300,16 @@ describe('GardenStore.signInWithOAuth', () => {
     expect(redirectSystemPath({ path: uri, initial: true })).toBe('/');
     expect(redirectSystemPath({ path: '/r/replay123', initial: false })).toBe('/r/replay123');
     expect(redirectSystemPath({ path: '/s/sos-token', initial: true })).toBe('/s/sos-token');
+  });
+
+  it('matches Android Google OAuth return URLs regardless of slash count or scheme casing', () => {
+    const redirectUri = 'com.googleusercontent.apps.779647585748-jacipp1facpia48pk6692nn8tm3gs59g:/oauth2redirect/google';
+    expect(isMatchingGoogleRedirectUrl(`${redirectUri}?code=abc&state=123`, redirectUri)).toBe(true);
+    expect(isMatchingGoogleRedirectUrl(
+      'COM.GOOGLEUSERCONTENT.APPS.779647585748-jacipp1facpia48pk6692nn8tm3gs59g:///oauth2redirect/google?code=abc',
+      redirectUri,
+    )).toBe(true);
+    expect(isMatchingGoogleRedirectUrl('bloomshock://invite/abc', redirectUri)).toBe(false);
+    expect(isMatchingGoogleRedirectUrl(null, redirectUri)).toBe(false);
   });
 });

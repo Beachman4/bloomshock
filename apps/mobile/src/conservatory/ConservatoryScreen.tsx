@@ -273,10 +273,10 @@ export function ConservatoryScreen() {
   const handledNotification = useRef(0);
   useEffect(() => {
     if (!online || state.notificationRefresh === handledNotification.current) return;
+    handledNotification.current = state.notificationRefresh;
     let active = true;
     void inbox.refetch().then(({ data }) => {
       if (!active || !data) return;
-      handledNotification.current = state.notificationRefresh;
       if (!data.inbound.some(item => item.status === 'LOCKED' || item.status === 'COMMITTED')) setPage('forecast');
     });
     return () => { active = false; };

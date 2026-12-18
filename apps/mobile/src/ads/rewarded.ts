@@ -28,7 +28,7 @@ export const AD_REQUEST_TIMEOUT_MS = 120_000;
 
 export function createRewardedAds(api: ApiClient, storage: StringStorage, nextId: () => string,
   adapter: RewardedAdAdapter, activeAccount: () => string | undefined, refresh: () => void,
-  onRewardedAdClosed?: () => void) {
+  onRewardedAdClosed?: () => void, isAdsEnabled: () => boolean = () => true) {
   let state: RewardedAdState = { status: 'idle', error: null, request: null, presenting: false };
   const listeners = new Set<() => void>();
   const publish = (status: RewardedAdStatus, error: string | null = null) => {
@@ -117,7 +117,7 @@ export function createRewardedAds(api: ApiClient, storage: StringStorage, nextId
       return flushAcknowledgements();
     },
     async show(placement: AdPlacement, plantId?: string) {
-      if (playing) return;
+      if (playing || !isAdsEnabled()) return;
       state = { ...state, request: rewardedAdRequest(placement, plantId) };
       latestEarned = undefined;
       const account = activeAccount();

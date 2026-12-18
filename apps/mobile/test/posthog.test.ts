@@ -1,11 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createMobilePostHogClient,
+  DEFAULT_REMOTE_FLAGS,
+  parseRemoteFlags,
   POSTHOG_ANON_ID_KEY,
   POSTHOG_IDENTIFIED_ID_KEY,
   POSTHOG_QUEUE_KEY,
   type MobilePostHogEvent,
 } from '../src/net/posthog';
+import { createRewardedAds, type RewardedAdAdapter } from '../src/ads/rewarded';
+import { ApiClient, type HttpFetch } from '../src/net/api';
+import { ServerClock } from '../src/net/clock';
 import { memoryStorage } from '../src/platform/storage';
 
 function okResponse() {
@@ -193,5 +198,104 @@ describe('Mobile PostHog client', () => {
     expect(client.snapshot()).toEqual([]);
     expect(batches).toHaveLength(3);
     expect(batches[2]?.[0]?.event).toBe('retry_me');
+  });
+
+  it('parses PostHog /decide/?v=3 ads_enabled flag fail-closed and notifies subscribers on changes', async () => {
+    // Omitted, null, false, or non-true values stay disabled (PostHog omits disabled flags).
+    expect(parseRemoteFlags(undefined)).toEqual({ adsEnabled: false });
+    expect(parseRemoteFlags(null)).toEqual({ adsEnabled: false });
+    expect(parseRemoteFlags({})).toEqual({ adsEnabled: false });
+    expect(parseRemoteFlags({ ads_enabled: false })).toEqual({ adsEnabled: false });
+    expect(parseRemoteFlags({ ads_enabled: 'false' })).toEqual({ adsEnabled: false });
+    expect(parseRemoteFlags({ ads_enabled: 1 })).toEqual({ adsEnabled: false });
+    expect(parseRemoteFlags({ ads_enabled: true })).toEqual({ adsEnabled: true });
+    expect(parseRemoteFlags({ ads_enabled: 'true' })).toEqual({ adsEnabled: true });
+
+    // Unconfigured PostHog client fails open so local/dev tests keep working without an API key.
+    const disabled = createMobilePostHogClient({ storage: memoryStorage() });
+    expect(disabled.remoteFlags()).toEqual({ adsEnabled: true });
+    await expect(disabled.fetchFlags()).resolves.toEqual({ adsEnabled: true });
+
+    // Configured PostHog client starts fail-closed so disabled ads never flash on cold start.
+    let nextDecide: Response = new Response(JSON.stringify({ featureFlags: { ads_enabled: true } }), { status: 200 });
+    const decideCalls: { url: string; body: Record<string, unknown> }[] = [];
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const target = String(url);
+      if (target.endsWith('/decide/?v=3')) {
+        decideCalls.push({ url: target, body: JSON.parse(String(init?.body ?? '{}')) });
+        return nextDecide;
+      }
+      return okResponse();
+    });
+
+    const client = createMobilePostHogClient({
+      apiKey: 'phc_flags_test',
+      host: 'https://us.i.posthog.com/',
+      storage: memoryStorage(),
+      nextId: () => 'anon-flags',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    expect(client.remoteFlags()).toEqual(DEFAULT_REMOTE_FLAGS);
+    expect(client.remoteFlags().adsEnabled).toBe(false);
+
+    const listener = vi.fn();
+    const unsubscribe = client.subscribeFlags(listener);
+
+    await expect(client.fetchFlags()).resolves.toEqual({ adsEnabled: true });
+    expect(decideCalls[0]).toEqual({
+      url: 'https://us.i.posthog.com/decide/?v=3',
+      body: { api_key: 'phc_flags_test', distinct_id: 'anon-flags' },
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    // Transient failure preserves current flags without notifying.
+    nextDecide = new Response('unavailable', { status: 503 });
+    await expect(client.fetchFlags()).resolves.toEqual({ adsEnabled: true });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    // PostHog omitting ads_enabled turns ads off and notifies listeners.
+    client.identify('acct-77');
+    nextDecide = new Response(JSON.stringify({ featureFlags: {} }), { status: 200 });
+    await expect(client.fetchFlags()).resolves.toEqual({ adsEnabled: false });
+    expect(decideCalls[2]?.body.distinct_id).toBe('acct-77');
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    // Reset reverts flags back to fail-closed default.
+    nextDecide = new Response(JSON.stringify({ featureFlags: { ads_enabled: 'true' } }), { status: 200 });
+    await client.fetchFlags();
+    expect(client.remoteFlags().adsEnabled).toBe(true);
+    client.reset();
+    expect(client.remoteFlags().adsEnabled).toBe(false);
+    unsubscribe();
+  });
+
+  it('blocks rewarded ad playback completely when isAdsEnabled returns false', async () => {
+    const httpCalls = vi.fn<HttpFetch>(async () => Response.json({}));
+    const api = new ApiClient(new ServerClock(() => 1_800_000_000_000), 'https://api.test', httpCalls);
+    const prepare = vi.fn(async () => undefined);
+    const present = vi.fn(async () => undefined);
+    const adapter: RewardedAdAdapter = {
+      testUnits: () => false,
+      unavailableReason: () => undefined,
+      prepare,
+      present,
+    };
+    const ads = createRewardedAds(
+      api,
+      memoryStorage(),
+      () => 'id-1',
+      adapter,
+      () => 'acct-1',
+      () => undefined,
+      undefined,
+      () => false,
+    );
+
+    await ads.show('harvest_bonus');
+    expect(ads.snapshot().status).toBe('idle');
+    expect(prepare).not.toHaveBeenCalled();
+    expect(present).not.toHaveBeenCalled();
+    expect(httpCalls).not.toHaveBeenCalled();
   });
 });

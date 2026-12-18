@@ -94,6 +94,7 @@ export default function SettingsRoute() {
   const [appleAvailable, setAppleAvailable] = useState(false);
   const [message, setMessage] = useState('');
   const saving = useRef(false);
+  const { adsEnabled } = useSyncExternalStore(posthog.subscribeFlags, posthog.remoteFlags, posthog.remoteFlags);
   const ota = useSyncExternalStore(otaUpdates.subscribe, otaUpdates.snapshot, otaUpdates.snapshot);
   const linkedProviders = profile?.linkedProviders ?? [];
   const googleLinked = linkedProviders.includes('google');
@@ -125,10 +126,18 @@ export default function SettingsRoute() {
   useEffect(() => setPrivacy(undefined), [profile?.id, profile?.privacyEnabled]);
   useEffect(() => {
     let mounted = true;
-    void requiresAdPrivacyOptions().then(required => { if (mounted) setShowAdPrivacyOptions(required); }).catch(() => undefined);
     void isAppleOAuthAvailable().then(available => { if (mounted) setAppleAvailable(available); }).catch(() => undefined);
     return () => { mounted = false; };
   }, []);
+  useEffect(() => {
+    if (!adsEnabled) {
+      setShowAdPrivacyOptions(false);
+      return;
+    }
+    let mounted = true;
+    void requiresAdPrivacyOptions().then(required => { if (mounted) setShowAdPrivacyOptions(required); }).catch(() => undefined);
+    return () => { mounted = false; };
+  }, [adsEnabled]);
 
   function run(task: () => Promise<void>, onError?: (message: string) => void) {
     if (saving.current) return;
@@ -371,7 +380,7 @@ export default function SettingsRoute() {
       <Button label="Privacy Policy" variant="quiet" onPress={() =>
         openLink(WEB_BASE_URL + '/privacy', 'Could not open the Privacy Policy.')} />
       <Button label="Terms of Service" variant="quiet" onPress={() => openLink(WEB_BASE_URL + '/terms', 'Could not open the Terms.')} />
-      {showAdPrivacyOptions && <Button label="Ad privacy choices" variant="quiet" disabled={busy}
+      {adsEnabled && showAdPrivacyOptions && <Button label="Ad privacy choices" variant="quiet" disabled={busy}
         onPress={() => run(openAdPrivacyOptions)} />}
       <Button label={MODERATION_EMAIL} variant="quiet" onPress={() =>
         openLink('mailto:' + MODERATION_EMAIL, 'Open your email app to contact ' + MODERATION_EMAIL + '.')} />

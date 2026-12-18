@@ -34,7 +34,10 @@ export default function Layout() {
   const wasForeground = useRef<boolean | null>(null);
   const sessionStartedAt = useRef<number | null>(null);
   useEffect(() => {
-    if (accountId) posthog.identify(accountId);
+    if (accountId) {
+      posthog.identify(accountId);
+      void posthog.fetchFlags();
+    }
   }, [accountId]);
   useEffect(() => {
     if (pathname) posthog.capture('$screen', { $screen_name: pathname });
@@ -63,6 +66,7 @@ export default function Layout() {
             mode: state.mode,
             ftue_complete: selectFtueComplete(state),
           });
+          void posthog.fetchFlags();
         } else if (!active && wasForeground.current === true) {
           wasForeground.current = false;
           const sessionDurationMs = sessionStartedAt.current !== null

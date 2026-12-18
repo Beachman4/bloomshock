@@ -66,7 +66,15 @@ vi.mock('../src/ads/native-adapter', () => ({}));
 vi.mock('../src/game/native-store', () => ({
   api: { authenticated: true },
   gardenStore: { getState: () => ({ deleteAccount: native.deleteAccount }) },
-  posthog: { capture: native.posthogCapture, identify: vi.fn(), reset: native.posthogReset, flush: vi.fn().mockResolvedValue(undefined) },
+  posthog: {
+    capture: native.posthogCapture,
+    identify: vi.fn(),
+    reset: native.posthogReset,
+    flush: vi.fn().mockResolvedValue(undefined),
+    remoteFlags: () => ({ adsEnabled: false }),
+    subscribeFlags: () => () => {},
+    fetchFlags: vi.fn().mockResolvedValue({ adsEnabled: false }),
+  },
   useGarden: (select: (state: unknown) => unknown) => select({ mode: 'server', connection: 'online', nowMs: 0,
     demo: { quietHours: { startMinute: 1380, durationMinutes: 360 } } }),
 }));

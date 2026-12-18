@@ -27,6 +27,17 @@ export function googleRedirectUri(clientId: string | undefined): string | undefi
   return scheme ? `${scheme}:/oauth2redirect/google` : undefined;
 }
 
+export function isMatchingGoogleRedirectUrl(url: string | null | undefined, redirectUri: string): boolean {
+  if (!url) return false;
+  const lowerUrl = url.toLowerCase();
+  const lowerRedirect = redirectUri.toLowerCase();
+  if (lowerUrl.startsWith(lowerRedirect)) return true;
+  const colon = lowerRedirect.indexOf(':');
+  if (colon <= 0) return false;
+  const schemePrefix = lowerRedirect.slice(0, colon + 1);
+  return lowerUrl.startsWith(schemePrefix) && lowerUrl.includes('/oauth2redirect');
+}
+
 export function googleClientIdForPlatform(platform: string, env: GoogleClientEnv): string | undefined {
   const raw = platform === 'ios' ? env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID
     : platform === 'android' ? env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID

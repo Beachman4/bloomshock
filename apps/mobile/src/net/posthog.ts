@@ -26,6 +26,30 @@ export interface MobilePostHogOptions {
   readonly batchLimit?: number;
 }
 
+export interface RemoteFlags {
+  readonly adsEnabled: boolean;
+}
+
+export const DEFAULT_REMOTE_FLAGS: RemoteFlags = {
+  adsEnabled: false,
+};
+
+const UNCONFIGURED_REMOTE_FLAGS: RemoteFlags = {
+  adsEnabled: true,
+};
+
+/**
+ * PostHog `/decide/?v=3` omits disabled boolean flags from `featureFlags`.
+ * Treat missing, false, or invalid values as disabled (fail-closed) and only
+ * enable ads when `ads_enabled` is explicitly `true` or `'true'`.
+ */
+export function parseRemoteFlags(flags: Record<string, unknown> | null | undefined): RemoteFlags {
+  const raw = flags && isPlainRecord(flags) ? flags.ads_enabled : undefined;
+  return {
+    adsEnabled: raw === true || raw === 'true',
+  };
+}
+
 export interface MobilePostHogClient {
   readonly enabled: boolean;
   distinctId(): string;
@@ -34,6 +58,9 @@ export interface MobilePostHogClient {
   reset(): void;
   flush(force?: boolean): Promise<void>;
   snapshot(): readonly MobilePostHogEvent[];
+  remoteFlags(): RemoteFlags;
+  subscribeFlags(listener: () => void): () => void;
+  fetchFlags(): Promise<RemoteFlags>;
 }
 
 function defaultId(): string {
@@ -92,10 +119,15 @@ export function createMobilePostHogClient(options: MobilePostHogOptions): Mobile
       reset() {},
       flush: () => Promise.resolve(),
       snapshot: () => [],
+      remoteFlags: () => UNCONFIGURED_REMOTE_FLAGS,
+      subscribeFlags: () => () => {},
+      fetchFlags: () => Promise.resolve(UNCONFIGURED_REMOTE_FLAGS),
     };
   }
 
-  const endpoint = normalizeHost(options.host) + '/batch/';
+  const host = normalizeHost(options.host);
+  const endpoint = host + '/batch/';
+  const decideEndpoint = host + '/decide/?v=3';
   const storage = options.storage;
   const now = options.now ?? Date.now;
   const nextId = options.nextId ?? defaultId;
@@ -127,6 +159,38 @@ export function createMobilePostHogClient(options: MobilePostHogOptions): Mobile
   let backoffUntil = 0;
   let failures = 0;
   let inFlight: Promise<void> | undefined;
+  let flags: RemoteFlags = DEFAULT_REMOTE_FLAGS;
+  const flagListeners = new Set<() => void>();
+  let flagsInFlight: Promise<RemoteFlags> | undefined;
+
+  function setFlags(next: RemoteFlags): void {
+    if (next.adsEnabled === flags.adsEnabled) return;
+    flags = next;
+    flagListeners.forEach(listener => listener());
+  }
+
+  function fetchFlags(): Promise<RemoteFlags> {
+    if (flagsInFlight) return flagsInFlight;
+    const distinctId = identifiedId ?? anonId;
+    flagsInFlight = Promise.resolve().then(async () => {
+      try {
+        const response = await fetchImpl(decideEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ api_key: apiKey, distinct_id: distinctId }),
+        });
+        if (!response.ok) return flags;
+        const data: unknown = await response.json();
+        const featureFlags = isPlainRecord(data) && isPlainRecord(data.featureFlags) ? data.featureFlags : undefined;
+        const parsed = parseRemoteFlags(featureFlags);
+        setFlags(parsed);
+        return flags;
+      } catch {
+        return flags;
+      }
+    }).finally(() => { flagsInFlight = undefined; });
+    return flagsInFlight;
+  }
 
   function persistQueue(): void {
     storage.set(POSTHOG_QUEUE_KEY, JSON.stringify(queue));
@@ -230,8 +294,15 @@ export function createMobilePostHogClient(options: MobilePostHogOptions): Mobile
       storage.delete(POSTHOG_IDENTIFIED_ID_KEY);
       anonId = nextId();
       storage.set(POSTHOG_ANON_ID_KEY, anonId);
+      setFlags(DEFAULT_REMOTE_FLAGS);
     },
     flush,
     snapshot: () => [...queue],
+    remoteFlags: () => flags,
+    subscribeFlags(listener) {
+      flagListeners.add(listener);
+      return () => { flagListeners.delete(listener); };
+    },
+    fetchFlags,
   };
 }
