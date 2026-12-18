@@ -159,7 +159,7 @@ const config: ExpoConfig = {
   },
   ios: {
     bundleIdentifier: identifier,
-    buildNumber: '18',
+    buildNumber: '19',
     supportsTablet: false,
     usesAppleSignIn: true,
     associatedDomains: [`applinks:${host}`],
