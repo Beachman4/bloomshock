@@ -110,6 +110,7 @@ if (!Number.isSafeInteger(versionCode) || versionCode < 1 || versionCode > 2_100
 const config: ExpoConfig = {
   name: 'Bloomshock',
   slug: 'bloomshock',
+  owner: 'the-nine-grounds',
   version: '1.0.0',
   scheme: 'bloomshock',
   orientation: 'portrait',
@@ -119,6 +120,7 @@ const config: ExpoConfig = {
   icon: './assets/icon.png',
   // expo-constants serializes fresh public config during each Android Gradle build.
   extra: {
+    eas: { projectId: 'c71a115e-f2c8-436a-a13d-04537e49bdd0' },
     bloomshockTesterBuild: testerBuild,
     ...(testerMarker ? { bloomshockTesterMarker: testerMarker } : {}),
     ...(testerApiUrl ? { bloomshockTesterApiUrl: testerApiUrl } : {}),
