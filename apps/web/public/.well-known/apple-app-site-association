@@ -1,0 +1,19 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appIDs": [
+          "2GXCG88GFX.com.the9grounds.bloomshock"
+        ],
+        "components": [
+          { "/": "/s/*", "comment": "Shared specimen links" },
+          { "/": "/r/*", "comment": "Replay links" },
+          { "/": "/d/*", "comment": "Daily dare links" },
+          { "/": "/h/*", "comment": "Herbarium links" },
+          { "/": "/invite/*", "comment": "Gardener invite links" }
+        ]
+      }
+    ]
+  }
+}
