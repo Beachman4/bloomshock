@@ -19,11 +19,14 @@ const androidAppId = (process.env.ADMOB_ANDROID_APP_ID || process.env.EXPO_PUBLI
 const iosAppId = (process.env.ADMOB_IOS_APP_ID || process.env.EXPO_PUBLIC_ADMOB_IOS_APP_ID)?.trim();
 
 if (storeBuild) {
+  const buildPlatform = process.env.EAS_BUILD_PLATFORM;
+  const targetPlatforms = buildPlatform === 'android' || buildPlatform === 'ios' ? [buildPlatform] : ['android', 'ios'];
   const invalidIds: string[] = [];
   for (const [platform, appId] of [['ANDROID', androidAppId], ['IOS', iosAppId]] as const) {
     if (!appId || !/^ca-app-pub-(?!0{16})\d{16}~(?!0{10})\d{10}$/.test(appId) || appId.startsWith('ca-app-pub-3940256099942544~')) {
       invalidIds.push(`EXPO_PUBLIC_ADMOB_${platform}_APP_ID`);
     }
+    if (!targetPlatforms.includes(platform.toLowerCase())) continue;
     const seen = new Set<string>();
     for (const placement of ['HARVEST_BONUS', 'INCUBATOR_BOOST', 'CONTRACT_FRAGMENT', 'POST_RAID_SHIELD', 'RESTOCK_PEEK', 'SHATTER_SEED']) {
       const name = `EXPO_PUBLIC_ADMOB_${platform}_${placement}_AD_UNIT_ID`;
@@ -36,9 +39,7 @@ if (storeBuild) {
   }
   if (invalidIds.length) throw new Error('Set real, distinct production AdMob IDs for ' + invalidIds.join(', ') + '.');
 
-  const buildPlatform = process.env.EAS_BUILD_PLATFORM;
-  const billingPlatforms = buildPlatform === 'android' || buildPlatform === 'ios' ? [buildPlatform] : ['android', 'ios'];
-  const missingKeys = billingPlatforms.map(platform => `EXPO_PUBLIC_REVENUECAT_${platform.toUpperCase()}_KEY`)
+  const missingKeys = targetPlatforms.map(platform => `EXPO_PUBLIC_REVENUECAT_${platform.toUpperCase()}_KEY`)
     .filter(name => !process.env[name]?.trim());
   if (missingKeys.length) throw new Error('Set production RevenueCat keys for ' + missingKeys.join(', ') + '.');
 }
@@ -48,7 +49,7 @@ if (!Number.isSafeInteger(versionCode) || versionCode < 1 || versionCode > 2_100
 }
 
 const config: ExpoConfig = {
-  name: 'Bloomshock: Grow Mutant Garden',
+  name: 'Bloomshock',
   slug: 'bloomshock',
   version: '0.1.0',
   scheme: 'bloomshock',
