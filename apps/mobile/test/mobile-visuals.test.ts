@@ -76,9 +76,10 @@ vi.mock('../src/conservatory/preferences', () => ({
 vi.mock('../src/social/AlertPreferences', () => ({ AlertPreferences: () => null }));
 vi.mock('../src/theme', () => ({ colors: { deep: '#121B1F', gold: '#ECD6A9' }, space: { sm: 8, md: 16 }, fonts: {} }));
 vi.mock('../src/platform/native-storage', async () => ({ storage: (await import('../src/platform/storage')).memoryStorage() }));
-vi.mock('../src/platform/art', () => ({ artModule: 1, loadArtPaths: vi.fn() }));
+vi.mock('../src/platform/art', () => ({ artModule: 1, loadArtPaths: vi.fn(), cachedArtPaths: vi.fn() }));
 vi.mock('../src/platform/first-frame', () => ({ startupCheckpoint: vi.fn() }));
 vi.mock('../src/audio/manager', () => ({ playCue: vi.fn() }));
+vi.mock('../src/platform/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../src/ui', () => ({
   Body: ({ children }: { children?: ReactNode }) => children,
   Label: ({ children }: { children?: ReactNode }) => children,
@@ -157,7 +158,7 @@ it('keeps the fallback board, beds, sprites and planting hit targets after alloc
   expect(native.frost).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ width: 320, height: 460 }));
 });
 
-it.each([['pending', 'Seed Shop'], ['pending:1', 'Daily Storm'], ['pending:2', 'Hatchery']])(
+it.each([['pending', 'Shop'], ['pending:1', 'Play'], ['pending:2', 'Hatchery']])(
   'dims the garden above the tab bar during tour state %s', (state, title) => {
     storage.set('onboarding.garden-tour.v1', state);
     const tour = renderToStaticMarkup(createElement(GardenTour, {

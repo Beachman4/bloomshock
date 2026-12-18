@@ -1,46 +1,53 @@
 ﻿import { useQuery } from '@tanstack/react-query';
 import { Redirect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { canonicalArtIdV1, utcDay, WEATHER, type GardenStormPayload, type StrikeWeather, type Wind } from '@bloomshock/engine';
+import { canonicalArtIdV1, RAID, WEATHER, type GardenStormPayload, type StrikeWeather, type Wind } from '@bloomshock/engine';
 import { harvestCues, strikeCues, weatherCue } from '../audio/events';
 import { playCue } from '../audio/manager';
 import { useAmbience, useAudioFocus, useScreenAudio } from '../audio/useAudio';
-import { api, gardenStore, useGarden } from '../game/native-store';
-import type { Seed } from '../game/model';
+import { readAlmanac, readFinds } from '../almanac/almanac';
+import { BED_EXPANSION_TIERS } from '../game/meta-client';
 import type { GardenAction } from '../game/local-garden';
+import type { Seed } from '../game/model';
+import { api, gardenStore, useGarden } from '../game/native-store';
 import {
-  selectBellJar, selectBottledStorm, selectFirstFront, selectForecast, selectFtueComplete, selectGarden, selectOffline, selectPrompt, selectSeeds,
+  selectBottledStorm, selectFirstFront, selectForecast, selectFtueComplete, selectGarden, selectOffline, selectPrompt, selectSeeds,
   selectStormRacks, selectSuncoins,
 } from '../game/store';
-import { readAlmanac, readFinds } from '../almanac/almanac';
-import { DAY_MS, EPOCH_MS } from '../game/weather';
+import { EPOCH_MS } from '../game/weather';
 import { practiceCompanions, usePerchedCompanion } from '../hatchery/companion';
-import { petArt } from '../hatchery/hatchery';
+import { petArt, petPerk } from '../hatchery/hatchery';
 import { ApiError, record } from '../net/api';
 import { haptic } from '../platform/haptics';
+import { storage } from '../platform/native-storage';
 import { decodeInbox } from '../raid/service';
 import { companionMood } from '../renderer/companion';
 import { ConservatoryCanvas } from '../renderer/ConservatoryCanvas';
-import { SpecimenImage, warmSpecimenSnapshot } from '../renderer/SpecimenImage';
-import { spriteKey, visibleGridLabel } from '../renderer/scene';
+import { boardScene, spriteKey, visibleGridLabel } from '../renderer/scene';
 import { serialName } from '../renderer/serial';
 import { displayName, speciesAbility, speciesArtId } from '../renderer/species';
+import { SpecimenImage, warmSpecimenSnapshot } from '../renderer/SpecimenImage';
+import { windTravelIcon } from '../renderer/storm-geometry';
 import type { CanvasDropPoint, CanvasPop, CanvasStrike } from '../renderer/types';
-import { ReplayPlayer } from '../replay/ReplayPlayer';
-import { decodeLatestReplay } from '../replay/latest';
 import { PeakShareButton } from '../share/PeakShareButton';
+import { consumeWebHandoffSource } from '../links/route-screen';
 import { starterOffer } from '../shop/starter-offer';
-import { storage } from '../platform/native-storage';
-import { Body, Button, Countdown, CurrencyGlyph, Icon, Label, Notice, Screen, Sheet, Surface, SurfaceBackdrop, Title } from '../ui';
-import { colors, space } from '../theme';
-import { BottleDetails, ForecastDetails, inspectSpecimenArt, inspectSpecimenSize, LoginDecision, RewardedButton, SpecimenDetails } from './Details';
+import { colors, fonts, space } from '../theme';
+import { Badge, Body, Button, Countdown, CurrencyGlyph, formatCountdown, Icon, Label, Notice, Screen, Sheet, Surface, SurfaceBackdrop, Title } from '../ui';
+import { DailyQuestsSheet } from '../ui/DailyQuestsSheet';
+import { emitMilestone } from '../ui/MilestoneBanner';
+import { emitRewardBurst } from '../ui/RewardBurst';
 import { decodeGardenStorm, isLocalStormFresh, localStorm, localStormId, takeStorm, withWaitingPlants } from './cascade';
+import { ForecastDetails, inspectSpecimenArt, inspectSpecimenSize, LoginDecision, RewardedButton, SpecimenDetails } from './Details';
+import { conservatoryHint } from './guide';
+import { GuideSheet } from './GuideSheet';
 import { HarvestHold } from './HarvestHold';
-import { jarOdds, oddsPops, oddsSummary, type JarOdds } from './jar-odds';
+import { jarOdds, oddsSummary, richOddsPops, type JarOdds } from './jar-odds';
+import { MuseumSheet } from './MuseumSheet';
 import { useReducedMotion } from './preferences';
 import { dareCodes, replantSeed, shatterLosses, type ShatterLoss } from './shatter';
 import { ShatterCard } from './ShatterCard';
@@ -48,25 +55,41 @@ import { StormRack } from './StormRack';
 import { useBreakage } from './useBreakage';
 import { useCascade } from './useCascade';
 import { recordWingMilestone, useWings } from './useWings';
-import { WingDetails } from './WingDetails';
-import { amount, boardView, compass, latestStrike, occupiedBeds, openBedsLabel, specimenOccupants, type PlantView } from './view';
+import { amount, boardView, compass, latestStrike, occupiedBeds, specimenOccupants, type PlantView } from './view';
 
 const emptyEvents: readonly Record<string, unknown>[] = [];
 const noBeds: readonly { number: number; cell: number }[] = [];
-// Any of these means the hand on screen is out of date.
 const staleJars = new Set(['STALE_HAND', 'JAR_UNAVAILABLE', 'JAR_COOLDOWN', 'FIRST_FRONT_ENDED', 'RACK_UNAVAILABLE',
   'QUEUED_STRIKE_PENDING', 'NO_ELIGIBLE_STRIKES']);
 const discoveryFreshMs = 60_000;
-type Page = 'forecast' | 'inspect' | 'bottle' | 'bellJar' | 'replay' | 'trophy' | 'reed' | 'wings';
+type Page = 'forecast' | 'inspect' | 'trophy' | 'reed' | 'guide' | 'museum' | 'quests' | 'expand';
 
 function seedArt(seed: Seed) {
   return seed.kind === 'titan' ? 'starfruit_titan' : speciesArtId(seed.speciesId, seed.rarity);
 }
 
-function SeedTile({ seed, selected, reduced, onPress, drop }: {
-  readonly seed: Seed; readonly selected: boolean; readonly reduced: boolean;
+interface SeedStack {
+  readonly key: string;
+  readonly seed: Seed;
+  readonly count: number;
+}
+
+function groupTraySeeds(seeds: readonly Seed[]): readonly SeedStack[] {
+  const byKey = new Map<string, SeedStack>();
+  for (const seed of seeds) {
+    const key = `${seed.speciesId}:${seed.rarity}:${seed.kind}:${seed.growthOverrideMs ?? 'std'}`;
+    const existing = byKey.get(key);
+    if (existing) byKey.set(key, { ...existing, count: existing.count + 1 });
+    else byKey.set(key, { key, seed, count: 1 });
+  }
+  return [...byKey.values()];
+}
+
+function SeedTile({ stack, selected, reduced, onPress, drop }: {
+  readonly stack: SeedStack; readonly selected: boolean; readonly reduced: boolean;
   readonly onPress: (seed: Seed) => void; readonly drop: (seed: Seed, point: CanvasDropPoint) => void;
 }) {
+  const { seed, count } = stack;
   const offset = useSharedValue({ x: 0, y: 0 });
   const pan = useMemo(() => Gesture.Pan().activateAfterLongPress(160).enabled(!reduced)
     .onUpdate(event => { offset.value = { x: event.translationX, y: event.translationY }; })
@@ -74,14 +97,16 @@ function SeedTile({ seed, selected, reduced, onPress, drop }: {
     .onFinalize(() => { offset.value = { x: 0, y: 0 }; }), [seed, reduced, offset, drop]);
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: offset.value.x }, { translateY: offset.value.y }] }));
   const artId = seedArt(seed);
+  const accent = colors.rarity[seed.rarity];
   return <GestureDetector gesture={pan}>
     <Animated.View style={style}>
       <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityHint="Select a bed to plant"
-        onPress={() => onPress(seed)} style={[styles.seed, selected && styles.selectedSeed]}>
+        onPress={() => onPress(seed)} style={[styles.seed, { borderTopColor: accent }, selected && styles.selectedSeed]}>
         <SurfaceBackdrop rule={false} />
-        <SpecimenImage artId={artId} width={60} height={50} />
-        <Body numberOfLines={2} style={styles.seedName}>{displayName(artId)}</Body>
-        <Label style={styles.seedRarity}>{displayName(seed.rarity)}</Label>
+        {count > 1 && <View style={styles.stackBadge}><Text style={styles.stackText}>×{count}</Text></View>}
+        <SpecimenImage artId={artId} width={54} height={46} />
+        <Body numberOfLines={1} style={styles.seedName}>{displayName(artId)}</Body>
+        <Label numberOfLines={1} style={[styles.seedRarity, { color: accent }]}>{displayName(seed.rarity)}</Label>
       </Pressable>
     </Animated.View>
   </GestureDetector>;
@@ -109,6 +134,8 @@ export function ConservatoryScreen() {
   const audible = useAudioFocus();
   const sound = useScreenAudio();
   const [page, setPage] = useState<Page>();
+  const [dockTab, setDockTab] = useState<'seeds' | 'jars'>('seeds');
+  const [userPickedDock, setUserPickedDock] = useState(false);
   const [error, setError] = useState('');
   const [shattered, setShattered] = useState(false);
   const [losses, setLosses] = useState<readonly ShatterLoss[]>([]);
@@ -122,16 +149,10 @@ export function ConservatoryScreen() {
   const [trophy, setTrophy] = useState<TrophyFeedback>();
   const [reed, setReed] = useState<{ seed: Seed; bed: number }>();
   const inFlight = useRef(false);
-  const [viewport, setViewport] = useState(0);
-  const [headerHeight, setHeaderHeight] = useState(0);
-  const [footerHeight, setFooterHeight] = useState(0);
-  const [extrasHeight, setExtrasHeight] = useState(0);
-  const radius = Math.max(1, windowWidth - space.md * 2);
-  const availableHeight = viewport - headerHeight - footerHeight - extrasHeight;
+  const [stageBox, setStageBox] = useState({ width: Math.max(1, Math.floor(windowWidth)), height: Math.max(240, Math.floor(windowHeight * 0.56)) });
+
   const firstFront = selectFirstFront(state);
   const racks = selectStormRacks(state);
-  // With jars out, the seed tray scrolls below the fold before the board gets too small to read.
-  const canvasHeight = Math.floor(Math.max(firstFront || racks.length ? 250 : 152, viewport ? availableHeight : windowHeight * 0.46));
   const demo = state.demo;
   const snapshotGarden = state.server?.snapshot.garden;
   const serverEvents = state.server?.snapshot.events ?? emptyEvents;
@@ -147,17 +168,16 @@ export function ConservatoryScreen() {
     [living, waiting, garden]);
   const currentBreakage = useBreakage(offline ? demo.userId : state.server?.accountId, living, garden?.beds ?? noBeds,
     offline ? undefined : demo.userId);
-  // The roof gives way after the storm has played, not while the player is still watching for it.
   const heldBreakage = useRef(currentBreakage);
   const seenStorms = useRef(new Set<string>());
   const serverStorms = useMemo(() => serverEvents.flatMap(event =>
     event.topic === 'garden.storm' ? decodeGardenStorm(event.payload)?.stormId ?? [] : []), [serverEvents]);
   const hasStorm = serverStorms.length > 0;
   const demoStrike = demo.events.at(-1);
-  // The garden updates one render before its cascade starts.
   const stormPending = offline ? !!demoStrike && isLocalStormFresh(demoStrike, Date.now()) && !seenStorms.current.has(localStormId(demoStrike))
     : serverStorms.some(id => !seenStorms.current.has(id));
   if (!frame?.playing && !stormPending) heldBreakage.current = currentBreakage;
+
   useEffect(() => {
     const requests = garden?.plants.map(plant => {
       const { artId, reactions, weightBucket } = inspectSpecimenArt(plant);
@@ -165,6 +185,7 @@ export function ConservatoryScreen() {
     });
     return () => requests?.forEach(cancel => cancel());
   }, [garden]);
+
   const unlockedKey = garden?.beds.map(bed => bed.cell).join(',');
   const unlocked = useMemo(() => unlockedKey === undefined ? undefined : unlockedKey ? unlockedKey.split(',').map(Number) : [], [unlockedKey]);
   const forecast = selectForecast(state);
@@ -180,9 +201,10 @@ export function ConservatoryScreen() {
     const cue = weatherCue(current.weather);
     if (cue) playCue(cue);
   }, [audible, weatherSource, current?.weather, current?.startsAtMs]);
+
   const seeds = selectSeeds(state);
+  const seedStacks = useMemo(() => groupTraySeeds(seeds ?? []), [seeds]);
   const prompt = selectPrompt(state);
-  const jar = selectBellJar(state);
   const selected = seeds?.find(seed => seed.id === seedId);
   const selectedAbility = selected && speciesAbility(seedArt(selected));
   const plant = garden?.plants.find(item => item.plantId === selection?.plantId);
@@ -193,9 +215,24 @@ export function ConservatoryScreen() {
   const online = state.mode === 'server' && state.connection === 'online';
   const [starterAccount, setStarterAccount] = useState<string>();
   const account = online ? state.server?.accountId : undefined;
-  const replay = useQuery({ queryKey: ['latest-garden-replay', account], enabled: page === 'replay' && !!account,
-    staleTime: 0, queryFn: ({ signal }) => api.request('/v1/garden/replays/latest', decodeLatestReplay, { signal }) });
   const firstHarvest = state.server?.firstHarvestAtMs;
+
+  useEffect(() => {
+    if (!ftueComplete) return;
+    const handoff = consumeWebHandoffSource();
+    if (!handoff) return;
+    emitMilestone({
+      title: 'Welcome from bloomshock.app!',
+      subtitle: '1× Welcome Hatch Ticket waiting in Hatchery · Starter Row ready',
+      icon: 'gift',
+    });
+    if (online && !state.server?.profile.rowId && state.server?.profile.handle) {
+      void api.request('/v1/row/join', record, { method: 'POST', body: {} })
+        .then(() => gardenStore.getState().sync())
+        .catch(() => undefined);
+    }
+  }, [ftueComplete, online, state.server?.profile.rowId, state.server?.profile.handle]);
+
   useEffect(() => {
     if (!account || firstHarvest === undefined) return;
     const offer = starterOffer(storage, account, firstHarvest, gardenStore.getState().nowMs, true);
@@ -203,6 +240,7 @@ export function ConservatoryScreen() {
     offer.shown();
     setStarterAccount(account);
   }, [account, firstHarvest]);
+
   const inbox = useQuery({ queryKey: ['conservatory-inbound', state.server?.accountId, state.server?.snapshot.cursor],
     queryFn: ({ signal }) => api.request('/v1/raid/inbound', decodeInbox, { signal }), enabled: online, staleTime: 30_000 });
   const incoming = inbox.data?.inbound.find(raid => raid.status === 'LOCKED' || raid.status === 'COMMITTED');
@@ -218,24 +256,23 @@ export function ConservatoryScreen() {
     return () => { active = false; };
   }, [online, state.notificationRefresh, inbox.refetch]);
 
-  // A shattered plant is already gone from the garden that reports it, so keep the last look at each one.
   const lastSeen = useRef(new Map<string, PlantView>());
   const beginStorm = useCallback((storm: GardenStormPayload) => {
     const latest = gardenStore.getState();
     const { profile, snapshot } = latest.mode === 'server' && latest.server ? latest.server : {};
-    // Friends can't open a dare from a private profile, so the card shares without a link to one.
     const broken = shatterLosses(storm, lastSeen.current, snapshot && !profile?.privacyEnabled ? dareCodes(snapshot.events) : undefined);
     if (broken.length) setLosses(broken);
     setOnlineStrike(undefined);
     setOnlinePop(undefined);
-    startCascade(storm, new Set(selectGarden(latest)?.plants.flatMap(plant => plant.glassShell ? [Math.min(...plant.cells)] : [])));
+    startCascade(storm, new Set(selectGarden(latest)?.plants.flatMap(item => item.glassShell ? [Math.min(...item.cells)] : [])));
   }, [startCascade]);
-  // Run before paint, or a shattered plant would vanish for a frame and then come back for its cascade.
+
   useLayoutEffect(() => {
     if (offline) return;
     const storm = takeStorm(serverEvents, seenStorms.current, gardenStore.getState().nowMs);
     if (storm) beginStorm(storm);
   }, [offline, serverEvents, beginStorm]);
+
   useEffect(() => {
     if (offline) return;
     for (const { topic, payload, createdAtMs } of serverEvents) {
@@ -243,10 +280,10 @@ export function ConservatoryScreen() {
       if (typeof serial !== 'number' || typeof createdAtMs !== 'number' ||
           gardenStore.getState().nowMs - createdAtMs > discoveryFreshMs) continue;
       setDiscovery(serial);
+      emitMilestone({ title: `World Recipe ${serialName(serial)}!`, subtitle: 'Logged in your Personal Almanac', icon: 'star' });
     }
   }, [offline, serverEvents]);
 
-  // Every storm also arrives as one garden.strike per plant. Those only play for servers without garden.storm.
   useEffect(() => {
     if (offline || hasStorm) return;
     const targets = [...living, ...priorOccupants.current];
@@ -267,6 +304,7 @@ export function ConservatoryScreen() {
     recordWingMilestone(recipeAccount, { recipes: [...readAlmanac(storage, recipeAccount)?.discoveries ?? [],
       ...readFinds(storage, recipeAccount)].map(item => item.recipeId) });
   }, [recipeAccount, serverCursor]);
+
   const liveSource = offline ? 'demo:' + demo.userId
     : online && !state.server?.snapshot.catchingUp ? state.server?.accountId : undefined;
   const strikeAudio = useRef<{ source: typeof liveSource; cursor: typeof serverCursor; audible: boolean }>(undefined);
@@ -287,18 +325,20 @@ export function ConservatoryScreen() {
     });
     sound(strikeCues(strikes));
   }, [audible, liveSource, offline, hasStorm, serverCursor, serverEvents, sound]);
+
   useLayoutEffect(() => {
     if (!offline || !demoStrike || !isLocalStormFresh(demoStrike, Date.now()) ||
         seenStorms.current.has(localStormId(demoStrike))) return;
     seenStorms.current.add(localStormId(demoStrike));
     beginStorm(localStorm(demoStrike, demo, demoStrike.wind ?? current?.wind ?? 'N'));
-  }, [offline, demoStrike, beginStorm]);
-  // Runs after both storm effects above, which still need the plants as they were.
+  }, [offline, demoStrike, beginStorm, demo, current?.wind]);
+
   useLayoutEffect(() => {
-    for (const plant of garden?.plants ?? []) {
-      if (plant.state === 'GROWING' || plant.state === 'LOCKED' || plant.state === 'COMMITTED') lastSeen.current.set(plant.plantId, plant);
+    for (const item of garden?.plants ?? []) {
+      if (item.state === 'GROWING' || item.state === 'LOCKED' || item.state === 'COMMITTED') lastSeen.current.set(item.plantId, item);
     }
   }, [garden]);
+
   useEffect(() => {
     if (!shattered) return;
     const feedback = setTimeout(() => setShattered(false), 6400);
@@ -317,10 +357,16 @@ export function ConservatoryScreen() {
       success?.();
       if (action.type === 'plant') { setSeedId(undefined); sound(['garden_plant']); }
       if (action.type === 'move') sound(['garden_move']);
+      if (action.type === 'speedUp') {
+        playCue('reward_comp');
+        haptic('success');
+      }
+      if (action.type === 'unlockBeds') {
+        emitMilestone({ title: 'Conservatory Expanded!', subtitle: 'New glasshouse beds ready for planting', icon: 'dome' });
+      }
       if (action.type === 'unleashBottle') playCue('jar_uncork');
       if ((action.type === 'fireFirstFront' && !action.discard) || action.type === 'fireStormRack') {
         playCue('jar_uncork');
-        // Normally the sync has already delivered this storm. If it hasn't, play it from the receipt.
         const storm = decodeGardenStorm(receipt?.storm);
         const delivered = gardenStore.getState().server?.snapshot.events.some(event => record(event.payload)?.stormId === storm?.stormId);
         if (storm && !delivered && !seenStorms.current.has(storm.stormId)) {
@@ -342,7 +388,9 @@ export function ConservatoryScreen() {
         haptic('success');
         sound(harvestCues(target?.rarity, action.type === 'preserve'));
         if (feedback) {
-          setTrophy({ ...feedback, ...(artId ? { artId } : {}), glassBreaker: (target?.weightGrams ?? 0) >= 250_000 });
+          if (feedback.suncoins > 0) emitRewardBurst({ kind: 'suncoins', amount: feedback.suncoins, sound: false });
+          setTrophy({ ...feedback, ...(artId ? { artId } : {}),
+            glassBreaker: (target?.weightGrams ?? 0) >= 250_000 || (target?.strikes.length ?? 0) >= 4 });
           setPage('trophy');
         }
       } else if (action.type === 'plant' || action.type === 'move') haptic('select');
@@ -372,7 +420,7 @@ export function ConservatoryScreen() {
   const onCell = useCallback((cell: number) => {
     const bed = garden?.beds.find(item => item.cell === cell);
     const occupant = bed && occupants.find(item => item.cellId === cell ||
-      garden?.plants.some(plant => plant.plantId === item.id && plant.cells.includes(cell)));
+      garden?.plants.some(itemPlant => itemPlant.plantId === item.id && itemPlant.cells.includes(cell)));
     if (occupant) {
       setSelection({ cell, plantId: occupant.id });
       setPage('inspect');
@@ -380,11 +428,15 @@ export function ConservatoryScreen() {
     } else if (selected) plantAt(selected, cell);
     else setSelection({ cell });
   }, [garden, occupants, selected, plantAt]);
+
   const onDrag = useCallback((seed: Seed, point: CanvasDropPoint) => {
     setSeedId(seed.id);
     setDrop({ seed, point });
   }, []);
-  const onDrop = useCallback((cell: number) => { if (drop) plantAt(drop.seed, cell); }, [drop, plantAt]);
+  const onDrop = useCallback((cell: number) => {
+    setDrop(undefined);
+    if (drop) plantAt(drop.seed, cell);
+  }, [drop, plantAt]);
   const onSeed = useCallback((seed: Seed) => setSeedId(prior => prior === seed.id ? undefined : seed.id), []);
   const close = useCallback(() => { setPage(undefined); setError(''); }, []);
   const pick = (value: Page) => () => { setError(''); setPage(value); };
@@ -393,13 +445,13 @@ export function ConservatoryScreen() {
   };
 
   const jarBoard = useMemo(() => offline ? demo.offline.board : garden && boardView(garden), [offline, demo.offline.board, garden]);
-  const jarSpecies = useMemo(() => new Map(garden?.plants.map(plant => [plant.plantId, plant.speciesId])), [garden]);
+  const jarSpecies = useMemo(() => new Map(garden?.plants.map(item => [item.plantId, item.speciesId])), [garden]);
   const jarPreviews = new Map<StrikeWeather, readonly JarOdds[]>();
   const readJar = (weather: StrikeWeather) => {
     const cached = jarPreviews.get(weather);
     if (cached) return cached;
     const odds = jarBoard ? jarOdds(jarBoard, weather, jarWind, state.nowMs, firstFront ? 'first_front' : 'ordinary',
-      offline ? undefined : plant => canonicalArtIdV1(jarSpecies.get(plant.id) ?? 'flora', plant.rarity)) : [];
+      offline ? undefined : item => canonicalArtIdV1(jarSpecies.get(item.id) ?? 'flora', item.rarity)) : [];
     jarPreviews.set(weather, odds);
     return odds;
   };
@@ -408,9 +460,18 @@ export function ConservatoryScreen() {
   const pet = usePerchedCompanion(cosmeticsAccount);
   const wing = useWings(cosmeticsAccount).chosen;
   const mood = companionMood(frame);
-  const companion = useMemo(() => pet ? { artId: petArt(pet), mood } : undefined, [pet, mood]);
+  const companion = useMemo(() => pet ? { artId: petArt(pet), mood, perkLabel: petPerk(pet).short } : undefined, [pet, mood]);
+
+  const activeJars = firstFront ? firstFront.hand : (racks[0]?.jars ?? []);
+  const hasJars = activeJars.length > 0;
+  const hasJarTargets = hasJars && activeJars.some(weather => readJar(weather).length > 0);
+  const effectiveDock = !hasJars ? 'seeds' : userPickedDock ? dockTab : (hasJarTargets ? 'jars' : 'seeds');
+
+  const layout = garden?.rows === 4 ? '4x4' : garden?.rows === 3 ? '3x4' : '2x2';
+  const boardGeom = useMemo(() => boardScene(layout, stageBox.width, stageBox.height, [], undefined, unlocked), [layout, stageBox.width, stageBox.height, unlocked]);
 
   if (!ftueComplete) return <Redirect href="/ftue" />;
+
   const [loss] = losses;
   const lostBed = loss && garden?.beds.find(bed => bed.cell === loss.cell);
   const replacement = loss && lostBed && garden && !occupiedBeds(garden.beds, garden.plants).has(loss.cell)
@@ -419,123 +480,188 @@ export function ConservatoryScreen() {
     setLosses([]);
     if (replacement && lostBed) perform({ type: 'plant', bed: lostBed.number, seedId: replacement.id });
   };
+
   const threat = current && current.weather !== 'clear' ? current : forecast?.exact.find(epoch => epoch.weather !== 'clear');
   const now = state.nowMs;
-  // The next waiting strike holds until this cascade has landed.
   const livePrompt = !page && !loss && !frame?.playing && prompt && declinedPrompt !== prompt.promptId ? prompt : null;
   const name = plant ? displayName(plant.kind === 'titan' ? 'starfruit_titan' : speciesArtId(plant.speciesId, plant.rarity)) : 'Plant';
-  const layout = garden?.rows === 4 ? '4x4' : garden?.rows === 3 ? '3x4' : '2x2';
   const summary = garden ? visibleGridLabel(layout, unlocked, occupiedBeds(garden.beds, garden.plants)) : undefined;
-  const title = { forecast: 'Storm forecast', inspect: name, bottle: 'Storm Bottling', bellJar: 'Bell Jar',
-    replay: 'Strike replay', trophy: trophy?.glassBreaker && !trophy.preserved ? 'Glass-Breaker Harvest'
-      : trophy?.preserved ? 'Plant preserved' : 'Harvest trophy', reed: 'Aim the Copper Reed', wings: 'Glasshouse wings' };
-  const showPage = page && (page !== 'inspect' || !!plant);
-  const showCard = loss && !frame && !stormPending && !showPage;
-  return <Screen scroll={false} compact gutter={space.md}>
-    <ScrollView style={styles.fill} keyboardShouldPersistTaps="handled"
-      onLayout={event => setViewport(event.nativeEvent.layout.height)}>
-      <View onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)} style={styles.chrome}>
-        <View style={styles.header}>
-          <Title style={styles.title}>Conservatory</Title>
-          <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => router.push('/settings')} style={styles.settings}>
-            <Icon name="settings" />
-          </Pressable>
-        </View>
-        <Pressable accessibilityRole="button" accessibilityHint="Opens storm forecast" onPress={pick('forecast')} style={styles.weatherBar}>
-          <SurfaceBackdrop />
-          <Icon name="wind" size={18} />
-          <Label numberOfLines={1} adjustsFontSizeToFit style={[styles.weatherLabel, styles.fill]}>
-            {current ? displayName(current.weather) + ' · ' + compass[current.wind] + ' wind' : 'Loading weather…'}
-          </Label>
-          {current && <Countdown label="Current weather ends in" endsAtMs={current.startsAtMs + EPOCH_MS} nowMs={now} />}
-          <Icon name="chevron" size={14} />
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityHint="Opens the Daily Storm" onPress={() => router.push('/(tabs)/daily-storm')}
-          style={styles.weatherBar}>
-          <SurfaceBackdrop tone="risk" />
-          <Icon name="daily" size={18} />
-          <Label numberOfLines={1} adjustsFontSizeToFit style={[styles.weatherLabel, styles.fill]}>Daily Storm</Label>
-          <Countdown label="Next Daily Storm in" endsAtMs={(utcDay(now) + 1) * DAY_MS} nowMs={now} />
-          <Icon name="chevron" size={14} />
-        </Pressable>
-      </View>
-      <View style={styles.hero}>
-        {page === 'replay' ? <View style={{ width: radius, height: canvasHeight }} /> :
-        <ConservatoryCanvas width={radius} height={canvasHeight} boardSize={layout} occupants={occupants} unlockedCells={unlocked}
+  const livingFlora = (garden?.plants ?? []).filter(item =>
+    (item.kind === 'flora' || item.kind === 'titan') && (item.state === 'GROWING' || item.state === 'LOCKED' || item.state === 'COMMITTED'));
+  const grownCount = livingFlora.filter(item => item.readyAtMs <= now).length;
+  const growingCount = livingFlora.length - grownCount;
+  const exposedCount = livingFlora.filter(item => item.readyAtMs <= now && item.strikes.length >= RAID.beaconStacks).length;
+  const hintText = conservatoryHint({
+    hasPrompt: Boolean(prompt), hasInboundRaid: Boolean(incoming), hasSelectedSeed: Boolean(selected),
+    hasJars, hasJarTargets, grownCount, growingCount, exposedCount,
+    openBeds: summary?.openBeds ?? 0, seedCount: seeds?.length ?? 0,
+  });
+
+  const unlockedCount = garden?.beds.length ?? 4;
+  const nextBedTier = BED_EXPANSION_TIERS.find(tier => tier.beds > unlockedCount) ?? null;
+  const contracts = state.server?.profile.dailyContracts ?? null;
+  const suncoins = selectSuncoins(state);
+
+  const showModalPage = page === 'forecast' || page === 'trophy' || page === 'reed' || page === 'expand';
+  const showCard = loss && !frame && !stormPending && !page;
+  const sheetTitle = page === 'forecast' ? 'Storm Forecast'
+    : page === 'reed' ? 'Aim Copper Reed'
+    : page === 'expand' ? 'Expand Conservatory'
+    : trophy?.glassBreaker && !trophy.preserved ? 'Glass-Breaker Harvest'
+    : trophy?.preserved ? 'Plant Preserved' : 'Harvest Trophy';
+
+  return <Screen scroll={false} compact gutter={0}>
+    <View style={styles.root}>
+      {/* Full-bleed Glasshouse Stage (~62–68% viewport height) */}
+      <View style={styles.stage} onLayout={event => {
+        const w = Math.max(1, Math.floor(event.nativeEvent.layout.width));
+        const h = Math.max(200, Math.floor(event.nativeEvent.layout.height));
+        setStageBox(prev => prev.width === w && prev.height === h ? prev : { width: w, height: h });
+      }}>
+        <ConservatoryCanvas width={stageBox.width} height={stageBox.height} boardSize={layout} occupants={occupants} unlockedCells={unlocked}
           weather={current?.weather} wind={current?.wind} threat={armedJar ? { weather: armedJar, wind: jarWind } : threat}
           companion={companion} wing={wing}
-          pops={(armedJar && !frame?.playing ? oddsPops(readJar(armedJar)) : undefined) ?? frame?.pops ?? (offline ? undefined : onlinePop)} strikeEvents={frame ? cascade.strikes : offline ? undefined : onlineStrike}
+          pops={(armedJar && !frame?.playing ? richOddsPops(readJar(armedJar)) : undefined) ?? frame?.pops ?? (offline ? undefined : onlinePop)}
+          strikeEvents={frame ? cascade.strikes : offline ? undefined : onlineStrike}
           cascade={frame} onCascadeSkip={frame?.playing ? cascade.skip : undefined} breakage={heldBreakage.current}
           selectedCell={selection?.cell} onCellPress={onCell} onCellDrop={onDrop} dropPoint={drop?.point}
-          paused={Boolean(showPage || livePrompt || showCard)} reducedMotion={reducedMotion} />}
+          paused={Boolean(page || livePrompt || showCard)} reducedMotion={reducedMotion} />
+
+        {/* Diegetic On-Board Plant Badges & Growth Rings (Item 17) */}
+        {!frame?.playing && garden && <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          {livingFlora.map(item => {
+            const cellIndex = item.cells[0] ?? garden.beds.find(b => b.bedId === item.bedId)?.cell;
+            const rect = cellIndex === undefined ? undefined : boardGeom.trays[cellIndex];
+            if (!rect) return null;
+            const growing = item.readyAtMs > now;
+            const span = item.plantedAtMs != null && item.readyAtMs > item.plantedAtMs ? item.readyAtMs - item.plantedAtMs : 1;
+            const pct = growing ? Math.min(96, Math.max(6, Math.round(((now - (item.plantedAtMs ?? now)) / span) * 100))) : 100;
+            return <View key={item.plantId} style={[styles.boardBadgeWrap, { left: rect.x, top: rect.y + rect.height - 28, width: rect.width }]}>
+              {growing ? <View style={styles.growBadge}>
+                <View style={styles.growMiniTrack}><View style={[styles.growMiniFill, { width: `${pct}%` }]} /></View>
+                <Text style={styles.growMiniText}>{formatCountdown(item.readyAtMs, now)}</Text>
+              </View> : <View style={[styles.readyBadge, item.strikes.length >= 2 && styles.stackReadyBadge]}>
+                <Text style={styles.readyBadgeText}>
+                  {item.strikes.length >= 2 ? `⚡ ${item.strikes.length}-STACK` : 'READY'}
+                  {item.glassShell ? ' 🛡' : ''}
+                </Text>
+              </View>}
+            </View>;
+          })}
+        </View>}
+
+        {/* Floating Top-Left Translucent Weather Pill (Item 7) */}
+        <Pressable accessibilityRole="button" accessibilityLabel="Open Storm Forecast and Bottling"
+          onPress={pick('forecast')} style={({ pressed }) => [styles.weatherPill, pressed && styles.pressed]}>
+          <Icon name={current?.weather ?? 'clear'} size={16} color={colors.gold} />
+          <Text numberOfLines={1} style={styles.pillText}>{current ? displayName(current.weather) : 'Weather'}</Text>
+          {current && <>
+            <Icon name={windTravelIcon(current.wind)} size={12} color={colors.brass} />
+            <Text style={styles.pillMuted}>{current.wind}</Text>
+            <Text style={styles.pillTimer}>{formatCountdown(current.startsAtMs + EPOCH_MS, now)}</Text>
+          </>}
+          <Icon name="chevron" size={11} color={colors.brass} />
+        </Pressable>
+
+        {/* Floating Top-Right Contract Pill (Item 21) */}
+        <Pressable accessibilityRole="button" accessibilityLabel="Open Daily Contracts and Welcome Quests"
+          onPress={pick('quests')} style={({ pressed }) => [styles.contractPill, pressed && styles.pressed]}>
+          <Icon name={contracts?.completed ? 'check' : 'gift'} size={14} color={contracts?.completed ? colors.emerald : colors.gold} />
+          <Text numberOfLines={1} style={styles.pillText}>
+            {contracts
+              ? (contracts.completed ? `Shift ${contracts.completedToday}/${contracts.totalToday}` : `Harvest ${contracts.harvests}/${contracts.target} · +${contracts.reward} ☀`)
+              : 'Daily Quests'}
+          </Text>
+        </Pressable>
+
+        {/* Floating Bottom-Left Diegetic Museum Glass-Cabinet Trigger (Item 8) */}
+        <Pressable accessibilityRole="button" accessibilityLabel="Open Personal Museum"
+          onPress={pick('museum')} style={({ pressed }) => [styles.museumPill, pressed && styles.pressed]}>
+          <Icon name="dome" size={15} color={colors.gold} />
+          <Text style={styles.pillText}>Museum</Text>
+        </Pressable>
+
+        {/* Floating Bottom-Right Bed Expansion Milestone Chip (Item 24) */}
+        {nextBedTier && <Pressable accessibilityRole="button" accessibilityLabel={`Expand to ${nextBedTier.beds} beds`}
+          onPress={pick('expand')} style={({ pressed }) => [styles.expandPill, pressed && styles.pressed]}>
+          <Icon name="garden" size={14} color={colors.gold} />
+          <Text style={styles.pillText}>{unlockedCount}→{nextBedTier.beds} Beds</Text>
+        </Pressable>}
       </View>
-      <View onLayout={event => setFooterHeight(event.nativeEvent.layout.height)} style={styles.chrome}>
-        <Surface style={styles.footer}>
-          <Body muted style={styles.gridSummary}>{summary ? `${summary.grid} · ${openBedsLabel(summary.openBeds)}` : 'Loading beds…'}</Body>
-          <Body accessibilityLabel={amount(selectSuncoins(state)) + ' Suncoins'} style={styles.balance}>
-            <CurrencyGlyph kind="suncoins" /> {amount(selectSuncoins(state))}
-          </Body>
-        </Surface>
-        <StormRack firstFront={firstFront} racks={racks} nowMs={now} wind={jarWind} onWind={setJarWind} reducedMotion={reducedMotion}
-          disabled={state.pending || !!frame?.playing || stormPending || !!loss || !!prompt} perform={perform}
-          note={prompt ? 'Answer the waiting strike first.' : undefined} onArm={setArmedJar}
-          hasTargets={weather => readJar(weather).length > 0}
-          describe={weather => oddsSummary(readJar(weather), bedName)} />
-        {seeds?.length ? <View style={styles.tray}>
-          <View style={styles.header}>
-            <Label>Seed tray</Label>
-            <Body muted style={styles.small}>{selected ? 'Pick an empty bed' : 'Tap a seed or drag it to a bed'}</Body>
+
+      {/* Actionable Alert Strip (only shown when something needs immediate attention) */}
+      {(incoming || shattered || discovery !== undefined || (prompt && !livePrompt) || (error && !livePrompt && !page) ||
+        (!!account && starterAccount === account && starterOffer(storage, account, firstHarvest, now).visible)) &&
+        <View style={styles.alertBar}>
+          {incoming && <Pressable onPress={() => router.push({ pathname: '/raid/[id]', params: { id: incoming.id } })} style={styles.inboundChip}>
+            <Label style={styles.crimsonLabel}>RAID INBOUND ›</Label>
+            {incoming.status === 'LOCKED' && incoming.commitAtMs !== undefined &&
+              <Countdown label="Starts in" endsAtMs={incoming.commitAtMs} nowMs={now} />}
+          </Pressable>}
+          {shattered && <Notice tone="danger">A plant shattered.</Notice>}
+          {discovery !== undefined && <Button compact label={`New Recipe ${serialName(discovery)} ›`} icon="star" variant="secondary"
+            onPress={() => { setDiscovery(undefined); router.push('/almanac'); }} />}
+          {!!prompt && !livePrompt && <Button compact label={`${displayName(prompt.weather)} strike waiting ›`}
+            variant="risk" onPress={() => setDeclinedPrompt(undefined)} />}
+          {error && !livePrompt && !page ? <Notice tone="danger">{error}</Notice> : null}
+          {!!account && starterAccount === account && starterOffer(storage, account, firstHarvest, now).visible &&
+            <Button compact label="View Welcome Crate ›" variant="secondary"
+              onPress={() => router.push({ pathname: '/store', params: { offer: 'starter' } })} />}
+        </View>}
+
+      {/* Sticky Bottom Action Dock: [Seeds] | [Storm Jars] (Item 7) */}
+      <Surface tone="panel" style={styles.dock}>
+        <View style={styles.dockHeader}>
+          <View style={styles.dockTabs}>
+            <Pressable accessibilityRole="tab" accessibilityState={{ selected: effectiveDock === 'seeds' }}
+              onPress={() => { setDockTab('seeds'); setUserPickedDock(true); }}
+              style={[styles.dockTab, effectiveDock === 'seeds' && styles.dockTabActive]}>
+              <Icon name="leaf" size={14} color={effectiveDock === 'seeds' ? colors.gold : colors.muted} />
+              <Text style={[styles.dockTabText, effectiveDock === 'seeds' && styles.dockTabTextActive]}>
+                Seeds ({seeds?.length ?? 0})
+              </Text>
+            </Pressable>
+            {hasJars && <Pressable accessibilityRole="tab" accessibilityState={{ selected: effectiveDock === 'jars' }}
+              onPress={() => { setDockTab('jars'); setUserPickedDock(true); }}
+              style={[styles.dockTab, effectiveDock === 'jars' && styles.dockTabActive]}>
+              <Icon name="jar" size={14} color={effectiveDock === 'jars' ? colors.gold : colors.muted} />
+              <Text style={[styles.dockTabText, effectiveDock === 'jars' && styles.dockTabTextActive]}>
+                Storm Jars ({activeJars.length})
+              </Text>
+              {hasJarTargets && <View style={styles.dockDot} />}
+            </Pressable>}
           </View>
-          {selectedAbility && <Body style={styles.small}>{selectedAbility}</Body>}
+          <Text numberOfLines={1} style={styles.dockHint}>
+            {selectedAbility ?? (selected ? 'Tap a bed' : effectiveDock === 'jars' ? 'Hold a jar' : 'Tap a bed')}
+          </Text>
+        </View>
+
+        {effectiveDock === 'jars' && hasJars ? (
+          <StormRack firstFront={firstFront} racks={racks} nowMs={now} wind={jarWind} onWind={setJarWind} reducedMotion={reducedMotion}
+            disabled={state.pending || !!frame?.playing || stormPending || !!loss || !!prompt} perform={perform}
+            note={prompt ? 'Answer the waiting strike first.' : undefined} onArm={setArmedJar}
+            hasTargets={weather => readJar(weather).length > 0}
+            describe={weather => oddsSummary(readJar(weather), bedName)} />
+        ) : seedStacks.length > 0 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} removeClippedSubviews={false}
             contentContainerStyle={styles.seedRow}>
-            {seeds.map(seed => <SeedTile key={seed.id} seed={seed} selected={seed.id === seedId} onPress={onSeed}
-              drop={onDrag} reduced={reducedMotion} />)}
+            {seedStacks.map(stack => <SeedTile key={stack.key} stack={stack} selected={stack.seed.id === seedId}
+              onPress={onSeed} drop={onDrag} reduced={reducedMotion} />)}
           </ScrollView>
-        </View> : seeds === null ? <Body muted>Loading your seeds…</Body> :
-          <View style={styles.header}>
-            <Body muted>Tray is empty</Body>
-            <Button compact label="Get seeds" variant="secondary" onPress={() => router.push('/shop')} />
-          </View>}
-        <View style={styles.actionRow}>
-          <Button fill compact stacked icon="jar" label="Bottle" accessibilityLabel="Storm Bottling"
-            variant="secondary" onPress={pick('bottle')} />
-          <Button fill compact stacked icon="shield" label="Bell Jar"
-            accessibilityLabel={jar?.length ? `Bell Jar, ${jar.length} saved` : 'Bell Jar'}
-            variant="secondary" onPress={pick('bellJar')} />
-          <Button fill compact stacked icon="replay" label="Replay" accessibilityLabel="Strike replay"
-            variant="secondary" onPress={pick('replay')} />
-        </View>
-        <View style={styles.actionRow}>
-          <Button fill compact icon="star" label="Almanac" variant="secondary" onPress={() => router.push('/almanac')} />
-          <Button fill compact icon="bolt" label="Gauntlet" variant="secondary" onPress={() => router.push('/gauntlet')} />
-          <Button fill compact icon="dome" label="Wings" accessibilityLabel="Glasshouse wings" variant="secondary" onPress={pick('wings')} />
-        </View>
-      </View>
-      <View style={styles.extras} onLayout={event => setExtrasHeight(event.nativeEvent.layout.height)}>
-        {incoming && <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/raid/[id]', params: { id: incoming.id } })}
-          style={styles.inbound}>
-          <Label style={{ color: colors.crimson }}>Raid inbound ›</Label>
-          {incoming.status === 'LOCKED' && incoming.commitAtMs !== undefined &&
-            <Countdown label="Raid starts in" endsAtMs={incoming.commitAtMs} nowMs={now} />}
-          {incoming.status === 'COMMITTED' && <Body>Under attack</Body>}
-        </Pressable>}
-        {shattered && <Notice tone="danger">A plant shattered.</Notice>}
-        {discovery !== undefined && <Button label={`New recipe: ${serialName(discovery)}`} icon="star" variant="secondary"
-          onPress={() => { setDiscovery(undefined); router.push('/almanac'); }} />}
-        {state.error && state.mode === 'server' && <Notice>{state.error}<Body onPress={state.clearError}> Dismiss</Body></Notice>}
-        {!!account && starterAccount === account && starterOffer(storage, account, firstHarvest, now).visible &&
-          <Button label="View Starter offer" variant="quiet" onPress={() => router.push({ pathname: '/store', params: { offer: 'starter' } })} />}
-        {error && !livePrompt && !showPage ? <Notice tone="danger">{error}</Notice> : null}
-        {!!prompt && !livePrompt && !showPage && <Button label={displayName(prompt.weather) + ' strike waiting'}
-          variant="secondary" onPress={() => setDeclinedPrompt(undefined)} />}
-      </View>
-    </ScrollView>
+        ) : (
+          <View style={styles.emptyTray}>
+            <Body muted style={styles.small}>{seeds === null ? 'Loading seeds…' : 'Seed tray empty'}</Body>
+            <Button compact icon="shop" label="Get Seeds" variant="secondary" onPress={() => router.push('/(tabs)/shop')} />
+          </View>
+        )}
+      </Surface>
+    </View>
 
     {showCard && <ShatterCard key={loss.plantId} losses={losses} accountId={account} onReplant={replant} onClose={() => setLosses([])}
       replant={replacement && displayName(seedArt(replacement))} />}
+
     {livePrompt && <Sheet visible title={(() => {
-      const bedId = garden?.plants.find(plant => plant.plantId === livePrompt.plantId)?.bedId;
+      const bedId = garden?.plants.find(item => item.plantId === livePrompt.plantId)?.bedId;
       const bed = garden?.beds.find(item => item.bedId === bedId);
       return bed ? `Strike waiting · Bed ${bed.number}` : 'Strike waiting';
     })()} onClose={() => { setDeclinedPrompt(livePrompt.promptId); setError(''); }}
@@ -545,34 +671,15 @@ export function ConservatoryScreen() {
       <LoginDecision prompt={livePrompt} />
       {error ? <Notice tone="danger">{error}</Notice> : null}
     </Sheet>}
+
     {page === 'inspect' && plant && garden && <SpecimenDetails key={plant.plantId} title={name}
       state={state} plant={plant} garden={garden} forecast={forecast} perform={perform} close={close} error={error} />}
-    {showPage && page && page !== 'inspect' && <Sheet visible title={title[page]} onClose={close}>
+
+    {showModalPage && <Sheet visible title={sheetTitle} onClose={close} scrollCue>
       {error ? <Notice tone="danger">{error}</Notice> : null}
-      {page === 'forecast' && <ForecastDetails forecast={forecast} now={now} />}
-      {page === 'wings' && <WingDetails account={cosmeticsAccount} />}
-      {page === 'bottle' && <BottleDetails bottle={offline ? demo.bottle : state.server?.bottle} jar={selectBottledStorm(state)}
-        forecast={forecast} now={now} pending={state.pending} perform={perform} close={close} />}
-      {page === 'bellJar' && <>
-        {jar?.length ? jar.map(item => <View key={item.reservationId} style={styles.bellJar}>
-          <Label>{displayName(speciesArtId(item.speciesId, item.rarity))}</Label>
-          <Countdown endsAtMs={item.expiresAtMs} nowMs={now} label="Saved for" />
-          <Button label={<>Claim for {amount(item.price)} <CurrencyGlyph kind="suncoins" /></>}
-            disabled={state.pending || selectSuncoins(state) < item.price || now >= item.expiresAtMs}
-            onPress={() => perform({ type: 'buyBellJar', reservationId: item.reservationId })} />
-        </View>) : <Body muted>{jar === null ? 'Checking your Bell Jar…' : 'No seeds saved.'}</Body>}
-        <Button label="Open Seed Shop" variant="quiet" onPress={() => { close(); router.push('/shop'); }} />
-      </>}
-      {page === 'replay' && (offline ? demo.replayLog
-        ? <ReplayPlayer encoded={demo.replayLog} width={radius} height={Math.round(canvasHeight * 0.88)} reducedMotion={reducedMotion} />
-        : <Body muted>No replay saved yet.</Body>
-        : !account ? <Notice>Connect to open your latest replay.</Notice>
-        : replay.isFetching ? <Body muted>Opening your latest replay…</Body>
-        : replay.isError ? <><Notice>{replay.error.message}</Notice>
-          <Button label="Try again" variant="secondary" onPress={() => { void replay.refetch(); }} /></>
-        : replay.data ? <ReplayPlayer key={replay.data.stormId} storm={replay.data} width={radius}
-          height={Math.round(canvasHeight * 0.88)} reducedMotion={reducedMotion} />
-        : <Body muted>No replay saved yet.</Body>)}
+      {page === 'forecast' && <ForecastDetails forecast={forecast} now={now}
+        bottle={offline ? demo.bottle : state.server?.bottle} jar={selectBottledStorm(state)}
+        pending={state.pending} perform={perform} close={close} />}
       {page === 'trophy' && trophy && <>
         <Label>{trophy.name}</Label>
         <Title style={{ color: colors.copper }}>{amount(trophy.appraisal)} <CurrencyGlyph kind="appraisal" /></Title>
@@ -587,35 +694,116 @@ export function ConservatoryScreen() {
         <View style={styles.tools}>{WEATHER.winds.map(wind => <Button key={wind} label={compass[wind]} variant="secondary"
           onPress={() => redirectReed(wind)} />)}</View>
       </>}
+      {page === 'expand' && <>
+        <Body muted>Unlock more glasshouse beds to chain larger storms and place 2×2 Titans.</Body>
+        {BED_EXPANSION_TIERS.map(tier => {
+          const owned = unlockedCount >= tier.beds;
+          const isNext = nextBedTier?.beds === tier.beds;
+          return <Surface key={tier.beds} tone={isNext ? 'raised' : 'panel'} style={[styles.tierRow, isNext && styles.tierNext]}>
+            <View style={styles.tierCopy}>
+              <Label style={isNext ? { color: colors.gold } : undefined}>{tier.grid} · {tier.label}</Label>
+              <Body muted style={styles.small}>
+                {owned ? 'Unlocked' : `Unlock for ${tier.suncoins.toLocaleString()} ☀`}
+              </Body>
+            </View>
+            {owned ? <Badge label="Owned" tone="emerald" />
+              : isNext ? <Button compact label={<>Unlock · {tier.suncoins.toLocaleString()} <CurrencyGlyph kind="suncoins" /></>}
+                  disabled={state.pending || suncoins < tier.suncoins}
+                  onPress={() => perform({ type: 'unlockBeds' }, close)} />
+              : <Badge label="Locked" tone="neutral" />}
+          </Surface>;
+        })}
+      </>}
     </Sheet>}
+
+    <MuseumSheet visible={page === 'museum'} cosmeticsAccount={cosmeticsAccount} onClose={close} />
+    <DailyQuestsSheet visible={page === 'quests'} onClose={close} />
+    <GuideSheet visible={page === 'guide'} onClose={close} />
   </Screen>;
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
-  title: { fontSize: 37, flexShrink: 1 },
-  settings: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' },
-  chrome: { gap: space.sm },
-  extras: { gap: space.sm },
-  actionRow: { flexDirection: 'row', gap: space.xs },
-  hero: { borderTopColor: colors.copper, borderTopWidth: StyleSheet.hairlineWidth, backgroundColor: colors.panel },
-  weatherBar: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 8, gap: 8, overflow: 'hidden' },
-  weatherLabel: { letterSpacing: 0.8, fontSize: 14 },
-  fill: { flex: 1 },
-  small: { fontSize: 15 },
-  footer: { minHeight: 44, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 12, gap: 8,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.trace },
-  gridSummary: { flexShrink: 1 },
-  balance: { color: colors.copper, fontSize: 22 },
-  inbound: { minHeight: 48, justifyContent: 'space-between', flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: 12, backgroundColor: colors.deep, borderTopWidth: 1, borderTopColor: colors.crimson },
-  tray: { gap: 8 },
-  seedRow: { gap: 8 },
-  seed: { width: 103, minHeight: 98, alignItems: 'center', justifyContent: 'flex-start', backgroundColor: colors.panel,
-    padding: 4, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace, overflow: 'hidden' },
-  selectedSeed: { borderColor: colors.gold },
-  seedName: { minHeight: 34, fontSize: 16, lineHeight: 17, textAlign: 'center' },
-  seedRarity: { fontSize: 11, letterSpacing: 1, marginTop: 2 },
+  root: { flex: 1, backgroundColor: colors.obsidian },
+  stage: { flex: 1, minHeight: 220, backgroundColor: colors.panel, overflow: 'hidden' },
+  pressed: { opacity: 0.78 },
+  weatherPill: {
+    position: 'absolute', top: 8, left: 8, flexDirection: 'row', alignItems: 'center', gap: 5,
+    paddingHorizontal: 10, paddingVertical: 6, borderRadius: 16,
+    backgroundColor: 'rgba(10, 16, 20, 0.82)', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.brass,
+  },
+  contractPill: {
+    position: 'absolute', top: 8, right: 8, maxWidth: '48%', flexDirection: 'row', alignItems: 'center', gap: 5,
+    paddingHorizontal: 10, paddingVertical: 6, borderRadius: 16,
+    backgroundColor: 'rgba(10, 16, 20, 0.82)', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.gold,
+  },
+  museumPill: {
+    position: 'absolute', bottom: 8, left: 8, flexDirection: 'row', alignItems: 'center', gap: 5,
+    paddingHorizontal: 11, paddingVertical: 6, borderRadius: 16,
+    backgroundColor: 'rgba(10, 16, 20, 0.84)', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.brass,
+  },
+  expandPill: {
+    position: 'absolute', bottom: 8, right: 8, flexDirection: 'row', alignItems: 'center', gap: 5,
+    paddingHorizontal: 10, paddingVertical: 6, borderRadius: 16,
+    backgroundColor: 'rgba(10, 16, 20, 0.84)', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.gold,
+  },
+  pillText: { color: colors.text, fontFamily: fonts.label, fontSize: 12, flexShrink: 1, includeFontPadding: false },
+  pillMuted: { color: colors.brass, fontFamily: fonts.label, fontSize: 11, includeFontPadding: false },
+  pillTimer: { color: colors.gold, fontFamily: fonts.label, fontSize: 12, fontVariant: ['tabular-nums'], includeFontPadding: false },
+  boardBadgeWrap: { position: 'absolute', alignItems: 'center' },
+  growBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8,
+    backgroundColor: 'rgba(10, 16, 20, 0.86)', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.brass,
+  },
+  growMiniTrack: { width: 28, height: 4, borderRadius: 2, backgroundColor: colors.obsidian, overflow: 'hidden' },
+  growMiniFill: { height: '100%', backgroundColor: colors.emerald },
+  growMiniText: { color: colors.text, fontFamily: fonts.label, fontSize: 10, fontVariant: ['tabular-nums'], includeFontPadding: false },
+  readyBadge: {
+    paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8,
+    backgroundColor: 'rgba(12, 34, 24, 0.92)', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.emerald,
+  },
+  stackReadyBadge: { backgroundColor: 'rgba(34, 24, 10, 0.92)', borderColor: colors.gold },
+  readyBadgeText: { color: colors.gold, fontFamily: fonts.label, fontSize: 10, letterSpacing: 0.5, includeFontPadding: false },
+  alertBar: { paddingHorizontal: space.sm, paddingVertical: 4, gap: 4, backgroundColor: colors.deep },
+  inboundChip: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 10, paddingVertical: 6,
+    borderRadius: 6, borderWidth: 1, borderColor: colors.crimson, backgroundColor: 'rgba(55, 10, 16, 0.9)',
+  },
+  crimsonLabel: { color: colors.crimson },
+  dock: {
+    borderTopWidth: 1, borderTopColor: colors.brass, paddingHorizontal: space.sm, paddingTop: 6, paddingBottom: 8,
+    gap: 6, backgroundColor: colors.deep,
+  },
+  dockHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  dockTabs: { flexDirection: 'row', gap: 6 },
+  dockTab: {
+    flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14,
+    backgroundColor: colors.panel, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace,
+  },
+  dockTabActive: { backgroundColor: colors.raised, borderColor: colors.gold },
+  dockTabText: { color: colors.muted, fontFamily: fonts.label, fontSize: 12, includeFontPadding: false },
+  dockTabTextActive: { color: colors.gold },
+  dockDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.gold },
+  dockHint: { flex: 1, textAlign: 'right', color: colors.muted, fontFamily: fonts.body, fontSize: 12 },
+  seedRow: { gap: 8, paddingVertical: 2 },
+  seed: {
+    width: 96, height: 92, padding: 6, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, borderTopWidth: 2,
+    borderColor: colors.trace, alignItems: 'center', justifyContent: 'center', gap: 2, overflow: 'hidden',
+  },
+  selectedSeed: { borderColor: colors.gold, borderWidth: 1.5 },
+  stackBadge: {
+    position: 'absolute', top: 4, right: 4, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 7,
+    backgroundColor: colors.gold, zIndex: 2,
+  },
+  stackText: { color: colors.obsidian, fontFamily: fonts.label, fontSize: 10, includeFontPadding: false },
+  seedName: { textAlign: 'center', fontSize: 12, lineHeight: 14 },
+  seedRarity: { fontSize: 10, letterSpacing: 0.6 },
+  emptyTray: { height: 74, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.sm },
+  small: { fontSize: 14 },
   tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  bellJar: { gap: 8 },
+  tierRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: space.sm,
+    borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace,
+  },
+  tierNext: { borderColor: colors.gold, borderWidth: 1.5 },
+  tierCopy: { flex: 1, minWidth: 0, gap: 2 },
 });

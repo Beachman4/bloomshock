@@ -26,6 +26,8 @@ export type GardenAction =
   | { readonly type: 'unleashBottle'; readonly wind: Wind }
   | ({ readonly type: 'fireFirstFront' } & FirstFrontPick)
   | ({ readonly type: 'fireStormRack'; readonly day: number; readonly rackNumber: number } & JarPick)
+  | { readonly type: 'speedUp'; readonly plantId: string }
+  | { readonly type: 'unlockBeds' }
   | { readonly type: 'setOvernight' | 'setLantern'; readonly bed: number; readonly enabled: boolean }
   | { readonly type: 'setQuietHours'; readonly startMinute: number; readonly durationMinutes: number; readonly utcOffsetMinutes?: number };
 
@@ -230,10 +232,30 @@ export function applyLocalAction(garden: LocalGarden, action: GardenAction, deps
       }) : undefined;
       return applyStormLog({ ...garden, bottle: result.bottle, offline: { ...garden.offline, board: result.board },
         ...(replayLog ? { replayLog } : {}) },
-        { atMs: now, weather, events: result.events });
+        { atMs: now, weather, wind: action.wind, events: result.events });
     }
     case 'fireFirstFront': return fireFirstFront(garden, action);
     case 'fireStormRack': return fireStormRack(garden, action);
+    case 'speedUp': {
+      const target = board.pieces.filter(isFlora).find(piece => piece.plant.id === action.plantId);
+      if (!target) throw new EngineError('PLANT_NOT_FOUND', 'That plant is gone.');
+      const nextReady = Math.max(now, (target.plant.readyAtMs ?? now) - 15 * 60_000);
+      const pieces = board.pieces.map(piece =>
+        isFlora(piece) && piece.plant.id === action.plantId ? { ...piece, plant: { ...piece.plant, readyAtMs: nextReady } } : piece);
+      return { ...garden, offline: { ...garden.offline, board: { ...board, pieces } } };
+    }
+    case 'unlockBeds': {
+      const tiers = [{ beds: 6, cost: 300 }, { beds: 9, cost: 800 }, { beds: 12, cost: 1_600 }, { beds: 16, cost: 3_000 }];
+      const next = tiers.find(tier => tier.beds > garden.unlockedBeds);
+      if (!next) throw new EngineError('MAX_BEDS', 'All 16 beds are already unlocked.');
+      if (garden.suncoins < next.cost) throw new EngineError('INSUFFICIENT_SUNCOINS', `You need ${next.cost} Suncoins to unlock ${next.beds} beds.`);
+      return {
+        ...garden,
+        suncoins: garden.suncoins - next.cost,
+        unlockedBeds: next.beds,
+        offline: resizeBoard(garden.offline, next.beds),
+      };
+    }
     case 'setOvernight':
       getCell(garden, action.bed);
       return { ...garden, overnightBeds: [...garden.overnightBeds.filter(bed => bed !== action.bed),

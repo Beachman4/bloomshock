@@ -1,5 +1,5 @@
 import type { RaidTellKind } from '@bloomshock/art-pipeline';
-import { isFlora, plantAppraisal, RAID, REACTION_CLASSES, STRIKE_MATH } from '@bloomshock/engine';
+import { isFlora, plantAppraisal, RAID, REACTION_CLASSES, STRIKE_MATH, WEATHER } from '@bloomshock/engine';
 import { Redirect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native';
@@ -13,8 +13,8 @@ import { HarvestHold } from '../conservatory/HarvestHold';
 import { useReducedMotion } from '../conservatory/preferences';
 import { useBreakage } from '../conservatory/useBreakage';
 import { revealedBucket } from '../renderer/breakage';
-import { FTUE_CONSIGNMENT_MS, FTUE_SIREN_MS, FTUE_WHAT_IF_MS,
-  tutorialEclipseMultiplier, tutorialRaidReveals, tutorialRaidView, type FtueAction } from '../game/ftue';
+import { FTUE_CONSIGNMENT_MS, FTUE_RAID_SUNCOINS, FTUE_SIREN_MS, FTUE_WHAT_IF_MS,
+  tutorialEclipseMultiplier, tutorialRaidOutcome, tutorialRaidReveals, tutorialRaidView, type FtueAction } from '../game/ftue';
 import type { GardenAction } from '../game/local-garden';
 import type { FtueStep } from '../game/model';
 import { gardenStore, useGarden } from '../game/native-store';
@@ -32,18 +32,18 @@ import { useTotalPulse } from '../renderer/AppraisalPop';
 import { boardCellAt, boardScene } from '../renderer/scene';
 import { PeakShareButton } from '../share/PeakShareButton';
 import { colors, fonts, space } from '../theme';
-import { Body, Button, Currency, CurrencyGlyph, formatCountdown, Label, Notice, NpcName, OfflineLabel, SurfaceBackdrop, Title } from '../ui';
+import { Body, Button, Currency, CurrencyGlyph, formatCountdown, Label, Notice, NpcName, SurfaceBackdrop, Title } from '../ui';
 import { weatherNames, windNames } from '../ui/weather';
 import { cancelQueuedGardenTour, queueGardenTour } from '../tour/tour';
-import { BedSpotlight, ConductedBadge, Consignment, IncomingWind, prewarmConsignment, StarfruitSeed, TutorialProgress } from './Details';
+import { BedSpotlight, ConductedBadge, Consignment, HeadBotanistPortrait, IncomingWind, prewarmConsignment, StarfruitSeed, TutorialProgress } from './Details';
 import { recordTutorialStep } from './telemetry';
 
 const titles: Record<FtueStep, string> = {
-  plant: 'Your glasshouse', first_storm: 'The first storm', lightning: 'Stack the storms',
-  blood_moon: 'The lightning strike', siren: 'Raid inbound', aurora: 'Aurora incoming',
-  what_if: 'What if you held?', harvest: 'Eclipse', north_wing: 'The North Wing',
-  raid_ready: 'Baroness Mara', raid: 'Cut deeper or run?', consignment: 'Welcome gift',
-  welcome_plant: 'Plant your new seeds', push: 'Your next storm', complete: 'Your conservatory',
+  plant: 'Your glasshouse', first_storm: 'The first storm', lightning: 'Chain reactions',
+  blood_moon: 'Conducted!', siren: 'Raid warning!', aurora: 'Eclipse incoming',
+  what_if: 'What if you held?', harvest: 'Eclipse!', north_wing: 'Your first harvest',
+  raid_ready: 'Baroness Mara', raid: 'Cut vines or run!', consignment: 'Welcome gift',
+  welcome_plant: 'Plant your new seeds', push: 'Real-time storms', complete: 'Your conservatory',
 };
 const AppraisalText = Animated.createAnimatedComponent(TextInput);
 const startingBeds = [0, 1] as const;
@@ -101,15 +101,22 @@ export default function Tutorial() {
   const appraisal = fruit ? plantAppraisal(fruit) : 0;
   const trophy = garden.trophies.find(entry => entry.heirloom);
   const raid = step === 'raid_ready' || step === 'raid' ? tutorialRaidView(garden) : undefined;
-  const usesBoard = step !== 'raid' && step !== 'consignment';
+  const raidOutcome = step === 'consignment' ? tutorialRaidOutcome(garden) : undefined;
+  const raidSummary = raidOutcome
+    ? raidOutcome.trapped
+      ? `Trap sprung! Practice raid — you still kept ☀ ${raidOutcome.reward} and earned 2 starter seeds.`
+      : raidOutcome.cuts === 0
+        ? `You ran safely! Practice raid bonus: ☀ ${raidOutcome.reward} plus 2 starter seeds.`
+        : `Clean getaway! You earned ☀ ${raidOutcome.reward} from Mara’s garden plus 2 starter seeds.`
+    : undefined;
+  const usesBoard = step !== 'raid' && step !== 'raid_ready' && step !== 'consignment';
+  const showBoardChrome = usesBoard;
   const scale = Math.max(1, fontScale);
-  const boardControlsHeight = 130 * scale;
-  const singleActionHeight = 56 * scale;
-  const raidHeight = boardStageHeight ? boardStageHeight + boardControlsHeight - singleActionHeight : stageHeight;
+  const raidHeight = stageHeight || boardStageHeight;
   const forecast = step === 'push' ? selectForecast(state)?.exact.find(epoch => epoch.weather !== 'clear') : undefined;
   const stageWidth = Math.min(450, width - 32);
   const raidWidth = stageWidth - 2 * space.sm;
-  const raidContentHeight = raidHeight - 2 * space.xs;
+  const raidContentHeight = Math.max(0, raidHeight - 2 * space.xs);
   const raidGeometryKey = [raidWidth, raidContentHeight, fontScale].join(':');
   const raidTells = raid?.vines.map(vine => vine.tell).join(',');
   const raidPreviewKey = raidGeometryKey + ':' + raidTells;
@@ -129,8 +136,11 @@ export default function Tutorial() {
     return () => cancelAnimationFrame(frame);
   }, [raidTells, raidWidth, raidContentHeight, fontScale, raidPreviewKey]);
   useEffect(() => {
-    if (step === 'raid_ready') prewarmConsignment();
-  }, [step]);
+    if (step === 'raid_ready' || step === 'raid') prewarmConsignment();
+    if (step === 'raid_ready') {
+      void state.dispatch({ type: 'ftue', action: { kind: 'start_raid' } }).catch(() => undefined);
+    }
+  }, [step, state.dispatch]);
   const occupants = useMemo((): ConservatoryOccupant[] => board.pieces.flatMap(piece => {
     if (!isFlora(piece)) return [];
     const reactions = garden.events.flatMap(log => log.events.flatMap(event =>
@@ -288,16 +298,19 @@ export default function Tutorial() {
   if (complete) return <Redirect href={destination ?? (dailyEntry ? {
     pathname: '/(tabs)/daily-storm', params: dailyEntry === 'archive' ? { fromArchive: '1' } : { entryTicket: dailyEntry },
   } : '/')} />;
-  const headline = step === 'siren' ? 'Raid inbound'
+  const headline = step === 'siren' ? 'Raid warning!'
     : firstStormFrame === 'frost' ? 'Frost' : firstStormFrame === 'rain' ? 'Wet' : titles[step];
   return <SafeAreaView style={styles.screen} onLayout={showFirstFrame}>
     <SurfaceBackdrop tone="screen" rule={false} />
     <View style={styles.page}>
       <View style={styles.heading}>
-        <View style={styles.kicker}><OfflineLabel compact /><TutorialProgress step={step} /></View>
-        <View style={[styles.headline, { height: 44 * scale }]}>
+        <View style={styles.kicker}>
+          {step === 'siren' ? <Label style={styles.sirenKicker}>INCOMING RAID · {countdown}</Label> : <View />}
+          <TutorialProgress step={step} />
+        </View>
+        <View style={[styles.headline, { minHeight: 40 * scale }]}>
         {step === 'raid_ready' ? <View style={styles.npc}><NpcName name={headline} style={styles.npcTitle} /></View>
-          : <Title numberOfLines={1} adjustsFontSizeToFit style={styles.title}>
+          : <Title numberOfLines={1} adjustsFontSizeToFit style={[styles.title, step === 'siren' && styles.sirenTitle]}>
             {headline}{step === 'siren' && <Body style={styles.sirenTimer}>  {countdown}</Body>}
           </Title>}
         </View>
@@ -310,12 +323,11 @@ export default function Tutorial() {
         }}>
         <SurfaceBackdrop />
         {step === 'consignment' ? stageHeight > 0 &&
-          <Consignment ready={elapsedConsignment} countdown={countdown} width={stageWidth} height={stageHeight} />
+          <Consignment ready={elapsedConsignment} countdown={countdown} width={stageWidth} height={stageHeight} raidSummary={raidSummary} />
           : usesBoard && stageLayout && <Animated.View style={[styles.stageContent,
             pullBack && step !== 'push' && motion]}>
           <ConservatoryCanvas width={stageWidth} height={stageHeight} boardSize="2x2" occupants={occupants} breakage={breakage}
             unlockedCells={unlockedCells} foregroundFrost={step === 'first_storm' || firstStormFrame === 'frost'}
-            paused={step === 'raid_ready'}
             arc={conducted ? { fromCell: 0, toCell: 1 } : undefined}
             strikeEvents={visibleEvents} reducedMotion={reduced} onBoardPaint={markBoardPainted} memoryArchitecture
             {...(weather ? { weather } : {})} {...(landing ? { dropPoint: landing } : {})}
@@ -332,46 +344,61 @@ export default function Tutorial() {
         {raid && raidContentHeight > 0 && <ScrollView pointerEvents={step === 'raid' ? 'auto' : 'none'}
           importantForAccessibility={step === 'raid' ? 'auto' : 'no-hide-descendants'}
           scrollEnabled={step === 'raid'} contentContainerStyle={styles.raid}
-          style={[styles.stageContent, step === 'raid_ready' && styles.hidden]}>
+          style={styles.stageContent}>
           <RaidVines game={raid} initialWidth={raidWidth} now={state.nowMs} compact preview={step === 'raid_ready'}
+            reserve={FTUE_RAID_SUNCOINS}
             previewArt={raidPreview?.key === raidPreviewKey ? raidPreview.art : undefined}
             prepared={raidPreview?.key === raidPreviewKey && !raidPreview.art ? false
               : preparedRaid?.key === raidGeometryKey ? preparedRaid.raster : undefined}
             paused={deadlineMs === undefined} maxHeight={raidContentHeight} reveals={tutorialRaidReveals(garden)}
             onCut={slot => tutorial({ kind: 'cut', slot })} />
         </ScrollView>}
-        {usesBoard && !boardPainted && <View style={styles.loading} accessibilityRole="progressbar"
+        {showBoardChrome && !boardPainted && <View style={styles.loading} accessibilityRole="progressbar"
           accessibilityLabel="Preparing the glasshouse">
           <ActivityIndicator color={colors.gold} />
           <Label>Preparing the glasshouse</Label>
         </View>}
-        {usesBoard && boardPainted && <View style={styles.readout} pointerEvents="none">
+        {showBoardChrome && boardPainted && <View style={styles.readout} pointerEvents="none">
           {fruit && <Animated.View style={[styles.appraisalPill, appraisalPulse]}>
             {reduced || conducted ? <Body accessibilityLabel={`${appraisal.toLocaleString()} trophy value`}
               style={styles.appraisal}><CurrencyGlyph kind="appraisal" /> {appraisal.toLocaleString()}</Body> :
               <AppraisalText editable={false} caretHidden accessibilityLabel={`${appraisal.toLocaleString()} trophy value`}
                 defaultValue="✦ 0" animatedProps={appraisalProps} style={styles.appraisal} />}
           </Animated.View>}
-          {step === 'north_wing' && trophy && <><Label>Heirloom trophy</Label><Currency kind="appraisal" amount={trophy.appraisal} />
-            <Currency kind="suncoins" amount={garden.suncoins} /></>}
-          {step === 'siren' && <NpcName name="Baroness Mara" />}
+          {step === 'north_wing' && trophy && <View style={styles.heirloomScrim}>
+            <Label style={styles.heirloomLabel}>Heirloom trophy</Label>
+            <View style={styles.heirloomRow}>
+              <Currency kind="appraisal" amount={trophy.appraisal} />
+              <Currency kind="suncoins" amount={garden.suncoins} />
+            </View>
+          </View>}
+          {step === 'siren' && <View style={styles.maraPill}><NpcName name="Baroness Mara" /></View>}
         </View>}
       </View>
-      <ScrollView style={[styles.controlRegion, { width: stageWidth, height: usesBoard ? boardControlsHeight : singleActionHeight }]}
-        scrollEnabled={usesBoard} contentContainerStyle={styles.controls}>
+      <View style={[styles.controlRegion, { width: stageWidth }]}>
+        <ScrollView bounces={false} showsVerticalScrollIndicator={false} contentContainerStyle={styles.controls}>
         {error ? <Notice tone="danger">{error}</Notice> : null}
         {step === 'plant' && <>
           <View style={styles.curator}>
-            <Label style={styles.curatorName}>Head Botanist</Label>
-            <Body style={styles.copy}>Storms mutate whatever grows here. Plant your first Starfruit.</Body>
+            <HeadBotanistPortrait size={46} />
+            <View style={styles.curatorBody}>
+              <Label style={styles.curatorName}>Head Botanist</Label>
+              <Body style={styles.curatorCopy}>Storms multiply plant value. Plant Starfruit before it rains.</Body>
+            </View>
           </View>
           <Draggable reduced={reduced} onDrop={dropSeed}>
-            <Button label="Plant in Bed 1" disabled={!stageLayout} icon={<StarfruitSeed />} accessibilityHint="Tap or drag the seed onto Bed 1"
+            <Button label="Plant Starfruit in Bed 1" disabled={!stageLayout} icon={<StarfruitSeed />} accessibilityHint="Tap or drag the seed onto Bed 1"
               onPress={() => tutorial({ kind: 'plant' })} />
           </Draggable>
         </>}
         {step === 'first_storm' && <>
-          <Body style={styles.copy}><CurrencyGlyph kind="appraisal" /> is your plant’s trophy value. Open the Storm Jar to raise it.</Body>
+          <View style={styles.curator}>
+            <HeadBotanistPortrait size={46} />
+            <View style={styles.curatorBody}>
+              <Label style={styles.curatorName}>Head Botanist</Label>
+              <Body style={styles.curatorCopy}>Open a Storm Jar to stack Frost and Rain on Bed 1.</Body>
+            </View>
+          </View>
           <Button cue={false} label="Open Storm Jar" onPress={() => {
             setFirstStormFrame('frost');
             haptic('strike');
@@ -380,9 +407,14 @@ export default function Tutorial() {
         </>}
         {step === 'lightning' && <>
           <Label style={styles.centerGold}>FROST ×{STRIKE_MATH.g[1]} → WET ×{STRIKE_MATH.g[2]}</Label>
-          <Body style={styles.copy}>Every storm here raises your plant’s value. Wet plants conduct Lightning.</Body>
+          <View style={styles.curator}>
+            <HeadBotanistPortrait size={46} />
+            <View style={styles.curatorBody}>
+              <Body style={styles.curatorCopy}>Wet plants conduct Lightning — strike Bed 1 to arc into Bed 2.</Body>
+            </View>
+          </View>
           <Draggable reduced={reduced} onDrop={point => { if (!firstStormFrame) setLanding(point); }}>
-            <Button cue={false} label="Strike Bed 1" disabled={Boolean(firstStormFrame)} onPress={() => {
+            <Button cue={false} label="Strike Bed 1 with Lightning" disabled={Boolean(firstStormFrame)} onPress={() => {
               haptic('strike');
               tutorial({ kind: 'lightning' });
             }} />
@@ -390,39 +422,44 @@ export default function Tutorial() {
         </>}
         {conducted && <>
           <ConductedBadge reduced={reduced} />
-          <Button cue={false} label="Open Blood Jar" onPress={() => tutorial({ kind: 'blood_moon' })} />
+          <Body style={styles.copy}>Open Blood Moon next — Lightning + Blood Moon triggers Overload.</Body>
+          <Button cue={false} label="Open Blood Moon Jar" onPress={() => tutorial({ kind: 'blood_moon' })} />
         </>}
         {step === 'siren' && <>
-          <Label style={styles.centerGold}>OVERLOAD ×{REACTION_CLASSES.good.appraisalMultiplier}</Label>
-          <Body style={styles.copy}>This storm can’t shatter your plant.</Body>
-          <HarvestHold harvestNote="Bank your ✦ now"
-            holdNote={`Risk ${RAID.reservePercent}% ☀${eclipse === undefined ? '' : ` for ×${eclipse.toFixed(2)}`}\n✦ Eclipse`}
+          <Label style={styles.centerGold}>OVERLOAD ×{REACTION_CLASSES.good.appraisalMultiplier} · MARA SPOTTED YOUR PLANT</Label>
+          <Body style={styles.sirenCopy}>Holding past {RAID.beaconStacks} storms exposes up to {RAID.reservePercent}% of <CurrencyGlyph kind="suncoins" /> Suncoins. Safe tutorial storm.</Body>
+          <HarvestHold harvestNote="Bank safely now"
+            holdNote={`Risk raid for ×${eclipse === undefined ? '' : eclipse.toFixed(2)} ✦ Eclipse`}
             onHarvest={() => tutorial({ kind: 'siren_choice', choice: 'harvest' })}
             onHold={() => tutorial({ kind: 'siren_choice', choice: 'hold' })} />
         </>}
-        {step === 'what_if' && <Body style={[styles.copy, styles.sirenTimer]}>What you missed · {countdown}</Body>}
-        {step === 'harvest' && <Button cue={false} label="Harvest Heirloom" disabled={!bloomReady} onPress={() => tutorial({ kind: 'harvest' })} />}
+        {step === 'what_if' && <Body style={[styles.copy, styles.sirenTimer]}>You banked safely — here’s the Eclipse storm you skipped · {countdown}</Body>}
+        {step === 'aurora' && <Body style={styles.copy}>Blood Moon + Aurora = Eclipse!</Body>}
+        {step === 'harvest' && <>
+          <Body style={styles.copy}>Eclipse triggered! Harvest to bank <CurrencyGlyph kind="suncoins" /> Suncoins and a permanent <CurrencyGlyph kind="appraisal" /> Trophy.</Body>
+          <Button cue={false} label="Harvest Heirloom" disabled={!bloomReady} onPress={() => tutorial({ kind: 'harvest' })} />
+        </>}
         {step === 'north_wing' && <>
-          <Body style={styles.center}>Bigger house. Bigger storms.</Body>
+          <Body style={styles.copy}><CurrencyGlyph kind="suncoins" /> Suncoins buy seeds. <CurrencyGlyph kind="appraisal" /> Trophies stay in your Museum. Open North Wing for 2 more beds.</Body>
           {trophy && <PeakShareButton label="Share Glass-Breaker Harvest" peak={{
             kind: 'trophy', name: 'Starfruit Heirloom', artId: 'ftue_starfruit', appraisal: trophy.appraisal, glassBreaker: true,
           }} />}
           <Button label="Open North Wing" onPress={() => tutorial({ kind: 'north_wing' })} />
         </>}
-        {step === 'raid_ready' && <>
-          <Body style={styles.copy}>Mara’s Suncoins are behind these vines. Watch them move, pick your cuts, then run.</Body>
-          <Button label="Start raid" onPress={() => tutorial({ kind: 'start_raid' })} />
-        </>}
+        {step === 'raid_ready' && <Button label="Raid Baroness Mara" onPress={() => tutorial({ kind: 'start_raid' })} />}
         {step === 'raid' && <Button cue={false} label="Run now" variant="secondary" onPress={() => tutorial({ kind: 'leave_raid' })} />}
         {step === 'consignment' && <Button label={elapsedConsignment ? 'Claim seeds' : 'Opening…'}
           disabled={!elapsedConsignment} onPress={() => tutorial({ kind: 'claim_consignment' })} />}
-        {step === 'welcome_plant' && garden.seeds.map(seed => <Button key={seed.id} cue={false}
-          label={seed.growthOverrideMs ? 'Plant Sprout · Bed 4' : 'Plant Mythic · Bed 3'}
-          onPress={() => perform({ type: 'plant', seedId: seed.id, bed: seed.growthOverrideMs ? 4 : 3 })} />)}
+        {step === 'welcome_plant' && <>
+          <Body style={styles.copy}>Plant both gifts: 3-Minute Sprout grows fast; Mythic grows into a high-value trophy.</Body>
+          {garden.seeds.map(seed => <Button key={seed.id} cue={false}
+            label={seed.growthOverrideMs ? 'Plant 3-Min Sprout · Bed 4' : 'Plant Mythic · Bed 3'}
+            onPress={() => perform({ type: 'plant', seedId: seed.id, bed: seed.growthOverrideMs ? 4 : 3 })} />)}
+        </>}
         {step === 'push' && <>
-          {forecast && <Body style={styles.center}>{weatherNames[forecast.weather]} from {windNames[forecast.wind]} in {Math.max(0, Math.ceil((forecast.startsAtMs - state.nowMs) / MINUTE_MS))}m</Body>}
-          {!forecast && <Body style={styles.center}>No storms on the way yet.</Body>}
-          <Body style={styles.center}>Get a heads-up before storms. Set Quiet Hours anytime.</Body>
+          {forecast && <Body style={styles.center}>Next storm: {weatherNames[forecast.weather]} from {windNames[forecast.wind]} in {Math.max(0, Math.ceil((forecast.startsAtMs - state.nowMs) / MINUTE_MS))}m</Body>}
+          {!forecast && <Body style={styles.center}>Real-time storms roll through every {WEATHER.epochMinutes} minutes.</Body>}
+          <Body style={styles.center}>Turn on alerts for rare storms and incoming raids. Set Quiet Hours anytime.</Body>
           <View style={styles.actions}>
             <View style={styles.action}><Button label="Skip" variant="secondary" disabled={requesting} onPress={completeTutorial} /></View>
             <View style={styles.primaryAction}><Button label="Turn on alerts" disabled={requesting} onPress={() => {
@@ -434,7 +471,8 @@ export default function Tutorial() {
             }} /></View>
           </View>
         </>}
-      </ScrollView>
+        </ScrollView>
+      </View>
     </View>
   </SafeAreaView>;
 }
@@ -448,24 +486,36 @@ const styles = StyleSheet.create({
   headline: { justifyContent: 'center' },
   npc: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: space.sm },
   npcTitle: { fontFamily: fonts.title, fontSize: 30 },
+  sirenKicker: { color: colors.crimson, fontSize: 12, letterSpacing: 1.2, backgroundColor: '#2E1115', paddingHorizontal: 8,
+    paddingVertical: 2, borderRadius: 4, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.crimson },
+  sirenTitle: { color: '#FFD6CE' },
   sirenTimer: { color: colors.gold, fontVariant: ['tabular-nums'] },
   appraisalPill: { backgroundColor: '#0B1416EE', borderColor: colors.brass, borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 5, paddingHorizontal: space.sm, paddingVertical: 2 },
   appraisal: { color: colors.gold, fontFamily: fonts.body, fontSize: 18, padding: 0, fontVariant: ['tabular-nums'] },
-  stage: { flex: 1, overflow: 'hidden', alignSelf: 'center', backgroundColor: colors.panel, borderColor: colors.trace,
+  heirloomScrim: { backgroundColor: '#081012EA', borderColor: colors.brass, borderWidth: 1, borderRadius: 10,
+    paddingHorizontal: space.md, paddingVertical: space.xs + 2, alignItems: 'center', gap: 2 },
+  heirloomLabel: { color: colors.gold, fontSize: 12, letterSpacing: 1.4 },
+  heirloomRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  maraPill: { backgroundColor: '#0B1416E0', borderColor: colors.crimson, borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 6, paddingHorizontal: space.sm, paddingVertical: 2 },
+  stage: { flex: 1, minHeight: 200, overflow: 'hidden', alignSelf: 'center', backgroundColor: colors.panel, borderColor: colors.trace,
     borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth },
   stageContent: { ...StyleSheet.absoluteFillObject },
   loading: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', gap: space.sm,
     backgroundColor: '#111D1F' },
-  siren: { ...StyleSheet.absoluteFillObject, borderColor: colors.crimson, borderWidth: 2, backgroundColor: colors.crimson + '15' },
+  siren: { ...StyleSheet.absoluteFillObject, borderColor: colors.crimson, borderWidth: 4, backgroundColor: colors.crimson + '28' },
   readout: { position: 'absolute', left: 0, right: 0, bottom: space.sm, alignItems: 'center', gap: 4 },
   raid: { flexGrow: 1, paddingVertical: space.xs },
-  hidden: { opacity: 0 },
-  controlRegion: { alignSelf: 'center', flexGrow: 0, flexShrink: 0, zIndex: 1 },
-  controls: { flexGrow: 1, justifyContent: 'flex-end', gap: space.xs, paddingBottom: space.xs },
-  curator: { paddingHorizontal: space.sm, paddingVertical: space.xs, gap: 2, borderLeftWidth: 1, borderColor: colors.brass },
-  curatorName: { color: colors.gold, fontSize: 13 },
-  copy: { color: colors.text, fontSize: 16, textAlign: 'center' },
+  controlRegion: { alignSelf: 'center', flexGrow: 0, flexShrink: 0, maxHeight: '46%', zIndex: 1, paddingBottom: space.xs },
+  controls: { gap: space.xs, paddingVertical: space.xs },
+  curator: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.sm, paddingVertical: space.xs,
+    borderRadius: 8, backgroundColor: colors.deep, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.brass },
+  curatorBody: { flex: 1, gap: 1 },
+  curatorName: { color: colors.gold, fontSize: 12, letterSpacing: 1.1 },
+  curatorCopy: { color: colors.text, fontSize: 15, lineHeight: 19, textAlign: 'left' },
+  copy: { color: colors.text, fontSize: 15, lineHeight: 20, textAlign: 'center' },
+  sirenCopy: { color: colors.text, fontSize: 14, lineHeight: 18, textAlign: 'center' },
   centerGold: { color: colors.gold, fontSize: 14, textAlign: 'center' },
   center: { textAlign: 'center' },
   actions: { flexDirection: 'row', gap: space.sm },

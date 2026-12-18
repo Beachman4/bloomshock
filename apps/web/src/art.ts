@@ -1,4 +1,4 @@
-import type { ReactionId, TrayKind } from '@bloomshock/engine';
+import { canonicalArtIdV1, SPECIES_ART_V1, type Rarity, type ReactionId, type TrayKind } from '@bloomshock/engine';
 
 const assets = import.meta.glob([
   '../../../packages/art-pipeline/assets/svg/{flora,overlays,pieces,pets}/*.svg',
@@ -12,21 +12,15 @@ const urls = new Map(Object.entries(assets).flatMap(([path, url]) => {
 }));
 
 export const art = (name: string) => urls.get(name);
-const flora = {
-  common: ['rainspoon', 'brinewick', 'gutter_umbel', 'sootlace_crozier'],
-  rare: ['stormvein_orchid', 'blackglass_thistle', 'undertow_bell'],
-  epic: ['ferric_lantern', 'red_maw'],
-  mythic: ['starfruit_titan', 'fulmen_coil', 'night_sail'],
-  prismatic: ['pearlstorm'],
-};
 
 export function specimenArt(id: string) {
-  const [, rarity, index] = /^sp_([a-z]+)_(\d{2})$/.exec(id) ?? [];
+  const [, rarity, index] = /^sp_([a-z]+)_(\d+)$/.exec(id) ?? [];
   const ordinal = Number(index);
-  if (rarity && ordinal > 0 && Object.hasOwn(flora, rarity)) {
-    const choices = flora[rarity as keyof typeof flora];
-    const name = choices[(ordinal - 1) % choices.length];
-    if (name) return art(name) ?? art('stormvein_orchid');
+  if (rarity && ordinal > 0 && Object.hasOwn(SPECIES_ART_V1, rarity)) {
+    return art(canonicalArtIdV1(id, rarity as Rarity)) ?? art('stormvein_orchid');
+  }
+  if (id === 'ftue_starfruit' || id === 'titan' || id === 'starfruit_titan') {
+    return art('starfruit_titan') ?? art('stormvein_orchid');
   }
   return art(id) ?? art('stormvein_orchid');
 }

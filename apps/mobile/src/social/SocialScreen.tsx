@@ -1,69 +1,54 @@
-import { AUCTION, SKU_REGISTRY } from '@bloomshock/engine';
+import { AUCTION } from '@bloomshock/engine';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { FlatList, Linking, Share, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Share, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 import { GuildCup } from '../competition/Competition';
+import { randomBotanicalHandle } from '../game/meta-client';
 import { api, gardenStore, useGarden } from '../game/native-store';
-import { decodeFtueReceipt } from '../game/server-sync';
-import { petArt, petName } from '../hatchery/hatchery';
-import { MODERATION_EMAIL, WEB_BASE_URL } from '../links/web-url';
+import { WEB_BASE_URL } from '../links/web-url';
 import { ApiError, ApiProtocolError, ApiUnavailableError, type ApiPath } from '../net/api';
-import { practiceCosmetics } from '../net/cosmetics';
-import { boolean, integer, object, text } from '../net/decode-fields';
+import { integer, object, text } from '../net/decode-fields';
 import { storage } from '../platform/native-storage';
-import { showFirstFrame } from '../platform/first-frame';
-import { SpecimenImage, speciesArtId } from '../renderer/SpecimenImage';
 import { displayName } from '../renderer/species';
-import { suncoin } from '../shop/exchange';
-import { colors, fonts } from '../theme';
-import { Body, Button, Countdown, Currency, CurrencyGlyph, CurrencyText, Label, Notice, OddsRow, NpcName, OfflineLabel, Screen, ScrollFade, SegmentedTabs, Sheet, Surface, SurfaceBackdrop, Title, useScrollEdges } from '../ui';
+import { SpecimenImage, speciesArtId } from '../renderer/SpecimenImage';
 import { TrophyCloche } from '../renderer/TrophyCloche';
-import { readFinds, trophySerials } from '../almanac/almanac';
-import { wings } from '../conservatory/wings';
-import { AlertPreferences } from './AlertPreferences';
-import { useProfileCosmetics } from './useProfileCosmetics';
+import { suncoin } from '../shop/exchange';
+import { colors, fonts, space } from '../theme';
+import { Badge, Body, Button, Countdown, CurrencyGlyph, CurrencyText, Icon, Label, Notice, NpcName, OddsRow, Screen, SegmentedTabs, Sheet, Surface, Title } from '../ui';
+import { emitMilestone } from '../ui/MilestoneBanner';
 import {
   decodeAuction, decodeAuctionBrowse, decodePublicAuction, decodeReferral, decodeSocialProfile, eligibility,
-  hourMs, listingFee, moderationHours, parseSuncoins, type AuctionView, type SocialProfile,
+  hourMs, listingFee, parseSuncoins, type AuctionView, type SocialProfile,
 } from './social';
-import { decodeDomeCache, mergeTrophyEvents, selectOwnedTrophies, speciesRarity, type DomeTrophy } from './trophies';
+import { decodeDomeCache, mergeTrophyEvents, speciesRarity, type DomeTrophy } from './trophies';
 
 const sections = [
-  { key: 'Trophy Dome', label: 'Dome', icon: 'dome' },
+  { key: 'Guilds', label: 'Guilds', icon: 'guild' },
   { key: 'Auctions', label: 'Auctions', icon: 'auction' },
-  { key: 'Rows & Guilds', label: 'Guilds', icon: 'guild' },
-  { key: 'Referrals', label: 'Invite', icon: 'invite' },
+  { key: 'Invite', label: 'Invite', icon: 'invite' },
 ] as const;
-type Pane = typeof sections[number]['key'] | 'Alerts' | 'Safety';
-const guildSections = [
-  { key: 'membership', label: 'Membership', icon: 'guild' },
-  { key: 'cup', label: 'Conservation Cup', icon: 'trophy' },
-] as const;
+type Pane = typeof sections[number]['key'];
 const handlePattern = /^[A-Za-z0-9_]{3,20}$/;
 
-type Card = Omit<DomeTrophy, 'mark'> & { mark: string };
 type MemberAction = 'row/create' | 'row/join' | 'row/leave' | 'guild/create' | 'guild/join' | 'guild/leave';
 type Task = () => Promise<void>;
 
+const showcaseAuctions = [
+  { id: 'showcase-1', speciesId: 'sp_mythic_01', rarity: 'mythic' as const, name: 'Eclipse Starfruit', appraisal: 482_400, price: 2_850, seller: '[NPC] Collector House' },
+  { id: 'showcase-2', speciesId: 'sp_epic_01', rarity: 'epic' as const, name: 'Conducted Red Maw', appraisal: 148_900, price: 960, seller: '[NPC] Curator Vane' },
+  { id: 'showcase-3', speciesId: 'sp_rare_01', rarity: 'rare' as const, name: 'Glasswort Orchid', appraisal: 64_250, price: 420, seller: '[NPC] Baroness Mara' },
+] as const;
+
+const inviteRewards: Readonly<Record<number, string>> = {
+  1: '1× Hatch Ticket + 50 💧',
+  3: '2× Hatch Tickets + 150 💧',
+  5: 'Mythic Seed + 3× Hatch Tickets',
+};
+
 function Field({ style, ...props }: TextInputProps) {
   return <TextInput placeholderTextColor={colors.muted} style={[styles.input, style]} {...props} />;
-}
-
-function heading(pane: Pane, update: (pane: Pane) => void, offline: boolean) {
-  return <View style={styles.group}>
-    {offline && <OfflineLabel />}
-    <View style={styles.headingRow}>
-      <Title>Social</Title>
-      <View style={styles.headerActions}>
-        <Button label="Alerts" variant={pane === 'Alerts' ? 'secondary' : 'quiet'} compact onPress={() => update('Alerts')} />
-        <Button label="Safety" variant={pane === 'Safety' ? 'secondary' : 'quiet'} compact onPress={() => update('Safety')} />
-      </View>
-    </View>
-    <SegmentedTabs items={sections} value={pane === 'Alerts' || pane === 'Safety' ? undefined : pane} onChange={update} />
-  </View>;
 }
 
 export function SocialScreen() {
@@ -76,24 +61,17 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
   const router = useRouter();
   const online = useGarden(state => state.mode === 'server' && state.connection === 'online');
   const now = useGarden(state => state.nowMs);
-  const garden = useGarden(state => state);
-  const currentHeirloom = useGarden(state => state.server?.ftueReceipt);
-  const ftueClaimed = useGarden(state => state.server?.profile.ftueClaimed === true);
   const snapshot = useGarden(state => state.server?.snapshot);
   const wallet = useGarden(state => state.server?.snapshot.suncoins ?? 0);
-  const { activeWing, perchedPetId } = useProfileCosmetics(offline ? practiceCosmetics : accountId);
   const queryClient = useQueryClient();
-  const serials = useMemo(() => trophySerials(accountId && !offline ? readFinds(storage, accountId) : []), [accountId, offline, snapshot?.cursor]);
-  const [pane, setPane] = useState<Pane>('Trophy Dome');
-  const [guildPane, setGuildPane] = useState<'membership' | 'cup'>('membership');
-  const { edges: domeEdges, scrollProps: domeScrollProps } = useScrollEdges();
+  const [pane, setPane] = useState<Pane>('Guilds');
+  const [cupOpen, setCupOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [unlockDetails, setUnlockDetails] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [handle, setHandle] = useState('');
+  const [handle, setHandle] = useState(() => randomBotanicalHandle());
   const [handlePrompt, setHandlePrompt] = useState(false);
-  const [modHandle, setModHandle] = useState('');
-  const [reportReason, setReportReason] = useState('');
-  const [moderating, setModerating] = useState(false);
   const [groupInput, setGroupInput] = useState('');
   const [groupAction, setGroupAction] = useState<MemberAction>();
   const [auctionId, setAuctionId] = useState<string>();
@@ -117,39 +95,24 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
   const nemesisKey = ['social-nemesis', accountId] as const;
   const profile = useQuery({ queryKey: profileKey, enabled: online && !!accountId,
     queryFn: ({ signal }) => api.request('/v1/me', decodeSocialProfile, { signal }) });
-  const heirloomReceipt = useQuery({ queryKey: ['trophy-heirloom', accountId], staleTime: Infinity,
-    enabled: online && pane === 'Trophy Dome' && ftueClaimed && !currentHeirloom,
-    queryFn: ({ signal }) => api.request('/v1/ftue/claim', decodeFtueReceipt,
-      { method: 'POST', body: {}, idempotencyKey: 'ftue-v1', signal }) });
-  const heirloom = currentHeirloom ?? heirloomReceipt.data;
   const auctions = useQuery({ queryKey: auctionsKey, enabled: online && pane === 'Auctions',
     queryFn: ({ signal }) => api.request('/v1/auction', decodeAuctionBrowse, { signal }) });
   const listing = useQuery({ queryKey: ['auction-detail', accountId, auctionId], enabled: online && !!auctionId,
     queryFn: ({ signal }) => api.request(`/v1/auction/${encodeURIComponent(auctionId ?? '')}`, decodePublicAuction, { signal }) });
-  const referral = useQuery({ queryKey: ['social-referrals', accountId], enabled: online && pane === 'Referrals',
+  const referral = useQuery({ queryKey: ['social-referrals', accountId], enabled: online && pane === 'Invite',
     queryFn: ({ signal }) => api.request('/v1/referral/progress', decodeReferral, { signal }) });
-  const nemesis = useQuery({ queryKey: nemesisKey, enabled: online && pane === 'Rows & Guilds',
+  const nemesis = useQuery({ queryKey: nemesisKey, enabled: online && pane === 'Guilds',
     queryFn: ({ signal }) => api.request('/v1/raid/targets', raw => {
       const data = object(raw).weeklyNemesis;
       if (data === null) return null;
       const entry = object(data);
       return { handle: entry.handle === null ? null : text(entry.handle), week: integer(entry.week) };
     }, { signal }) });
-  const contact = useQuery({ queryKey: ['moderation-contact'],
-    enabled: online && (pane === 'Safety' || moderating),
-    queryFn: ({ signal }) => api.request('/v1/moderation/contact', value => text(object(value).email), { signal }) });
+
   const me = profile.data;
   const rows = me ? eligibility(me, now) : [];
-  const auctionEnabled = online && rows.length > 0 && rows.every(row => row.current >= row.target);
-  const confirmedHeirloom = heirloom && !confirmedTrophies.some(trophy => trophy.id === heirloom.trophyId)
-    ? [{ id: heirloom.trophyId, speciesId: 'ftue_starfruit', rarity: 'mythic' as const, appraisal: heirloom.appraisal,
-      mark: 'heirloom', harvestReceipt: false }, ...confirmedTrophies] : confirmedTrophies;
-  const owned = selectOwnedTrophies(garden);
-  const cards: readonly Card[] = offline || snapshot?.hasOwnedTrophies ? owned : confirmedHeirloom;
-  const hero = cards.find(card => card.mark === 'heirloom') ?? cards[0];
-  const remainingCards = cards.filter(card => card !== hero);
-  const shelfCards: readonly Card[] = [...remainingCards, ...Array.from({ length: Math.max(0, 3 - remainingCards.length) },
-    (_, index) => ({ id: `empty-pedestal-${index}`, mark: 'empty', appraisal: 0, harvestReceipt: false }))];
+  const metCount = rows.filter(row => row.current >= row.target).length;
+  const auctionEnabled = online && rows.length > 0 && metCount === rows.length;
   const currentAuction = listing.data ?? auctions.data?.find(entry => entry.id === auctionId);
   const numericReserve = parseSuncoins(reserve);
   const fee = numericReserve === undefined ? undefined : listingFee(numericReserve);
@@ -158,17 +121,11 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
   useEffect(() => {
     if (offline || !accountId || !snapshot) return;
     const next = mergeTrophyEvents(confirmedTrophies, snapshot.events, snapshot.garden.plants);
-    if (heirloom && !next.some(trophy => trophy.id === heirloom.trophyId)) {
-      next.unshift({ id: heirloom.trophyId, speciesId: 'ftue_starfruit', rarity: 'mythic', appraisal: heirloom.appraisal,
-        mark: 'heirloom', harvestReceipt: false });
-    }
     const encoded = JSON.stringify(next);
     if (encoded === JSON.stringify(confirmedTrophies)) return;
     storage.set(trophiesKey, encoded);
     setConfirmedTrophies(next);
-  }, [offline, accountId, snapshot, heirloom, trophiesKey, confirmedTrophies]);
-
-  function changePane(value: Pane) { setPane(value); setMessage(''); }
+  }, [offline, accountId, snapshot, trophiesKey, confirmedTrophies]);
 
   async function run(work: Task) {
     if (inFlight.current) return;
@@ -184,6 +141,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
     if (!online || busy || !me) return;
     if (me.handle) { void run(action); return; }
     nextSocialAction.current = action;
+    setHandle(prior => prior.trim() ? prior : randomBotanicalHandle());
     setHandlePrompt(true);
   }
 
@@ -211,38 +169,11 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
       }, { method: 'POST', ...(body ? { body } : {}) });
       setGroupAction(undefined);
       setGroupInput('');
-      setMessage(membership === null ? 'You left.' : 'You’re in!');
-      await Promise.all([profile.refetch(), nemesis.refetch()]);
-    });
-  }
-
-  function moderationFor(value: string) {
-    setModHandle(value);
-    setReportReason('');
-    setModerating(true);
-  }
-
-  function modAction(action: 'report' | 'block' | 'unblock') {
-    const target = modHandle.trim();
-    if (!handlePattern.test(target)) return;
-    void run(async () => {
-      if (action === 'report') {
-        const report = await api.request('/v1/moderation/report', value => {
-          const data = object(value);
-          return { id: text(data.reportId), due: integer(data.dueAtMs) };
-        }, { method: 'POST', body: { targetType: 'handle', targetId: target, reason: reportReason.trim() } });
-        setMessage(`Thanks for the report. We’ll review it by ${new Date(report.due).toLocaleString()}.`);
-        setReportReason('');
-      } else {
-        const blocked = await api.request(`/v1/moderation/${action}`, value => boolean(object(value).blocked),
-          { method: 'POST', body: { targetHandle: target } });
-        setMessage(blocked ? 'Player blocked.' : 'Player unblocked.');
-        await Promise.all([queryClient.invalidateQueries({ queryKey: auctionsKey }),
-          queryClient.invalidateQueries({ queryKey: ['auction-detail', accountId] }),
-          queryClient.invalidateQueries({ queryKey: nemesisKey })]);
-        if (blocked) setAuctionId(undefined);
+      setMessage(membership === null ? 'Membership updated.' : 'Welcome aboard!');
+      if (membership !== null) {
+        emitMilestone({ title: action.startsWith('guild/') ? 'Guild Joined!' : 'Seated in a Conservatory Row!', subtitle: 'Shared weather, rivals, and Conservation Cup unlocked', icon: 'guild' });
       }
-      setModerating(false);
+      await Promise.all([profile.refetch(), nemesis.refetch()]);
     });
   }
 
@@ -261,193 +192,249 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
     }
   }
 
-  function showBid(auction: AuctionView) {
-    setMaxBid('');
-    setMessage('');
-    setAuctionId(auction.id);
-  }
-
-  function startListing() {
-    setTrophyId('');
-    setReserve('');
-    setDuration(AUCTION.minHours);
-    setListingOpen(true);
-  }
-
-  function contactLink() {
-    const email = contact.data ?? MODERATION_EMAIL;
-    return <Button label={`Contact ${email}`} variant="quiet" onPress={() => {
-      void Linking.openURL(`mailto:${email}`).catch(() => setMessage('Couldn’t open your email app.'));
-    }} />;
-  }
-
-  function playerHandle(value: string) {
-    if (/^\[NPC\]/i.test(value)) return <NpcName name={value} />;
-    return <View style={styles.inline}>
-      <Body>{value}</Body>
-      {value !== me?.handle && <Button label="Report or block" variant="quiet" onPress={() => moderationFor(value)} />}
-    </View>;
-  }
-
-  const guildNavigation = <SegmentedTabs items={guildSections} value={guildPane} onChange={setGuildPane} />;
-  if (pane === 'Rows & Guilds' && guildPane === 'cup') {
-    return <GuildCup guildId={me?.guildId} onGuilds={() => setGuildPane('membership')}
-      navigation={<>{heading(pane, changePane, false)}{guildNavigation}</>} />;
+  if (cupOpen) {
+    return <GuildCup guildId={me?.guildId} onGuilds={() => setCupOpen(false)}
+      navigation={<Button compact variant="quiet" icon="back" label="Back to Guilds" onPress={() => setCupOpen(false)} />} />;
   }
 
   let content: ReactNode = null;
-  if (pane === 'Auctions') content = <>
-    <Label>Trophy auctions</Label>
-    <Body muted>Auctions run {AUCTION.minHours}–{AUCTION.maxHours} hours. Set the most you’d pay and we’ll bid for you, only as high as needed. Your max stays private. We hold it while you’re winning and return what you don’t spend.</Body>
-    <Body muted>Each bid must beat the last by at least {AUCTION.minIncrementPercent}%. Bids in the last {AUCTION.antiSnipeMinutes} minutes add time, up to {AUCTION.maxExtensionMinutes} minutes total.</Body>
-    <Body muted><Body>Collectors{'\u00a0'}</Body><Body style={styles.inlineNpc}>NPC</Body> keep the trophies they win for good.</Body>
-    {offline ? <Notice>Connect to use auctions.</Notice> : <>
-      <Label>Unlock auctions</Label>
-      {rows.map(row => <OddsRow key={row.label} label={row.label} value={`${row.current.toLocaleString()} / ${row.target.toLocaleString()}`} />)}
-      {profile.isError && <Notice>{profile.error.message}</Notice>}
-      <Button label="Sell a trophy" variant="secondary" disabled={!auctionEnabled || busy} onPress={startListing} />
-      <Label>Up for auction</Label>
-      {auctions.isError && <Notice>{auctions.error.message}</Notice>}
-      {auctions.isPending && <Body muted>Loading auctions…</Body>}
-      {auctions.data?.length === 0 && <Body muted>No auctions right now.</Body>}
-      {auctions.data?.map(entry => <View style={styles.ledger} key={entry.id}>
-        <View style={styles.inline}>
-          <SpecimenImage artId={speciesArtId(entry.trophy.speciesId, speciesRarity(entry.trophy.speciesId))} size={52} />
-          <View style={styles.fill}><Body>{displayName(speciesArtId(entry.trophy.speciesId, speciesRarity(entry.trophy.speciesId)))}</Body>
-            <Body muted><CurrencyGlyph kind="appraisal" /> {entry.trophy.appraisal.toLocaleString()} · <CurrencyGlyph kind="suncoins" /> {entry.price.toLocaleString()}</Body></View>
-          <Countdown endsAtMs={entry.endAt} nowMs={now} label="Auction closes in" />
-        </View>
-        {entry.sellerHandle && playerHandle(entry.sellerHandle)}
-        <Button label="View auction" variant="secondary" onPress={() => showBid(entry)} />
-      </View>)}
-    </>}
-  </>;
-  if (pane === 'Rows & Guilds') content = <>
-    {guildNavigation}
-    <Label>Conservatory Rows</Label>
-    <Body>{AUCTION.row.minPlayers}–{AUCTION.row.maxPlayers} gardeners per Row, plus up to {AUCTION.row.guestSeats} Guest Seats for friends you invite. Starter Rows hold up to {AUCTION.row.starterMaxSeats}.</Body>
-    <Body muted>{me?.rowId ? `Row ID: ${me.rowId}` : me?.guestAccess ? 'You were invited, so you can join a Row early.' : 'Keep playing to unlock Rows.'}</Body>
-    <View style={styles.panes}>
-      {me?.rowId ? <Button label="Leave Row" variant="quiet" disabled={!online || busy}
-        onPress={() => postMembership('row/leave')} /> : <>
-        <Button label="Find a Row" variant="secondary" disabled={!me || busy} onPress={() => postMembership('row/join', {})} />
-        <Button label="Create Row" variant="quiet" disabled={!me || busy} onPress={() => postMembership('row/create')} />
-        <Button label="Join by ID" variant="quiet" disabled={!me || busy} onPress={() => { setGroupInput(''); setGroupAction('row/join'); }} />
-      </>}
-    </View>
-    <Label>Guild Conservatories</Label>
-    <Body>{AUCTION.guild.minPlayers}–{AUCTION.guild.maxPlayers} gardeners sharing Storm Totems and a permanent Monument.</Body>
-    <Body muted>{me?.guildId ? `Guild ID: ${me.guildId}` : 'Join a Row first, then start or join a Guild.'}</Body>
-    <View style={styles.panes}>
-      {me?.guildId ? <Button label="Leave Guild" variant="quiet" disabled={!online || busy}
-        onPress={() => postMembership('guild/leave')} /> : <>
-        <Button label="Create Guild" variant="secondary" disabled={!me?.rowId || busy}
-          onPress={() => { setGroupInput(''); setGroupAction('guild/create'); }} />
-        <Button label="Join Guild" variant="quiet" disabled={!me?.rowId || busy}
-          onPress={() => { setGroupInput(''); setGroupAction('guild/join'); }} />
-      </>}
-    </View>
-    {offline && <Notice>Connect to see Rows, Guilds and your Weekly Nemesis.</Notice>}
-    <Button label="Storm Totems" variant="quiet" onPress={() => router.push('/store')} />
-    <Label>Weekly Nemesis</Label>
-    {nemesis.data?.handle ? playerHandle(nemesis.data.handle) :
-      <Body muted>{nemesis.isError ? nemesis.error.message : online && nemesis.isPending ? 'Finding your rival…' : 'No rival right now.'}</Body>}
-  </>;
-  if (pane === 'Referrals') content = <>
-    <Label>Invite friends</Label>
-    {offline ? <Notice>Connect to see your invites.</Notice> : <>
-      <Body muted>Friends count once they reach their Day 3 milestone.</Body>
-      {me && <Button label="Share invite" variant="secondary" disabled={busy} onPress={() => withHandle(async () => {
-        const code = encodeURIComponent(me.inviteCode);
-        await Share.share({ message: `Come grow with me in Bloomshock! ${WEB_BASE_URL}/invite/${code}` });
-      })} />}
-      {referral.isError && <Notice>{referral.error.message}</Notice>}
-      {referral.isPending && <Body muted>Checking your invites…</Body>}
-      {referral.data && <>
-        <Body>Friends counted this season: {referral.data.qualified}</Body>
-        {referral.data.milestones.map(item => <OddsRow key={item.count} label={`Friends invited: ${item.count}`}
-          value={item.earned ? 'Earned' : `${Math.min(item.count, referral.data.qualified)} / ${item.count}`} />)}
-      </>}
-    </>}
-  </>;
-  if (pane === 'Alerts') content = <AlertPreferences />;
-  if (pane === 'Safety') content = <>
-    <Label>Player safety</Label>
-    <Body>We review every report within {moderationHours} hours.</Body>
-    {contactLink()}
-    <Button label="Report or block a player" variant="secondary" disabled={!online} onPress={() => moderationFor('')} />
-    <Button label={me?.privacyEnabled ? 'Turn privacy mode off' : 'Turn privacy mode on'} variant="quiet"
-      disabled={!online || !me || busy} onPress={() => {
-        if (!me) return;
-        void run(async () => {
-          const enabled = await api.request('/v1/moderation/privacy', value => boolean(object(value).privacyEnabled),
-            { method: 'POST', body: { enabled: !me.privacyEnabled } });
-          queryClient.setQueryData<SocialProfile>(profileKey, previous => previous ? { ...previous, privacyEnabled: enabled } : undefined);
-          setMessage(enabled ? 'Privacy mode on.' : 'Privacy mode off.');
-        });
-      }} />
-    <Body muted>Privacy mode hides your handle in public places.</Body>
-  </>;
 
-  function trophyCard(item: Card, featured = false) {
-    const art = item.speciesId ? speciesArtId(item.speciesId, item.rarity ?? speciesRarity(item.speciesId)) : undefined;
-    return <Surface tone="raised" style={[styles.specimen, featured && styles.featuredSpecimen]}>
-      <TrophyCloche artId={art ?? ''} size={featured ? 288 : 80} lit={item.mark !== 'empty'} serial={serials.get(item.id)} />
-      {item.mark === 'empty' ? <Body muted style={styles.pedestalHint}>Preserve a specimen</Body> : <>
-        <Body style={[styles.pedestalHint, featured && styles.plaque]}>
-          {item.mark === 'heirloom' ? 'Starfruit Heirloom' : art ? displayName(art) : 'Specimen'}
-        </Body>
-        <Currency kind="appraisal" amount={item.appraisal} />
-        <Body muted style={styles.pedestalHint}>{item.mark === 'heirloom' ? 'Yours forever · Can’t be traded' : displayName(item.mark)}</Body>
+  if (pane === 'Guilds') {
+    content = <>
+      {/* Hero 1-Tap Row Auto-Match Card (Item 36) */}
+      <Surface tone="raised" style={[styles.card, !me?.rowId && styles.heroCard]}>
+        <View style={styles.rowBetween}>
+          <View style={styles.iconRow}>
+            <View style={styles.crest}><Icon name="garden" size={20} color={colors.gold} /></View>
+            <View style={styles.fill}>
+              <Label style={styles.gold}>Conservatory Row</Label>
+              <Body muted style={styles.small}>
+                {me?.rowId ? `Seated in Row ${me.rowId.slice(0, 8)}…` : `${AUCTION.row.minPlayers}–${AUCTION.row.maxPlayers} gardeners sharing storms & rivals`}
+              </Body>
+            </View>
+          </View>
+          <Badge label={me?.rowId ? 'Seated' : 'Open'} tone={me?.rowId ? 'emerald' : 'gold'} />
+        </View>
+        {me?.rowId ? (
+          <Button compact label="Leave Row" variant="quiet" disabled={!online || busy} onPress={() => postMembership('row/leave')} />
+        ) : <>
+          <Button icon="guild" label="Join an Active Row (1 Tap)" disabled={!online || !me || busy}
+            onPress={() => postMembership('row/join', {})} />
+          <View style={styles.panes}>
+            <Button fill compact label="Create Row" variant="secondary" disabled={!online || !me || busy}
+              onPress={() => postMembership('row/create')} />
+            <Button fill compact label="Join by ID" variant="quiet" disabled={!online || !me || busy}
+              onPress={() => { setGroupInput(''); setGroupAction('row/join'); }} />
+          </View>
+        </>}
+      </Surface>
+
+      {/* Guild Conservatory & Monument Card (Item 36) */}
+      <Surface tone="raised" style={styles.card}>
+        <View style={styles.rowBetween}>
+          <View style={styles.iconRow}>
+            <View style={styles.crest}><Icon name="guild" size={20} color={colors.gold} /></View>
+            <View style={styles.fill}>
+              <Label style={styles.gold}>Guild Conservatory</Label>
+              <Body muted style={styles.small}>
+                {me?.guildId ? `Guild ${me.guildId.slice(0, 8)}… · Storm Totems & Monument active`
+                  : `${AUCTION.guild.minPlayers}–${AUCTION.guild.maxPlayers} gardeners sharing Storm Totems & Monument`}
+              </Body>
+            </View>
+          </View>
+          <Badge label={me?.guildId ? 'Member' : 'Join Row First'} tone={me?.guildId ? 'emerald' : 'neutral'} />
+        </View>
+        <View style={styles.panes}>
+          {me?.guildId ? (
+            <Button compact label="Leave Guild" variant="quiet" disabled={!online || busy} onPress={() => postMembership('guild/leave')} />
+          ) : <>
+            <Button fill compact label="Create Guild" variant="secondary" disabled={!online || !me?.rowId || busy}
+              onPress={() => { setGroupInput(''); setGroupAction('guild/create'); }} />
+            <Button fill compact label="Join Guild" variant="quiet" disabled={!online || !me?.rowId || busy}
+              onPress={() => { setGroupInput(''); setGroupAction('guild/join'); }} />
+          </>}
+        </View>
+        <Surface style={styles.monumentCard}>
+          <View style={styles.rowBetween}>
+            <Label style={[styles.gold, styles.fill]}>Guild Monument · Tier I → X</Label>
+            <Badge label="Permanent" tone="brass" />
+          </View>
+          <Body muted style={styles.small}>
+            Activate Guild Storm Totems to raise your Guild’s permanent Monument and engrave sponsors onto the Honor Roll.
+          </Body>
+          <Button compact variant="quiet" icon="star" label="View Storm Totems in Shop" onPress={() => router.push('/store')} />
+        </Surface>
+      </Surface>
+
+      {/* Inline Guild Conservation Cup Card (Item 10 & 36 — zero nested segmented tabs!) */}
+      <Surface tone="raised" style={styles.card}>
+        <View style={styles.rowBetween}>
+          <View style={styles.iconRow}>
+            <View style={styles.crest}><Icon name="trophy" size={20} color={colors.gold} /></View>
+            <View style={styles.fill}>
+              <Label style={styles.gold}>Guild Conservation Cup</Label>
+              <Body muted style={styles.small}>3 daily skill runs · Equal tray & storms · Zero-P2W guild leaderboard.</Body>
+            </View>
+          </View>
+        </View>
+        <Button compact variant="secondary" icon="trophy" label="Enter Conservation Cup" onPress={() => setCupOpen(true)} />
+      </Surface>
+
+      {/* Weekly Nemesis Spotlight */}
+      <Surface style={styles.card}>
+        <View style={styles.rowBetween}>
+          <Label>Weekly Nemesis</Label>
+          <Button compact variant="quiet" icon="bolt" label="Open Raids" onPress={() => router.push('/raid/targets')} />
+        </View>
+        {nemesis.data?.handle
+          ? (/^\[NPC\]/i.test(nemesis.data.handle) ? <NpcName name={nemesis.data.handle} /> : <Body>{nemesis.data.handle}</Body>)
+          : <Body muted style={styles.small}>{offline ? 'Go online to see your Weekly Nemesis.' : 'Finding your rival…'}</Body>}
+      </Surface>
+    </>;
+  }
+
+  if (pane === 'Auctions') {
+    const liveListings = auctions.data ?? [];
+    content = <>
+      <View style={styles.rowBetween}>
+        <Label style={styles.gold}>Cloche Trophy Auctions</Label>
+        <Button compact variant="quiet" label="ⓘ Rules" onPress={() => setRulesOpen(true)} />
+      </View>
+
+      {online && <Button label="List a Trophy for Auction" variant="secondary" disabled={!auctionEnabled || busy}
+        onPress={() => { setTrophyId(''); setReserve(''); setDuration(AUCTION.minHours); setListingOpen(true); }} />}
+
+      {/* Live Listings */}
+      {online && auctions.isError && <Notice>{auctions.error.message}</Notice>}
+      {liveListings.map(entry => {
+        const art = speciesArtId(entry.trophy.speciesId, speciesRarity(entry.trophy.speciesId));
+        return <Surface key={entry.id} tone="raised" style={styles.card}>
+          <View style={styles.iconRow}>
+            <TrophyCloche artId={art} size={74} lit />
+            <View style={styles.fill}>
+              <Body>{displayName(art)}</Body>
+              <Body muted style={styles.small}>
+                <CurrencyGlyph kind="appraisal" /> {entry.trophy.appraisal.toLocaleString()} · Bid <CurrencyGlyph kind="suncoins" /> {entry.price.toLocaleString()}
+              </Body>
+              {entry.sellerHandle && (/^\[NPC\]/i.test(entry.sellerHandle) ? <NpcName name={entry.sellerHandle} /> : <Body muted style={styles.tiny}>Seller: @{entry.sellerHandle}</Body>)}
+              <Countdown endsAtMs={entry.endAt} nowMs={now} label="Closes in" />
+            </View>
+          </View>
+          <Button compact variant="secondary" label={auctionEnabled ? 'Inspect & Bid' : 'Preview Listing'}
+            onPress={() => { setMaxBid(''); setMessage(''); setAuctionId(entry.id); }} />
+        </Surface>;
+      })}
+
+      {/* Aspirational Curated Collector Showcase (Always Browsable Pre-Day 7 — Item 37) */}
+      {liveListings.length === 0 && <>
+        <Label>Featured Collector Showcase</Label>
+        <Body muted style={styles.small}>Preview prized glasshouse specimens traded in the Auction Hall.</Body>
+        {showcaseAuctions.map(item => {
+          const art = speciesArtId(item.speciesId, item.rarity);
+          return <Surface key={item.id} tone="raised" style={styles.card}>
+            <View style={styles.iconRow}>
+              <TrophyCloche artId={art} size={72} lit />
+              <View style={styles.fill}>
+                <View style={styles.rowBetween}>
+                  <Body>{item.name}</Body>
+                  <Badge label={displayName(item.rarity)} tone={item.rarity} />
+                </View>
+                <Body muted style={styles.small}>
+                  <CurrencyGlyph kind="appraisal" /> {item.appraisal.toLocaleString()} · Est. <CurrencyGlyph kind="suncoins" /> {item.price.toLocaleString()}
+                </Body>
+                <NpcName name={item.seller} />
+              </View>
+            </View>
+          </Surface>;
+        })}
       </>}
-    </Surface>;
+
+      {/* Compact Eligibility Progress Footer (Item 37) */}
+      {!offline && !auctionEnabled && rows.length > 0 && <Surface style={styles.card}>
+        <View style={styles.rowBetween}>
+          <Body muted style={[styles.small, styles.fill]}>Bidding & selling unlock at Day 7 · {metCount}/{rows.length}</Body>
+          <Button compact variant="quiet" label={unlockDetails ? 'Hide' : 'Progress ▸'}
+            onPress={() => setUnlockDetails(v => !v)} />
+        </View>
+        {unlockDetails && rows.map(row => (
+          <OddsRow key={row.label} label={row.label} value={`${row.current.toLocaleString()} / ${row.target.toLocaleString()}`} />
+        ))}
+      </Surface>}
+    </>;
+  }
+
+  if (pane === 'Invite') {
+    const qualified = referral.data?.qualified ?? 0;
+    const milestones = referral.data?.milestones ?? [{ count: 1, earned: false }, { count: 3, earned: false }, { count: 5, earned: false }];
+    content = <>
+      <Surface tone="raised" style={[styles.card, styles.heroCard]}>
+        <Label style={styles.gold}>Grow Together · Earn Hatch Tickets</Label>
+        <Body style={styles.small}>
+          Every invited friend immediately receives <Body style={styles.gold}>1× Welcome Hatch Ticket</Body> + an automatic seat in your Starter Row!
+        </Body>
+        {me ? <Button icon="invite" label="Share Invite Card" disabled={busy} onPress={() => withHandle(async () => {
+          const code = encodeURIComponent(me.inviteCode);
+          await Share.share({
+            message: `Grow storm-mutated blooms with me in Bloomshock! Claim your Welcome Hatch Ticket & Starter Row seat: ${WEB_BASE_URL}/invite/${code}`,
+          });
+        })} /> : <Notice>Connect to generate your personal invite link.</Notice>}
+      </Surface>
+
+      <Surface tone="raised" style={styles.card}>
+        <View style={styles.rowBetween}>
+          <Label style={[styles.gold, styles.fill]}>Friend Milestone Rewards</Label>
+          <Badge label={`${qualified} Qualified`} tone="gold" />
+        </View>
+        <Body muted style={styles.small}>Friends count toward milestones once they reach their Day 3 milestone.</Body>
+        {milestones.map(item => {
+          const reward = inviteRewards[item.count] ?? 'Bonus Dewdrops & Hatch Tickets';
+          return <Surface key={item.count} style={[styles.milestoneTile, item.earned && styles.milestoneDone]}>
+            <View style={styles.rowBetween}>
+              <Label style={item.earned ? styles.gold : undefined}>{item.count} Friend{item.count === 1 ? '' : 's'}</Label>
+              <Badge label={item.earned ? 'Earned' : `${Math.min(item.count, qualified)} / ${item.count}`}
+                tone={item.earned ? 'emerald' : 'brass'} />
+            </View>
+            <Body style={styles.small}><CurrencyText>{reward}</CurrencyText></Body>
+          </Surface>;
+        })}
+      </Surface>
+    </>;
   }
 
   return <>
-    {pane === 'Trophy Dome' ? <SafeAreaView style={styles.dome} edges={['top', 'left', 'right']} onLayout={showFirstFrame}>
-      <SurfaceBackdrop tone="screen" />
-      <FlatList {...domeScrollProps} data={shelfCards} keyExtractor={item => item.id} numColumns={3} initialNumToRender={8} windowSize={5}
-        contentContainerStyle={styles.domeContent} columnWrapperStyle={styles.columns}
-        ListHeaderComponent={<View style={styles.group}>
-          {heading(pane, changePane, offline)}
-          <View style={styles.headingRow}><Label>Trophy Dome</Label>
-            <Button label="Almanac" icon="star" variant="secondary" compact onPress={() => router.push('/almanac')} /></View>
-          <Body muted>Plants you’ve preserved. Greenhouse Pass adds {SKU_REGISTRY.bs_gh_pass_999.entitlements.exhibitionRows.count} display shelves.</Body>
-          {activeWing && <Body>{wings[activeWing].name} · Glasshouse wing</Body>}
-          {perchedPetId && <View style={styles.inline}>
-            <SpecimenImage artId={petArt(perchedPetId)} size={44} />
-            <Body>{petName(perchedPetId)} · Perched companion</Body>
-          </View>}
-          {me?.greenhousePassUntilMs != null && me.greenhousePassUntilMs > now && <Body>Your Greenhouse shelves are open.</Body>}
-          {!offline && !snapshot?.hasOwnedTrophies && <Body muted>Showing trophies saved on this device.</Body>}
-          {hero ? trophyCard(hero, true) : <Body muted>{ftueClaimed && heirloomReceipt.isPending ? 'Loading your Heirloom…' : 'Preserve a specimen in the garden to display it here.'}</Body>}
-        </View>}
-        renderItem={({ item }) => trophyCard(item)} />
-      <ScrollFade {...domeEdges} />
-    </SafeAreaView> : <Screen compact gutter={16} scrollFade
-      {...(pane === 'Alerts' || pane === 'Safety' ? { onBack: () => changePane('Trophy Dome') } : {})}>
-      {heading(pane, changePane, false)}
+    <Screen compact gutter={14} scrollFade>
+      <View style={styles.rowBetween}>
+        <Title style={styles.title}>Social</Title>
+        <Button compact variant="quiet" icon="dome" label="Museum" onPress={() => router.push('/(tabs)')} />
+      </View>
+      <SegmentedTabs items={sections} value={pane} onChange={value => { setPane(value); setMessage(''); }} />
       {message !== '' && <Notice>{message}</Notice>}
       {content}
-    </Screen>}
-    <Sheet visible={handlePrompt} title="Choose your handle" onClose={() => { nextSocialAction.current = undefined; setHandlePrompt(false); }}>
-      <Body muted>Use 3–20 letters, numbers or underscores. Other gardeners can see your handle.</Body>
-      {message !== '' && <Notice>{message}</Notice>}
-      <Field accessibilityLabel="Public handle" autoCapitalize="none" autoCorrect={false} maxLength={20} value={handle} onChangeText={setHandle} />
-      <Button label="Save" disabled={busy || !online || !handlePattern.test(handle.trim())} onPress={saveHandle} />
+    </Screen>
+
+    <Sheet visible={rulesOpen} title="Auction Rules" onClose={() => setRulesOpen(false)}>
+      <Body muted style={styles.small}>
+        • Auctions run {AUCTION.minHours}–{AUCTION.maxHours} hours with automatic proxy bidding — your max stays private.
+      </Body>
+      <Body muted style={styles.small}>
+        • Minimum bid increment is {AUCTION.minIncrementPercent}%. Bids in the last {AUCTION.antiSnipeMinutes}m extend the timer up to {AUCTION.maxExtensionMinutes}m.
+      </Body>
+      <Body muted style={styles.small}>
+        • NPC Collectors keep won trophies permanently; only earned, non-heirloom trophies can be listed.
+      </Body>
     </Sheet>
-    <Sheet visible={moderating && !handlePrompt} title="Player safety" onClose={() => setModerating(false)}>
+
+    <Sheet visible={handlePrompt} title="Claim Your Handle" onClose={() => { nextSocialAction.current = undefined; setHandlePrompt(false); }}>
+      <Body muted style={styles.small}>Pick a 3–20 character handle for Rows, Guilds, and Auctions.</Body>
       {message !== '' && <Notice>{message}</Notice>}
-      <Field accessibilityLabel="Player handle" autoCapitalize="none" autoCorrect={false} value={modHandle}
-        onChangeText={setModHandle} placeholder="Player handle" maxLength={20} />
-      <Field accessibilityLabel="Reason for report" value={reportReason} onChangeText={setReportReason}
-        placeholder="Reason for report" maxLength={500} multiline />
-      <Button label="Submit report" disabled={!online || busy || !handlePattern.test(modHandle.trim()) || !reportReason.trim()} onPress={() => modAction('report')} />
-      <Button label="Block player" variant="secondary" disabled={!online || busy || !handlePattern.test(modHandle.trim())} onPress={() => modAction('block')} />
-      <Button label="Unblock player" variant="quiet" disabled={!online || busy || !handlePattern.test(modHandle.trim())} onPress={() => modAction('unblock')} />
-      <Body muted>We review every report within {moderationHours} hours.</Body>
-      {contactLink()}
+      <View style={styles.rowBetween}>
+        <Field accessibilityLabel="Public handle" autoCapitalize="none" autoCorrect={false} maxLength={20}
+          value={handle} onChangeText={setHandle} style={styles.fill} />
+        <Button compact variant="quiet" label="Reroll" onPress={() => setHandle(randomBotanicalHandle())} />
+      </View>
+      <Button label="Save & Continue" disabled={busy || !online || !handlePattern.test(handle.trim())} onPress={saveHandle} />
     </Sheet>
+
     <Sheet visible={!!groupAction && !handlePrompt} title={groupAction === 'guild/create' ? 'Create Guild' : groupAction === 'guild/join' ? 'Join Guild' : 'Join Row'}
       onClose={() => setGroupAction(undefined)}>
       {message !== '' && <Notice>{message}</Notice>}
@@ -460,42 +447,49 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
         if (groupAction === 'row/join') postMembership(groupAction, { rowId: groupInput.trim() });
       }} />
     </Sheet>
-    <Sheet visible={listingOpen && !handlePrompt} title="Sell a trophy" onClose={() => setListingOpen(false)}>
+
+    <Sheet visible={listingOpen && !handlePrompt} title="List a Trophy" onClose={() => setListingOpen(false)}>
       {message !== '' && <Notice>{message}</Notice>}
-      <Body muted>Pick a trophy below or enter its ID. You can only sell trophies you earned yourself.</Body>
+      <Body muted style={styles.small}>Pick an earned trophy below or enter its ID.</Body>
       {confirmedTrophies.filter(trophy => trophy.mark === 'earned' && trophy.harvestReceipt).map(trophy =>
-        <Button key={trophy.id} variant={trophy.id === trophyId ? 'secondary' : 'quiet'}
+        <Button key={trophy.id} compact variant={trophy.id === trophyId ? 'secondary' : 'quiet'}
           label={<CurrencyText>{`${trophy.speciesId ? displayName(speciesArtId(trophy.speciesId, trophy.rarity ?? speciesRarity(trophy.speciesId))) : 'Specimen'} · ✦ ${trophy.appraisal.toLocaleString()}`}</CurrencyText>}
           onPress={() => setTrophyId(trophy.id)} />)}
       <Field accessibilityLabel="Trophy ID" placeholder="Trophy ID" maxLength={128} value={trophyId} onChangeText={setTrophyId} />
       <Field accessibilityLabel="Starting price in Suncoins" placeholder="Starting price" keyboardType="number-pad" maxLength={16} value={reserve} onChangeText={setReserve} />
       <View style={styles.panes}>{[AUCTION.minHours, AUCTION.maxHours].map(hours =>
-        <Button key={hours} label={`${hours} hours`} variant={duration === hours ? 'secondary' : 'quiet'} onPress={() => setDuration(hours)} />)}</View>
-      {fee !== undefined && <Body>Non-refundable listing fee · <CurrencyGlyph kind="suncoins" /> {fee.toLocaleString()}</Body>}
-      <Button label="Start auction" disabled={!auctionEnabled || busy || !trophyId.trim() || numericReserve === undefined || fee === undefined || fee > wallet}
+        <Button key={hours} fill compact label={`${hours} hours`} variant={duration === hours ? 'secondary' : 'quiet'} onPress={() => setDuration(hours)} />)}</View>
+      {fee !== undefined && <Body style={styles.small}>Non-refundable listing fee · <CurrencyGlyph kind="suncoins" /> {fee.toLocaleString()}</Body>}
+      <Button label="Start Auction" disabled={!auctionEnabled || busy || !trophyId.trim() || numericReserve === undefined || fee === undefined || fee > wallet}
         onPress={() => withHandle(async () => {
           await auctionAction('/v1/auction/list', { trophyId: trophyId.trim(), reserve: numericReserve, durationMs: duration * hourMs });
           setListingOpen(false);
-          setMessage('Your auction is live.');
+          setMessage('Your auction is live!');
           await Promise.all([auctions.refetch(), gardenStore.getState().sync()]);
         })} />
     </Sheet>
-    <Sheet visible={!!auctionId && !moderating && !handlePrompt} title="Auction details" onClose={() => setAuctionId(undefined)}>
+
+    <Sheet visible={!!auctionId && !handlePrompt} title="Auction Details" onClose={() => setAuctionId(undefined)}>
       {message !== '' && <Notice>{message}</Notice>}
       {listing.isError && <Notice>{listing.error.message}</Notice>}
       {currentAuction && <>
-        <Body>{displayName(speciesArtId(currentAuction.trophy.speciesId, speciesRarity(currentAuction.trophy.speciesId)))} · <CurrencyGlyph kind="appraisal" /> {currentAuction.trophy.appraisal.toLocaleString()}</Body>
-        <Body>Status · {displayName(currentAuction.status)}</Body>
-        {currentAuction.sellerHandle && playerHandle(currentAuction.sellerHandle)}
+        <View style={styles.iconRow}>
+          <SpecimenImage artId={speciesArtId(currentAuction.trophy.speciesId, speciesRarity(currentAuction.trophy.speciesId))} size={56} />
+          <View style={styles.fill}>
+            <Body>{displayName(speciesArtId(currentAuction.trophy.speciesId, speciesRarity(currentAuction.trophy.speciesId)))}</Body>
+            <Body muted><CurrencyGlyph kind="appraisal" /> {currentAuction.trophy.appraisal.toLocaleString()}</Body>
+          </View>
+        </View>
         <OddsRow label="Starting price" value={`${suncoin} ${currentAuction.reserve.toLocaleString()}`} />
         <OddsRow label="Current bid" value={`${suncoin} ${currentAuction.price.toLocaleString()}`} />
-        <Countdown endsAtMs={currentAuction.endAt} nowMs={now} label="Auction closes in" />
-        <Body muted>We hold your max bid while you’re winning. You may pay less.</Body>
+        <Countdown endsAtMs={currentAuction.endAt} nowMs={now} label="Closes in" />
         <Field accessibilityLabel="Maximum bid Suncoins" placeholder="Maximum bid" keyboardType="number-pad" maxLength={16} value={maxBid} onChangeText={setMaxBid} />
-        <Button label="Place bid" disabled={busy || !auctionEnabled || numericBid === undefined || numericBid < currentAuction.price ||
-          currentAuction.status !== 'open' || currentAuction.endAt <= now} onPress={() => withHandle(async () => {
+        <Button label={auctionEnabled ? 'Place Proxy Bid' : 'Unlocks at Day 7'}
+          disabled={busy || !auctionEnabled || numericBid === undefined || numericBid < currentAuction.price ||
+            currentAuction.status !== 'open' || currentAuction.endAt <= now}
+          onPress={() => withHandle(async () => {
             await auctionAction('/v1/auction/bid', { auctionId: currentAuction.id, maxBid: numericBid });
-            setMessage('Bid placed. We’ll bid for you, up to your max.');
+            setMessage('Proxy bid placed!');
             await Promise.all([listing.refetch(), auctions.refetch(), gardenStore.getState().sync()]);
           })} />
       </>}
@@ -504,21 +498,25 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
 }
 
 const styles = StyleSheet.create({
-  group: { gap: 12 },
-  headingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
-  headerActions: { flexDirection: 'row', gap: 4, flexShrink: 1 },
-  dome: { flex: 1, backgroundColor: colors.obsidian },
-  domeContent: { padding: 16, gap: 12, paddingBottom: 48 },
+  title: { fontSize: 32 },
+  card: { padding: space.sm, gap: 8, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace },
+  heroCard: { borderColor: colors.gold, borderWidth: 1.5 },
+  monumentCard: { padding: space.sm, gap: 6, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.brass, marginTop: 4 },
+  milestoneTile: { padding: space.sm, gap: 4, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace },
+  milestoneDone: { borderColor: colors.emerald },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  iconRow: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  crest: {
+    width: 40, height: 40, borderRadius: 20, backgroundColor: colors.deep,
+    borderWidth: 1, borderColor: colors.brass, alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+  },
   panes: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  columns: { gap: 6, borderBottomWidth: 3, borderColor: colors.trace },
-  fill: { flex: 1 },
-  ledger: { paddingBottom: 12, gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.trace },
-  inline: { flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
-  inlineNpc: { color: colors.muted, backgroundColor: colors.raised, fontFamily: fonts.label, fontSize: 12, letterSpacing: 0.7 },
-  featuredSpecimen: { flex: 0, alignSelf: 'stretch', borderColor: colors.brass },
-  plaque: { color: colors.gold, borderColor: colors.brass, borderWidth: 1, borderRadius: 4, paddingHorizontal: 16, paddingVertical: 4 },
-  pedestalHint: { textAlign: 'center', fontSize: 15 },
-  specimen: { flex: 1, minWidth: 0, paddingHorizontal: 4, alignItems: 'center', gap: 4, paddingBottom: 8, borderBottomWidth: 3, borderColor: colors.trace },
-  input: { minHeight: 48, backgroundColor: colors.panel, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace,
-    color: colors.text, fontFamily: fonts.body, fontSize: 18, fontVariant: ['tabular-nums'], padding: 10 },
+  fill: { flex: 1, minWidth: 0, gap: 2 },
+  gold: { color: colors.gold },
+  small: { fontSize: 14, lineHeight: 19 },
+  tiny: { fontSize: 12 },
+  input: {
+    minHeight: 44, backgroundColor: colors.panel, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace,
+    borderRadius: 6, color: colors.text, fontFamily: fonts.body, fontSize: 17, fontVariant: ['tabular-nums'], paddingHorizontal: 10,
+  },
 });

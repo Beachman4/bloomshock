@@ -6,6 +6,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { useAudioLifecycle } from '../src/audio/useAudio';
 import { CompensationToast } from '../src/ads/CompensationToast';
+import { MilestoneBannerOverlay } from '../src/ui/MilestoneBanner';
+import { RewardBurstOverlay } from '../src/ui/RewardBurst';
 import { retryAdDelivery } from '../src/ads/useRewardedAd';
 import { gardenStore, telemetryDelivery } from '../src/game/native-store';
 import { useColdStart } from '../src/links/useColdStart';
@@ -69,6 +71,8 @@ export default function Layout() {
           <StatusBar barStyle="light-content" />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.obsidian }, animation: 'none' }} />
           {routed && <CompensationToast />}
+          <RewardBurstOverlay />
+          <MilestoneBannerOverlay />
         </QueryClientProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

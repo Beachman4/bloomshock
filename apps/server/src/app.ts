@@ -24,6 +24,7 @@ import { publicRoutes } from './routes/public.js';
 import { pushRoutes } from './routes/push.js';
 import { replayExportRoutes } from './routes/replay-exports.js';
 import { adsRoutes } from './routes/ads.js';
+import { metaRewardsRoutes } from './routes/meta-rewards.js';
 import type { AppDeps } from './runtime.js';
 import { StoreError } from './store/index.js';
 import { matchesSecret } from './services/moderation.js';
@@ -137,7 +138,7 @@ export function buildApp(runtime: AppDeps) {
   });
   for (const plugin of [
     accountRoutes, gardenRoutes, shopRoutes, weatherRoutes, eventsRoutes, raidRoutes, auctionRoutes, guildRoutes,
-    dailyStormRoutes, competitiveModeRoutes, gachaRoutes, webhooksRoutes, moderationRoutes, publicRoutes, pushRoutes, adsRoutes, replayExportRoutes,
+    dailyStormRoutes, competitiveModeRoutes, gachaRoutes, webhooksRoutes, moderationRoutes, publicRoutes, pushRoutes, adsRoutes, metaRewardsRoutes, replayExportRoutes,
   ]) app.register(plugin, { deps });
   return app;
 }

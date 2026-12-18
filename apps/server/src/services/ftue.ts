@@ -8,7 +8,7 @@ import type { AccountsRow, RowsRow, Transaction } from '../store/index.js';
 import { writeTelemetry } from '../telemetry.js';
 import { addBed, linkedAccounts } from './accounts.js';
 import { grantFirstFront } from './first-front.js';
-import { applyPostings, lockEconomyAccounts, suncoinGrant } from './wallet.js';
+import { applyPostings, lockEconomyAccounts, suncoinGrant, walletAccount } from './wallet.js';
 
 export interface FtueResult {
   readonly trophyId: string;
@@ -21,13 +21,14 @@ export interface FtueResult {
   readonly acceleratedGrowthMs: number;
   readonly welcomeMythicSeedId: string;
   readonly acceleratedSproutSeedId: string;
+  readonly welcomeHatchTickets: number;
 }
 
 const receipt = (trophyId: string, welcomeMythicSeedId: string, acceleratedSproutSeedId: string): FtueResult => ({
   trophyId, appraisal: ftue.appraisal, unlockedBeds: [3, 4],
   harvestSuncoins: ftue.harvestSuncoins, raidSuncoins: ftue.raidSuncoins,
   welcomeMythicSeeds: 1, acceleratedSproutSeeds: 1, acceleratedGrowthMs: ftue.acceleratedGrowthMs,
-  welcomeMythicSeedId, acceleratedSproutSeedId,
+  welcomeMythicSeedId, acceleratedSproutSeedId, welcomeHatchTickets: 1,
 });
 
 async function addMember(tx: Transaction, accountId: string, rowId: string, guest: boolean, nowMs: number): Promise<void> {
@@ -137,6 +138,10 @@ export async function claimFtue(deps: AppDeps, accountId: string, inviterCode?: 
     await applyPostings(tx, { txId, nowMs: now, reason: 'ftue' }, [
       ...suncoinGrant(accountId, 'issuance:ftue-harvest', ftue.harvestSuncoins),
       ...suncoinGrant(accountId, 'issuance:ftue-raid', ftue.raidSuncoins),
+    ]);
+    await applyPostings(tx, { txId: deps.ids.next(), nowMs: now, reason: 'ftue.welcome-hatch' }, [
+      { account: 'issuance:ftue-welcome-hatch', currency: 'hatch_ticket', delta: -1 },
+      { account: walletAccount(accountId), currency: 'hatch_ticket', delta: 1 },
     ]);
     await tx.insert('ftue_entitlements', {
       account_id: accountId, trophy_id: trophyId, claimed_at: now, tx_id: txId,

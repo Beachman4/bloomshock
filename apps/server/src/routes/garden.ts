@@ -87,6 +87,20 @@ export const gardenRoutes: RoutePlugin = async (app, { deps }) => {
       return reply.code(result.status).send(result.body);
     });
   }
+  app.post<{ Body: WithKey & { plantId: string } }>('/v1/garden/speed-up', {
+    schema: economicalBody({ plantId: id }, ['plantId']),
+  }, async (request, reply) => {
+    const { idempotencyKey: key, ...input } = request.body;
+    const result = await mutateGarden(deps, requireAuth(request).id, idempotencyKey(request, key), { kind: 'speed-up', input });
+    return reply.code(result.status).send(result.body);
+  });
+  app.post<{ Body: WithKey }>('/v1/garden/beds/unlock', {
+    schema: economicalBody({}, []),
+  }, async (request, reply) => {
+    const { idempotencyKey: key } = request.body ?? {};
+    const result = await mutateGarden(deps, requireAuth(request).id, idempotencyKey(request, key), { kind: 'unlock-beds', input: {} });
+    return reply.code(result.status).send(result.body);
+  });
   app.post<{ Body: WithKey & { plantId: string; partnerPlantId: string } }>('/v1/garden/graft', {
     schema: economicalBody({ plantId: id, partnerPlantId: id }, ['plantId', 'partnerPlantId']),
   }, async (request, reply) => {

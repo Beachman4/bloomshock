@@ -17,9 +17,10 @@ import { rasterBoard, STAGE_ART_TIMEOUT_MS, useArchitectureImage, useSkiaArchite
 import { conservatoryFallback, dailyBedImage, dailySpecimenImages } from './daily-art';
 import { useBoardEffects } from './board-effects';
 import { ArtCache, drawSpecimen, recordPicture, useCachedPicture } from './artwork';
-import { loadArtPaths } from '../platform/art';
+import { cachedArtPaths, loadArtPaths } from '../platform/art';
 import { startupCheckpoint } from '../platform/first-frame';
 import { AtlasBaker } from './atlas-baker';
+import { useCanvasFit } from './canvas-fit';
 import { CompanionPerch } from './CompanionPerch';
 import { bakeComposite, copyAtlas } from './bake-native';
 import { useBenchmarkCanvas, useGpuBenchmark } from './gpu';
@@ -196,7 +197,28 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
   const image = warmSlots ? warmAtlas?.image : frame?.image;
   const slots = warmSlots ?? frame?.slots;
   const batch = useMemo(() => slots ? displayBatch(layout, slots) : [], [slots, layout]);
-  const plantsReady = hasBundledPlants || !layout.occupants.length || !!vectorPlants ||
+  const immediatePlants = useMemo(() => {
+    if (hasBundledPlants || !layout.occupants.length || batch.length === layout.occupants.length || width <= 0 || height <= 0) {
+      return undefined;
+    }
+    const paths = artPaths ?? cachedArtPaths();
+    if (!paths) return undefined;
+    const byId = new Map(sources.map(source => [source.id, source]));
+    return recordPicture(width, height, canvas => {
+      for (const plant of [...layout.occupants].reverse()) {
+        const source = byId.get(plant.id);
+        if (!source) continue;
+        const rect = plant.spriteRect;
+        canvas.save();
+        canvas.translate(rect.x, rect.y);
+        canvas.scale(rect.width, rect.height);
+        drawSpecimen(canvas, source, paths);
+        canvas.restore();
+      }
+    });
+  }, [artPaths, batch.length, hasBundledPlants, height, layout, sources, width]);
+  const fallbackPlants = immediatePlants ?? vectorPlants;
+  const plantsReady = hasBundledPlants || !layout.occupants.length || !!fallbackPlants ||
     (!!image && batch.length === layout.occupants.length);
   const stageArtReady = stageArchitecture.current && plantsReady;
   const useStaticBoard = memoryArchitecture && !stageArtReady && (stageArchitecture.failed || stageArtTimedOut);
@@ -330,7 +352,8 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
   };
   const popByCell = new Map(pops?.map(pop => [pop.cell, pop]));
   const preview = !!pops?.length && pops.every(pop => pop.id.startsWith('odds:'));
-  const positionedPops = [...popByCell.values()].flatMap(pop => {
+  const showTotal = Boolean(cascade?.total && (popByCell.size > 1 || preview));
+  const rawPops = [...popByCell.values()].flatMap(pop => {
     const bed = bedPoint(layout, pop.cell);
     if (!bed) return [];
     const plant = layout.cells[pop.cell];
@@ -340,11 +363,31 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
     const column = layout.columns === 4 ? layout.trays[pop.cell] : undefined;
     return [{ pop, anchor, column }];
   });
+  // De-overlap appraisal pills against CascadeTotal and each other on compact replay/2x2 boards.
+  const placedRects: { left: number; top: number; width: number; height: number }[] = showTotal
+    ? [{ left: Math.max(0, width / 2 - 90), top: 4, width: 180, height: 42 }] : [];
+  const positionedPops = rawPops.map(({ pop, anchor, column }) => {
+    const pill = appraisalPopLayout(pop.text, anchor, width, height, column);
+    let top = pill.top;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const hit = placedRects.find(rect =>
+        pill.left < rect.left + rect.width + 4 && pill.left + pill.width + 4 > rect.left &&
+        top < rect.top + rect.height + 4 && top + pill.height + 4 > rect.top);
+      if (!hit) break;
+      const below = hit.top + hit.height + 6;
+      const above = hit.top - pill.height - 6;
+      top = below + pill.height <= height - 4 ? below : Math.max(4, above);
+    }
+    const adjustedAnchor = { x: anchor.x, y: anchor.y + (top - pill.top) };
+    placedRects.push({ left: pill.left, top, width: pill.width, height: pill.height });
+    return { pop, anchor: adjustedAnchor, column };
+  });
   const obstacles = positionedPops.map(({ pop, anchor, column }) => {
     const pill = appraisalPopLayout(pop.text, anchor, width, height, column);
     const scalePad = column ? 0 : pill.width * 0.085;
     return { left: pill.left - scalePad, top: pill.top - 4, width: pill.width + scalePad * 2, height: pill.height + 14 };
   });
+  const canvasFit = useCanvasFit(width, height);
   const marks = flash && !preview ? resolveMarks(flash.strike, layout, [...popByCell.values()]) : [];
   const featured = layout.close && conducted && marks.length > 1
     ? marks.find(mark => mark.cell === conducted.fromCell && mark.reaction) ?? marks.find(mark => mark.reaction) ?? marks[0]
@@ -381,6 +424,7 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
           accessible={false} style={{ position: 'absolute', left: x, top: y, width, height, opacity: 1 - plant.depth * 0.105 }} />;
       })}
       <Canvas style={StyleSheet.absoluteFill} pointerEvents="none" colorSpace="srgb">
+        <Group transform={canvasFit.transform}>
         <Group>
           {skiaBackdrop && !showBundledPlants && !useStaticBoard && <SkiaImage image={skiaBackdrop}
             x={0} y={0} width={width} height={height} fit="fill" sampling={sampling} />}
@@ -396,12 +440,12 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
               <LightningGlass width={width} height={height} clock={clock} reducedMotion={reducedMotion} />
             </Group>
           </AtmosphereBoundary>}
-          {vectorPlants && !useStaticBoard && batch.length < layout.occupants.length && <Picture picture={vectorPlants} />}
-          {!!batch.length && !showBundledPlants && !useStaticBoard && (!vectorPlants || batch.length === layout.occupants.length) && image && <Group layer={live ? <Paint>
+          {fallbackPlants && !useStaticBoard && batch.length < layout.occupants.length && <Picture picture={fallbackPlants} />}
+          {!!batch.length && !showBundledPlants && !useStaticBoard && (!fallbackPlants || batch.length === layout.occupants.length) && image && <Group layer={live ? <Paint>
             <RuntimeShader source={live.pulse} uniforms={pulse} />
           </Paint> : undefined}>
             {batchesByDepth.map((sprites, index) => sprites.length > 0 &&
-              <SpriteAtlas key={index} image={image} batch={sprites} wind={wind} clock={clock} reducedMotion={reducedMotion} />)}
+              <SpriteAtlas key={`${index}:${sprites.map(sprite => sprite.id).join(',')}`} image={image} batch={sprites} wind={wind} clock={clock} reducedMotion={reducedMotion} />)}
           </Group>}
         </Group>
         {foregroundFrost && <AtmosphereBoundary><FrostRime layout={architectureLayout} width={width} height={height} /></AtmosphereBoundary>}
@@ -435,13 +479,16 @@ export const ConservatoryCanvas = memo(function ConservatoryCanvas({
         {!reducedMotion && cascade?.frozen.map(cell => <FrozenCracks key={cell} layout={layout} cell={cell} />)}
         {!reducedMotion && stamps.length <= 4 && stamps.map(stamp => <ResolveBurst key={stamp.cell} stamp={stamp} time={feedbackTime}
           width={width} height={height} />)}
+        </Group>
       </Canvas>
-      {companion && <CompanionPerch artId={companion.artId} mood={companion.mood} width={width} height={height} archScale={layout.archScale}
+      {companion && <CompanionPerch artId={companion.artId} mood={companion.mood}
+        {...(companion.perkLabel ? { perkLabel: companion.perkLabel } : {})}
+        width={width} height={height} archScale={layout.archScale}
         active={active} reducedMotion={reducedMotion} />}
       {positionedPops.map(({ pop, anchor, column }) => <AppraisalPop key={pop.id} pop={pop} anchor={anchor}
         width={width} height={height} column={column} reducedMotion={reducedMotion} preview={preview} />)}
       {stamps.map(stamp => <ResolveStamp key={stamp.cell} stamp={stamp} time={feedbackTime} reducedMotion={reducedMotion} />)}
-      {!!cascade?.total && <CascadeTotal total={cascade.total} reducedMotion={reducedMotion || preview} />}
+      {showTotal && cascade?.total && <CascadeTotal total={cascade.total} reducedMotion={reducedMotion || preview} />}
       {onCellPress && Array.from({ length: layout.rows * layout.columns }, (_, cell) => {
         if (!layout.active[cell]) return null;
         const occupant = layout.cells[cell];

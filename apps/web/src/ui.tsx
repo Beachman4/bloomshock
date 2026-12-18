@@ -109,7 +109,7 @@ export function Home() {
             <span><strong>12</strong> Companions</span>
           </div>
           <a className="button primary" href={dailyLink()}>Play Daily Storm <span aria-hidden="true">↗</span></a>
-          <small>Try a 30-second storm or {DAILY_STORM.totalSeconds}-second full board practice in your browser</small>
+          <small>Try a 30-second storm or {DAILY_STORM.totalSeconds}-second full board practice in your browser · New app players start with a free Welcome Hatch Ticket</small>
         </div>
         <PlantPlate species="stormvein_orchid" caption="Stormvein Orchid · Rare" className="hero-plate" />
       </section>
@@ -143,7 +143,7 @@ export function Home() {
         </div>
       </section>
       <section id="companions" className="showcase wrap">
-        <div className="section-title"><h2>12 Companions</h2><p>Hatch critters from four families to guard your beds and boost harvests.</p></div>
+        <div className="section-title"><h2>12 Companions</h2><p>Hatch storm companions in the Hatchery with Personal Conservatory perks (strictly disabled in Ranked Play modes for zero-P2W parity).</p></div>
         <div className="companion-grid">
           {homeCompanions.map(item => (
             <figure key={item.id} className="companion-card">
@@ -285,7 +285,7 @@ export const accountDeletionSteps = 'Settings (gear icon) → Account and legal 
 
 export function InviteLanding({ code }: { code: string }) {
   return <PageMessage title="You’re invited to Bloomshock">
-    <p>Your friend wants you in their garden. Join them in the app.</p>
+    <p>Your friend wants you in their Conservatory Row. Open the app to claim your free <strong>Welcome Hatch Ticket</strong> and automatic Starter Row seat.</p>
     <p>Invite code <strong className="invite-code">{code}</strong></p>
     <div className="button-row">
       <a className="button primary" href={installLink('invite', code)}

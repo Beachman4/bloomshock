@@ -9,12 +9,14 @@ import { raidCutCues } from '../audio/events';
 import { playCue } from '../audio/manager';
 import { useAudioFocus, useLiveSiren, useScreenAudio } from '../audio/useAudio';
 import { api, gardenStore, serverClock, useGarden } from '../game/native-store';
+import { randomBotanicalHandle } from '../game/meta-client';
 import { ApiError, record, type ApiPath } from '../net/api';
 import { haptic } from '../platform/haptics';
 import { useReducedMotion } from '../conservatory/preferences';
 import { storage } from '../platform/native-storage';
 import { colors, fonts, space } from '../theme';
-import { Body, Button, Countdown, Badge, Currency, formatCountdown, Label, Notice, NpcBadge, NpcName, Panel, Screen, Surface, Title } from '../ui';
+import { Body, Button, Countdown, Badge, Currency, CurrencyGlyph, formatCountdown, Label, Notice, NpcBadge, NpcName, Panel, Screen, Sheet, Surface, Title } from '../ui';
+import { emitRewardBurst } from '../ui/RewardBurst';
 import { actPracticeRaid, inboundStatus, practiceRaidId, raidDurationMs, startPracticeRaid, type RaidReveal } from './controller';
 import { DefenderReplay } from './DefenderReplay';
 import { cutServerRaid, decodeInbox, decodeRaid, decodeReplay, decodeTargets, refreshRaid, type RaidInbox, type RaidTargets, type RaidView, type Revenge } from './service';
@@ -103,7 +105,7 @@ function RaidTargetArtwork({ artId }: { artId: string }) {
 function PracticeCard({ onPress, start = false, again = false }: { onPress: () => void; start?: boolean; again?: boolean }) {
   return <Surface tone="raised" style={styles.hero}>
     <RaidGate />
-    <Label>Practice</Label>
+    <Label>Risk-free practice</Label>
     <NpcName name="Baroness Mara" style={styles.name} />
     <View style={styles.tellRow}>{tells.map(tell => <View key={tell.kind} style={styles.tell}>
       <ArtworkSnapshot name={`raid-tell-${tell.kind}`} width={64} height={64}
@@ -111,8 +113,8 @@ function PracticeCard({ onPress, start = false, again = false }: { onPress: () =
       <Body style={styles.tellName}>{tell.label}</Body>
       <Body muted style={styles.tellName}>{tell.note}</Body>
     </View>)}</View>
-    <Body muted>Vines can fool you. Run before you hit a trap to keep your haul.</Body>
-    <Button label={start ? again ? 'Practice again' : 'Start practice' : 'Raid Mara'} onPress={onPress} />
+    <Body muted>Cut up to {RAID.maxCuts} vines ({RAID.cutPercents.join('% → ')}%). Vines can bluff — tap Run now before hitting a trap to keep your haul.</Body>
+    <Button label={start ? again ? 'Practice again' : 'Start practice' : 'Practice raid on Mara'} onPress={onPress} />
   </Surface>;
 }
 
@@ -188,7 +190,8 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
   const [pactHandle, setPactHandle] = useState('');
   const [breakTarget, setBreakTarget] = useState<string>();
   const [pactTarget, setPactTarget] = useState<string>();
-  const [ownHandle, setOwnHandle] = useState('');
+  const [ownHandle, setOwnHandle] = useState(() => randomBotanicalHandle());
+  const [rulesOpen, setRulesOpen] = useState(false);
   const op = useRef(false);
   const revision = useRef(0);
   const timeoutHandled = useRef('');
@@ -277,9 +280,10 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
     setReply(result);
     if (action === 'shield' && result.status === 'CANCELLED' && result.reason === 'shield') sound(['shield_up']);
     if (action === 'resolve' && raid?.status === 'COMMITTED' && result.status === 'RESOLVED') {
-      const loot = (result.immediate ?? result.amount ?? 0) > 0;
-      if (run) sound(loot ? ['raid_flee', 'harvest_coins'] : ['raid_flee']);
-      else if (loot) sound(['harvest_coins']);
+      const loot = (result.immediate ?? result.amount ?? 0);
+      if (loot > 0) emitRewardBurst({ kind: 'suncoins', amount: loot, label: 'Raid Haul', sound: false });
+      if (run) sound(loot > 0 ? ['raid_flee', 'harvest_coins'] : ['raid_flee']);
+      else if (loot > 0) sound(['harvest_coins']);
     }
   });
 
@@ -349,10 +353,13 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
     : inbound ? 'RAID INBOUND' : rivalName.replace(npcPrefix, '');
   return <Screen compact gutter={16} onBack={() => router.canGoBack() ? router.back() : router.replace(targetList ? '/' : '/raid/targets')}>
     {targetList ? <>
-      <Title>{title}</Title>
+      <View style={styles.heroRow}>
+        <Title style={styles.fill}>{title}</Title>
+        <Button compact variant="quiet" label="ⓘ Rules" onPress={() => setRulesOpen(true)} />
+      </View>
       {inbox && <View style={styles.badges}>
-        <Badge label={`${inbox.charges} raids left`} />
-        <Badge label={`${inbox.shields} shields`} tone="emerald" />
+        <Badge label={`⚡ ${inbox.charges}/${RAID.rewardedRaidsPerDay} Raids`} tone="gold" />
+        <Badge label={`🛡 ${inbox.shields} Shields`} tone="emerald" />
       </View>}
     </> : <>
       <Label>{defense ? 'Your garden' : 'Your raid'}</Label>
@@ -370,16 +377,34 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
       <PracticeCard onPress={() => router.push('/raid/practice')} />
     </> : targetList ? <>
       <PracticeCard onPress={() => router.push('/raid/practice')} />
-      {!playerHandle && <Panel heading="Pick a handle">
-        <TextInput placeholder="Player handle" placeholderTextColor={colors.muted} accessibilityLabel="Player handle"
-          autoCapitalize="none" value={ownHandle} onChangeText={setOwnHandle} style={styles.input} />
-        <Button label="Save handle" disabled={!ownHandle.trim() || busy} onPress={() => void perform(async () => {
+      {!playerHandle && <Panel heading="Claim your handle to Raid">
+        <View style={styles.heroRow}>
+          <TextInput placeholder="Botanist handle" placeholderTextColor={colors.muted} accessibilityLabel="Player handle"
+            autoCapitalize="none" value={ownHandle} onChangeText={setOwnHandle} style={[styles.input, styles.fill]} />
+          <Button compact variant="quiet" label="Reroll" onPress={() => setOwnHandle(randomBotanicalHandle())} />
+        </View>
+        <Button label="Save Handle & Unlock Raids" disabled={!ownHandle.trim() || busy} onPress={() => void perform(async () => {
           await api.request('/v1/profile/handle', record, { method: 'POST', body: { handle: ownHandle.trim() } });
           await gardenStore.getState().sync();
         })} />
       </Panel>}
+      {revenge.length > 0 && <Surface tone="raised" style={[styles.hero, { borderColor: colors.crimson, borderWidth: 1.5 }]}>
+        <Label style={styles.red}>Revenge Ready ({revenge.length})</Label>
+        {revenge.map(recovery)}
+      </Surface>}
+      {targets?.weeklyNemesis?.handle && <Surface tone="raised" style={[styles.hero, { borderColor: colors.gold, borderWidth: 1 }]}>
+        <View style={styles.heroRow}>
+          <Label style={{ color: colors.gold, flex: 1 }}>Weekly Nemesis Spotlight</Label>
+          <Badge label="Day-1 Rival" tone="gold" />
+        </View>
+        {npcPrefix.test(targets.weeklyNemesis.handle) ? <NpcName name={targets.weeklyNemesis.handle} style={styles.name} />
+          : <Body style={styles.name}>{targets.weeklyNemesis.handle}</Body>}
+        <Body muted>Track your Weekly Nemesis and cut their exposed storm blooms for bonus Suncoins.</Body>
+        <Button compact icon="bolt" label="Match & Raid Rival" disabled={busy || !playerHandle || !inbox?.charges}
+          onPress={() => { void queue(); }} />
+      </Surface>}
       {playerHandle && <Panel heading="Set a free trap">
-        <Body muted>Pick a bed, then a vine to trap for the next raid.</Body>
+        <Body muted>Defend your own glasshouse: pick a bed and hide a trap on one of its 6 vines. If a rival cuts it, they lose their whole haul.</Body>
         {defenseBeds.map(bed => <Button key={bed.bedId} compact label={`Bed ${bed.number}`}
           variant={trapBed === bed.bedId ? 'secondary' : 'quiet'} onPress={() => setTrapBed(bed.bedId)} />)}
         {trapBed && Array.from({ length: RAID.vines.real + RAID.vines.decoy + RAID.vines.trap }, (_, trapSlot) =>
@@ -405,16 +430,16 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
           </View>;
         })}
       </Panel>}
+      <Body muted>Match with a random rival holding an exposed {RAID.beaconStacks}+ storm plant.</Body>
       <Button label="Find a rival" disabled={busy || !playerHandle || !inbox?.charges} onPress={() => { void queue(); }} />
-      {targets?.weeklyNemesis?.handle && <Notice>Weekly nemesis · {targets.weeklyNemesis.handle}</Notice>}
       {targets?.targets.map(target => {
         const art = speciesArtId(target.speciesId, speciesRarity(target.speciesId));
         return <Panel key={target.plantId} heading={target.handle}>
           <View style={styles.heroRow}>
             <RaidTargetArtwork artId={art} />
-            <Body style={styles.fill}>{displayName(art)} · {target.stacks} strikes</Body>
+            <Body style={styles.fill}>{displayName(art)} · {target.stacks} storms stacked · Exposed</Body>
           </View>
-          <Button label="Raid this" variant="secondary" disabled={busy || !playerHandle} onPress={() => { void queue(target.plantId); }} />
+          <Button label="Raid this plant" variant="secondary" disabled={busy || !playerHandle} onPress={() => { void queue(target.plantId); }} />
         </Panel>;
       })}
       {breakTarget && <Button label="Break Pact & raid" variant="secondary" disabled={busy} onPress={() => {
@@ -500,9 +525,14 @@ function ServerRaid({ id, settled }: { id: string; settled: boolean }) {
       </>}
       <Button label="Raid targets" variant="quiet" onPress={() => router.replace('/raid/targets')} />
     </> : <Notice>{inbox ? 'This raid is gone.' : 'Checking your raid…'}</Notice>}
-    {!offline && (targetList || defense || settled) && <Panel heading="Revenge">
+    {!offline && (defense || settled) && <Panel heading="Revenge">
       {revenge.length ? revenge.map(recovery) : <Body muted>No one to get back at.</Body>}
     </Panel>}
+    <Sheet visible={rulesOpen} title="How Raids Work" onClose={() => setRulesOpen(false)}>
+      <Body muted>• Holding a plant past {RAID.beaconStacks} storms exposes up to {RAID.reservePercent}% of its <CurrencyGlyph kind="suncoins" /> Suncoins.</Body>
+      <Body muted>• Cut up to {RAID.maxCuts} glowing vines in {RAID.miniGameSeconds}s ({RAID.cutPercents.join('% → ')}%), or tap Run now before hitting a Trap vine.</Body>
+      <Body muted>• Steady glow = Real vine · Flicker = Decoy · Tremor = Trap (vines can occasionally bluff).</Body>
+    </Sheet>
   </Screen>;
 }
 

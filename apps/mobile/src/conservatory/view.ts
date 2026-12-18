@@ -1,5 +1,5 @@
 ﻿import {
-  DAILY_STORM, ECONOMY, FIRST_FRONT, isFlora, matchReaction, pieceCell, plantAppraisal, planStrike,
+  canonicalArtIdV1, DAILY_STORM, ECONOMY, FIRST_FRONT, isFlora, matchReaction, pieceCell, plantAppraisal, planStrike,
   previewStrike, resolveStorm, spendableSuncoins, WEATHER, WEIGHT_TIERS,
   type Board, type Plant, type ReactionId, type StormEvent, type StrikeWeather, type Weather,
 } from '@bloomshock/engine';
@@ -150,12 +150,19 @@ export function inspectValues(state: GardenStore, plant: PlantView, forecast: Re
     : [plant.harvestSuncoins];
   const nowAppraisal = plant.harvestAppraisal === undefined ? specimens.map(plantAppraisal) : [plant.harvestAppraisal];
   const board = exact ? state.demo.offline.board : state.server?.snapshot.garden && boardView(state.server.snapshot.garden);
+  const speciesByPlant = exact ? undefined : new Map(state.server?.snapshot.garden.plants.map(item => [item.plantId, item.speciesId]));
   const target = board?.pieces.filter(isFlora).find(piece => piece.plant.id === plant.plantId);
   let next: { readonly weather: StrikeWeather; readonly atMs: number; readonly inversion: ReactionId | null } | null = null;
   if (board && target) for (const storm of forecast?.exact ?? []) {
     if (storm.weather === 'clear' || storm.startsAtMs < state.nowMs) continue;
-    const preview = resolveStorm(board, storm, { nowMs: storm.startsAtMs, decideShatter: () => false,
-      fixedWeight: true, ...(storm.inversion ? { inversion: storm.inversion } : {}) });
+    const preview = resolveStorm(board, storm, {
+      nowMs: storm.startsAtMs, decideShatter: () => false,
+      ...(speciesByPlant
+        ? { weightRandom: () => () => 0, openGardenArt: item => canonicalArtIdV1(speciesByPlant.get(item.id) ?? 'flora', item.rarity) }
+        : { fixedWeight: true }),
+      ...('season' in storm && (storm.season === 'S1' || storm.season === 'S2' || storm.season === 'S3') ? { season: storm.season } : {}),
+      ...(storm.inversion ? { inversion: storm.inversion } : {}),
+    });
     const strike = preview.events.find(event => event.kind === 'resolution' && event.candidate.cell === pieceCell(target));
     if (strike?.kind === 'resolution') {
       next = { weather: strike.candidate.plan.weather, atMs: storm.startsAtMs, inversion: storm.inversion };

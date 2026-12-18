@@ -14,7 +14,7 @@ let generation = 0;
 const snapshots = new SnapshotAdmission();
 let tier: GpuTier = 3;
 let cache = new ImageLruCache<SkImage>(GPU_TIER_CONFIGS[tier].lruBytes);
-const directory = () => new Directory(Paths.cache, 'bloomshock-art-2');
+const directory = () => new Directory(Paths.cache, 'bloomshock-art-3');
 let reportedFallback = false;
 
 export function attachSnapshotHost(snapshotHost: SnapshotHost): () => void {
@@ -77,26 +77,62 @@ function snapshot(build: () => SkPicture | Promise<SkPicture>, size: number): Pr
   });
 }
 
-/** The view snapshot API needs a laid-out native surface. Keep art available
- * during recovery using a raster readback, without a synchronous Skia snapshot. */
+/**
+ * Renders a Skia picture into an exact pixel-sized image without relying on a viewport-bound
+ * TextureView or Skia's cached PlatformContext pixelDensity.
+ */
 export function rasterSnapshot(picture: SkPicture, size: number, scale = PixelRatio.get()): SkImage {
-  const surface = Skia.Surface.Make(size, size);
+  const surface = (() => {
+    try { return Skia.Surface.Make(size, size) ?? null; }
+    catch { return null; }
+  })() ?? (() => {
+    try { return Skia.Surface.MakeOffscreen?.(size, size) ?? null; }
+    catch { return null; }
+  })();
   if (!surface) throw new Error('Could not allocate the artwork surface.');
   try {
     const canvas = surface.getCanvas();
     canvas.clear(Skia.Color('transparent'));
-    canvas.scale(scale, scale);
+    if (scale !== 1) canvas.scale(scale, scale);
     canvas.drawPicture(picture);
-    const info = { width: size, height: size, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Premul };
-    const pixels = canvas.readPixels(0, 0, info);
-    if (!(pixels instanceof Uint8Array)) throw new Error('Could not read artwork pixels.');
-    const data = Skia.Data.fromBytes(pixels);
     try {
-      const image = Skia.Image.MakeImage(info, data, size * 4);
-      if (!image) throw new Error('Could not build the artwork image.');
-      return image;
-    } finally { data.dispose(); }
+      const snapped = surface.makeImageSnapshot();
+      const nonTexture = snapped.makeNonTextureImage();
+      if (nonTexture && nonTexture !== snapped) {
+        snapped.dispose();
+        return nonTexture;
+      }
+      return snapped;
+    } catch {
+      const info = { width: size, height: size, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Premul };
+      const pixels = canvas.readPixels(0, 0, info);
+      if (!(pixels instanceof Uint8Array)) throw new Error('Could not read artwork pixels.');
+      const data = Skia.Data.fromBytes(pixels);
+      try {
+        const image = Skia.Image.MakeImage(info, data, size * 4);
+        if (!image) throw new Error('Could not build the artwork image.');
+        return image;
+      } finally { data.dispose(); }
+    }
   } finally { surface.dispose(); }
+}
+
+function bakeSurface(build: () => SkPicture | Promise<SkPicture>, size: number): Promise<SkImage> {
+  const revision = generation;
+  return snapshots.run(async () => {
+    if (!active || revision !== generation) throw new Error('Artwork snapshot paused.');
+    const picture = await build();
+    try {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      if (!active || revision !== generation) throw new Error('Artwork snapshot paused.');
+      const result = rasterSnapshot(picture, size, 1);
+      if (active && revision === generation) return result;
+      result.dispose();
+      throw new Error('Artwork snapshot paused.');
+    } finally {
+      picture.dispose();
+    }
+  });
 }
 
 function fileFor(key: string, pixels: number) {
@@ -155,20 +191,16 @@ function deferDiskWrite(image: SkImage, key: string): void {
 export async function bakeComposite(source: SpriteSource): Promise<SkImage> {
   const cached = await readComposite(source.key);
   if (cached) return cached;
-  const size = snapshotDp(SLOT_SIZE);
-  const image = await snapshot(() => specimenPicture(source, size), SLOT_SIZE);
+  const image = await bakeSurface(() => specimenPicture(source, SLOT_SIZE), SLOT_SIZE);
   cache.set(source.key, image.makeNonTextureImage(), SLOT_SIZE ** 2 * 4);
   deferDiskWrite(image, source.key);
   return image;
 }
 
 export function copyAtlas(previous: SkImage | null, changes: Parameters<AtlasBackend<SkImage>['copy']>[1]) {
-  const size = snapshotDp(ATLAS_SIZE);
-  const scale = size / ATLAS_SIZE;
-  return snapshot(() => recordPicture(size, size, canvas => {
+  return bakeSurface(() => recordPicture(ATLAS_SIZE, ATLAS_SIZE, canvas => {
     const paint = Skia.Paint();
     try {
-      canvas.scale(scale, scale);
       if (previous) canvas.drawImageRect(previous, Skia.XYWHRect(0, 0, previous.width(), previous.height()),
         Skia.XYWHRect(0, 0, ATLAS_SIZE, ATLAS_SIZE), paint);
       for (const { slot: { rect }, image } of changes) {

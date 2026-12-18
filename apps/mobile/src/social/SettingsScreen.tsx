@@ -1,7 +1,7 @@
 ﻿import { RAID, editQuietHours, type QuietHours } from '@bloomshock/engine';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Linking, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { openAdPrivacyOptions, requiresAdPrivacyOptions } from '../ads/native-adapter';
 import { updateDevicePreferences, useDevicePreferences } from '../conservatory/preferences';
 import { api, gardenStore, useGarden } from '../game/native-store';
@@ -47,8 +47,28 @@ function VolumeControl({ label, setting }: { label: string; setting: VolumeKey }
   </View>;
 }
 
-function timeLabel(minute: number) {
-  return String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0');
+function clock12h(minute: number) {
+  const wrapped = ((minute % 1440) + 1440) % 1440;
+  const h24 = Math.floor(wrapped / 60);
+  const m = wrapped % 60;
+  const period = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 || 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${period}`;
+}
+
+function durationLabel(minutes: number) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h}h ${m}m` : `${h}h`;
+}
+
+function relativeUnlock(targetMs: number, nowMs: number) {
+  const remainingMs = Math.max(0, targetMs - nowMs);
+  const days = Math.ceil(remainingMs / DAY_MS);
+  if (days >= 2) return `in ${days} days`;
+  const hours = Math.ceil(remainingMs / 3_600_000);
+  if (hours >= 2) return `in ${hours} hours`;
+  return 'soon';
 }
 
 export default function SettingsRoute() {
@@ -63,8 +83,8 @@ export default function SettingsRoute() {
   const benchmark = useGpuBenchmark();
   const [diagnostics, setDiagnostics] = useState(false);
   const [measureInstalls, setMeasureInstalls] = useState(() => installMeasurementEnabled(storage));
-  const [start, setStart] = useState<string>();
-  const [duration, setDuration] = useState<string>();
+  const [startMinute, setStartMinute] = useState<number>();
+  const [endMinute, setEndMinute] = useState<number>();
   const [privacy, setPrivacy] = useState<boolean>();
   const [busy, setBusy] = useState(false);
   const [showAdPrivacyOptions, setShowAdPrivacyOptions] = useState(false);
@@ -75,10 +95,25 @@ export default function SettingsRoute() {
     startMinute: clock.startMinute, durationMinutes: clock.durationMinutes,
     ...(clock.editedAtMs === null ? {} : { editedAt: clock.editedAtMs }),
   } : local;
-  const startInput = start ?? timeLabel(quiet.startMinute);
-  const durationInput = duration ?? String(quiet.durationMinutes);
+  const activeStart = startMinute ?? quiet.startMinute;
+  const savedEnd = (quiet.startMinute + quiet.durationMinutes) % 1440;
+  const activeEnd = endMinute ?? savedEnd;
+  const maxMinutes = RAID.quietHours.maxHours * 60;
+  const activeDuration = ((activeEnd - activeStart) + 1440) % 1440 || 1440;
+  const clampedDuration = Math.max(60, Math.min(maxMinutes, activeDuration));
+  const changed = startMinute !== undefined || endMinute !== undefined;
   const nextEdit = (quiet.editedAt ?? -Infinity) + RAID.quietHours.editCooldownDays * DAY_MS;
   const canEdit = nextEdit <= now;
+  const stepStart = (delta: number) => {
+    const nextStart = ((activeStart + delta) + 1440) % 1440;
+    setStartMinute(nextStart);
+    setEndMinute((nextStart + clampedDuration) % 1440);
+  };
+  const stepEnd = (delta: number) => {
+    const nextDuration = Math.max(60, Math.min(maxMinutes, clampedDuration + delta));
+    setStartMinute(activeStart);
+    setEndMinute((activeStart + nextDuration) % 1440);
+  };
   useEffect(() => setPrivacy(undefined), [profile?.id, profile?.privacyEnabled]);
   useEffect(() => {
     let mounted = true;
@@ -101,19 +136,13 @@ export default function SettingsRoute() {
 
   function saveQuiet() {
     run(async () => {
-      const match = /^(\d{1,2}):(\d{2})$/.exec(startInput.trim());
-      const hours = Number(match?.[1]);
-      const minutes = Number(match?.[2]);
-      if (!match || hours > 23 || minutes > 59 || !/^\d+$/.test(durationInput.trim())) {
-        throw new Error('Enter a start time like 23:00 and a length in minutes.');
-      }
       const time = gardenStore.getState().nowMs;
       const utcOffsetMinutes = online ? clock?.utcOffsetMinutes ?? -new Date().getTimezoneOffset() : -new Date().getTimezoneOffset();
-      const next = editQuietHours(quiet, hours * 60 + minutes, Number(durationInput), time, utcOffsetMinutes);
+      const next = editQuietHours(quiet, activeStart, clampedDuration, time, utcOffsetMinutes);
       await gardenStore.getState().dispatch({ type: 'setQuietHours', startMinute: next.startMinute,
         durationMinutes: next.durationMinutes, utcOffsetMinutes });
-      setStart(undefined);
-      setDuration(undefined);
+      setStartMinute(undefined);
+      setEndMinute(undefined);
       setMessage('Quiet Hours saved.');
     });
   }
@@ -161,23 +190,41 @@ export default function SettingsRoute() {
     <Title>Settings</Title>
     {message ? <Notice>{message}</Notice> : null}
     <Panel heading="Quiet Hours">
-      <Body muted>Your raid beacon goes dark for up to {RAID.quietHours.maxHours} hours in any 24.
-        You can change this every {RAID.quietHours.editCooldownDays} days.</Body>
-      {!canEdit && <Body muted>You can change this again {new Date(nextEdit).toLocaleString()}.</Body>}
+      <Body muted>Your raid beacon goes dark for up to {RAID.quietHours.maxHours} hours a day.
+        Editable once every {RAID.quietHours.editCooldownDays} days.</Body>
+      {!canEdit && <Body muted>Next edit available {relativeUnlock(nextEdit, now)}.</Body>}
       <View style={styles.timeRow}>
-        <View style={styles.fill}>
+        <View style={styles.stepperCard}>
           <Label>Start</Label>
-          <TextInput accessibilityLabel="Quiet Hours start" editable={canEdit && !busy} style={styles.input}
-            value={startInput} placeholder="23:00" maxLength={5} onChangeText={setStart} autoCorrect={false} />
+          <View style={styles.stepperRow}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Earlier start time" disabled={!canEdit || busy}
+              style={[styles.stepBtn, (!canEdit || busy) && styles.stepDisabled]} onPress={() => stepStart(-30)}>
+              <Body>{'\u2212'}</Body>
+            </Pressable>
+            <Body style={styles.stepValue}>{clock12h(activeStart)}</Body>
+            <Pressable accessibilityRole="button" accessibilityLabel="Later start time" disabled={!canEdit || busy}
+              style={[styles.stepBtn, (!canEdit || busy) && styles.stepDisabled]} onPress={() => stepStart(30)}>
+              <Body>+</Body>
+            </Pressable>
+          </View>
         </View>
-        <View style={styles.fill}>
-          <Label>Length (min)</Label>
-          <TextInput accessibilityLabel="Quiet Hours duration in minutes" editable={canEdit && !busy} style={styles.input}
-            value={durationInput} maxLength={3} keyboardType="number-pad" onChangeText={setDuration} />
+        <View style={styles.stepperCard}>
+          <Label>End</Label>
+          <View style={styles.stepperRow}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Earlier end time" disabled={!canEdit || busy || clampedDuration <= 60}
+              style={[styles.stepBtn, (!canEdit || busy || clampedDuration <= 60) && styles.stepDisabled]} onPress={() => stepEnd(-30)}>
+              <Body>{'\u2212'}</Body>
+            </Pressable>
+            <Body style={styles.stepValue}>{clock12h((activeStart + clampedDuration) % 1440)}</Body>
+            <Pressable accessibilityRole="button" accessibilityLabel="Later end time" disabled={!canEdit || busy || clampedDuration >= maxMinutes}
+              style={[styles.stepBtn, (!canEdit || busy || clampedDuration >= maxMinutes) && styles.stepDisabled]} onPress={() => stepEnd(30)}>
+              <Body>+</Body>
+            </Pressable>
+          </View>
         </View>
       </View>
-      <Body muted>{timeLabel(quiet.startMinute)}–{timeLabel((quiet.startMinute + quiet.durationMinutes) % 1440)} your time</Body>
-      <Button label="Save Quiet Hours" disabled={busy || !canEdit || (start === undefined && duration === undefined)} onPress={saveQuiet} />
+      <Body muted>{clock12h(activeStart)} – {clock12h((activeStart + clampedDuration) % 1440)} · {durationLabel(clampedDuration)} local time</Body>
+      <Button label="Save Quiet Hours" disabled={busy || !canEdit || !changed} onPress={saveQuiet} />
     </Panel>
     <Panel heading="Alerts">
       {online ? <AlertPreferences showQuietHours={false} /> : <Body muted>Connect to manage push alerts.</Body>}
@@ -230,7 +277,12 @@ const styles = StyleSheet.create({
   volumeButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 1,
     borderColor: colors.trace, borderRadius: 6, backgroundColor: colors.deep },
   timeRow: { flexDirection: 'row', gap: 10 },
+  stepperCard: { flex: 1, gap: 6, padding: 8, borderRadius: 6, backgroundColor: colors.obsidian,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace },
+  stepperRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 },
+  stepBtn: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 5,
+    borderWidth: 1, borderColor: colors.trace, backgroundColor: colors.deep },
+  stepDisabled: { opacity: 0.4 },
+  stepValue: { fontSize: 15, color: colors.gold, fontFamily: fonts.label, textAlign: 'center', flexShrink: 1 },
   fill: { flex: 1 },
-  input: { minHeight: 48, fontFamily: fonts.body, fontSize: 20, fontVariant: ['tabular-nums'], color: colors.text,
-    backgroundColor: colors.obsidian, borderColor: colors.trace, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10 },
 });

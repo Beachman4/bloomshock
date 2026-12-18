@@ -3,7 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   advanceDailyStorm, DAILY_STORM, dailyStormBoard, dailyStormClientView, dailyStormPar, dailyStormPhase,
-  decideDailyStorm, isFlora, pieceCell, utcDay,
+  decideDailyStorm, isFlora, pieceCell, RAID, utcDay,
   type DailyStormAttempt, type StormDecision, type TrayPlacement, type Wind,
 } from '@bloomshock/engine';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -12,6 +12,7 @@ import { stormCues, weatherCue } from '../audio/events';
 import { playCue } from '../audio/manager';
 import { useAudioFocus, useScreenAudio } from '../audio/useAudio';
 import { api, gardenStore, rankedDeviceProof, serverClock, useGarden } from '../game/native-store';
+import { randomBotanicalHandle } from '../game/meta-client';
 import { ApiError, record, type ApiPath } from '../net/api';
 import { track } from '../net/track';
 import { dailyEntryAfterTutorialKey } from '../links/routes';
@@ -26,12 +27,15 @@ import {
   type CompetitionRequest,
 } from '../competition/controller';
 import { colors, fonts, space } from '../theme';
-import { Body, Button, CurrencyGlyph, formatCountdown, Icon, Label, Notice, Screen, Surface, Title } from '../ui';
+import { Badge, Body, Button, CurrencyGlyph, formatCountdown, Icon, Label, Notice, Screen, Sheet, Surface, Title } from '../ui';
+import { markDailyStormPlayed } from '../ui/badges';
+import { emitMilestone } from '../ui/MilestoneBanner';
 import { surfaceFills } from '../ui/surface';
 import { prepareStormImages, StormBoard, StormTray, useStormArtWarmup, weatherNames, windNames } from './Board';
 import {
-  beginPracticePlacement, chooseArchive, confirmedDailyShare, dailyShareCard, decodeArchived, decodeRankedStorm, decisionMs, effectiveThreats, forecastThreatSteps, placePractice, placementsFromBoard,
-  nextTrayPiece, putPiece, restorePractice, revealPractice, rankedPhase, runOutcome, scorePractice, skipEmptyPractice, stormOutcome, stormTiming, tray,
+  bedDecisionPreviews, beginPracticePlacement, chooseArchive, confirmedDailyShare, dailyShareCard, decodeArchived, decodeRankedStorm, decisionMs, effectiveThreats,
+  finishPracticeResolution, forecastThreatSteps, placePractice, placementsFromBoard, nextTrayPiece, putPiece, reactionDisplay, restorePractice, revealPractice,
+  rankedPhase, runOutcome, scorePractice, skipEmptyPractice, startPracticeStorm, stormOutcome, stormTiming, tray, triggerPracticeStorm,
   type ArchivedStorm, type RankedStormView, type StormResult,
 } from './controller';
 
@@ -89,11 +93,11 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
   const profile = useGarden(state => state.server?.profile);
   const { width, height, fontScale } = useWindowDimensions();
   const boardWidth = Math.min(520, Math.floor(width - 24));
-  const targetBoardHeight = Math.floor(height * (height < 710 || fontScale > 1.15 ? 0.37 : 0.54));
+  const targetBoardHeight = Math.floor(height * (height < 710 || fontScale > 1.15 ? 0.37 : 0.56));
   const [boardFrame, setBoardFrame] = useState<{ width: number; target: number; available: number }>();
   const [scrollBoard, setScrollBoard] = useState(false);
   const boardHeight = !scrollBoard && boardFrame?.target === targetBoardHeight && boardFrame.width === boardWidth
-    ? Math.min(targetBoardHeight, boardFrame.available) : targetBoardHeight;
+    ? Math.max(220, boardFrame.available) : targetBoardHeight;
   const [now, setNow] = useState(Date.now);
   const localKey = competition?.storageKey ?? practiceKey;
   const [practice, setPractice] = useState(() => {
@@ -107,7 +111,10 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
   const [ranked, setRanked] = useState<RankedStormView>();
   const [result, setResult] = useState<StormResult>();
   const [archives, setArchives] = useState(cachedArchives);
-  const [practicePlacements, setPlacements] = useState<readonly TrayPlacement[]>([]);
+  const [practicePlacements, setPlacements] = useState<readonly TrayPlacement[]>(() => {
+    try { return practice ? placementsFromBoard(practice.placement) : []; }
+    catch { return []; }
+  });
   const [placementUncertain, setPlacementUncertain] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [selectedCell, setSelectedCell] = useState<number>();
@@ -119,7 +126,10 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
   const [startingPractice, setStartingPractice] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
-  const [handle, setHandle] = useState('');
+  const [handle, setHandle] = useState(() => randomBotanicalHandle());
+  const [handleSheet, setHandleSheet] = useState(false);
+  const streakKey = `daily.streak.v1:${profile?.id ?? 'local'}`;
+  const savedStreak = Number(storage.getString(streakKey) ?? '0') || 0;
   const op = useRef(false);
   const reading = useRef(false);
   const edits = useRef(0);
@@ -160,7 +170,8 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
     setNow(started.updatedAtMs);
     setPracticeWaitingForBoard(false);
   }, [practiceWaitingForBoard, savePractice]);
-  const liveNow = ranked ? serverClock.now() : practiceWaitingForBoard && practice ? practice.revealedAtMs : Math.max(now, practice?.updatedAtMs ?? now);
+  const untimed = !ranked && !!practice;
+  const liveNow = ranked ? serverClock.now() : practice ? practice.updatedAtMs : now;
   const active = ranked ? { ...ranked, phase: rankedPhase(ranked, liveNow) }
     : practice && dailyStormPhase(practice, liveNow) === 'placement'
       ? { ...practice, phase: 'placement' as const, threats: [] }
@@ -212,6 +223,11 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
   const threats = active && effectiveThreats(active.threats);
   const currentRisks = phase === 'decision' ? threats
     : phase === 'placement' ? odds?.[forecastIndex] : undefined;
+  const decisionPreviews = useMemo(() => (phase === 'decision' && active && storm ? bedDecisionPreviews(active.board, storm) : undefined),
+    [phase, active?.board, storm]);
+  const selectedPreview = decisionCell !== undefined ? decisionPreviews?.get(decisionCell) : undefined;
+  const maxDecisionRisk = useMemo(() => (decisionPreviews ? Math.max(0, ...[...decisionPreviews.values()].map(entry => entry.shatterPercent)) : 0),
+    [decisionPreviews]);
 
   useEffect(() => {
     if (!placementBoard?.pieces.length || !forecast) return;
@@ -278,14 +294,23 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
   }, [!!competition, mode, params.fromArchive, sharedDay]);
 
   useEffect(() => {
+    if (!untimed || phase !== 'submitted') return;
     const current = latestPractice.current;
-    if (!current || practiceWaitingForBoard || current.finishedAtMs !== undefined) return;
+    if (!current || current.finishedAtMs !== undefined) return;
     const advance = plan ? advanceCompetitionPlan : advanceDailyStorm;
-    const next = advance(current, Math.max(now, current.updatedAtMs));
-    if (current.submittedAtMs !== next.submittedAtMs || current.storms.length !== next.storms.length || next.finishedAtMs !== undefined) {
-      savePractice(next);
-    }
-  }, [now, practiceWaitingForBoard, savePractice, plan]);
+    savePractice(startPracticeStorm(current, advance));
+  }, [untimed, phase, savePractice, plan]);
+
+  useEffect(() => {
+    if (!untimed || phase !== 'resolution') return;
+    const timer = setTimeout(() => {
+      const current = latestPractice.current;
+      if (!current || current.finishedAtMs !== undefined) return;
+      const advance = plan ? advanceCompetitionPlan : advanceDailyStorm;
+      savePractice(finishPracticeResolution(current, advance));
+    }, 2400);
+    return () => clearTimeout(timer);
+  }, [untimed, phase, timing?.index, savePractice, plan]);
 
   useEffect(() => {
     if (plan || practice?.finishedAtMs === undefined) return;
@@ -369,11 +394,18 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
   useEffect(() => {
     if (mode !== 'server' || !ranked?.result || competition) return;
     const { day, attemptId, result } = ranked;
-    if (profile?.id) recordWingMilestone(profile.id, { storm: { day, score: result.score } });
+    if (profile?.id) {
+      recordWingMilestone(profile.id, { storm: { day, score: result.score } });
+      markDailyStormPlayed(profile.id, serverClock.now());
+      if (ranked.streak > 0) storage.set(`daily.streak.v1:${profile.id}`, String(ranked.streak));
+    }
+    if (result.medal !== 'No Medal') {
+      emitMilestone({ title: `Daily Storm · ${result.medal} Medal!`, subtitle: `✦ ${Math.floor(result.score).toLocaleString()} · ${ranked.streak}-day streak`, icon: 'trophy' });
+    }
     track('daily_storm_completed', { day, score: result.score, medal: result.medal }, {
       once: `daily_storm_completed:${attemptId}`, txId: attemptId,
     });
-  }, [mode, profile?.id, ranked?.attemptId, ranked?.day, ranked?.result, !!competition]);
+  }, [mode, profile?.id, ranked?.attemptId, ranked?.day, ranked?.result, ranked?.streak, !!competition]);
 
   const startPractice = (round?: CompetitionRound) => {
     if (op.current) return;
@@ -393,7 +425,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
         setPlacements([]);
         setBoardFrame(undefined);
         setScrollBoard(false);
-        setSelected(undefined);
+        setSelected(tray[0]?.id);
         setSelectedCell(undefined);
         setCopied(false);
         setForecastIndex(0);
@@ -410,7 +442,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
     });
   };
 
-  const revealRanked = async () => {
+  const revealRanked = async (chosenHandle?: string) => {
     if (op.current) return;
     const account = api.authenticatedAccountId;
     op.current = true;
@@ -434,8 +466,9 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
         atlasReady.current = undefined;
       }
       if (api.authenticatedAccountId !== account) throw new ApiError(401, 'ACCOUNT_CHANGED', 'Sign in to reveal the storm.');
-      if (!profile?.handle && handle.trim()) {
-        await api.request('/v1/profile/handle', record, { method: 'POST', body: { handle: handle.trim() } });
+      const nextHandle = (chosenHandle ?? handle).trim();
+      if (!profile?.handle && nextHandle) {
+        await api.request('/v1/profile/handle', record, { method: 'POST', body: { handle: nextHandle } });
         void gardenStore.getState().sync();
       }
       const attestation = await rankedDeviceProof();
@@ -452,7 +485,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
       setPlacements([]);
       setBoardFrame(undefined);
       setScrollBoard(false);
-      setSelected(undefined);
+      setSelected(tray[0]?.id);
       setCopied(false);
       setSelectedCell(undefined);
       setResult(undefined);
@@ -481,6 +514,18 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
     const piece = queuedDrop.current ?? selected;
     queuedDrop.current = undefined;
     if (phase !== 'placement' || !piece) {
+      if (phase === 'placement') {
+        const hitPiece = active?.board.pieces.find(item => isFlora(item) ? item.cells.includes(cell) : item.cell === cell);
+        if (hitPiece) {
+          const placedMatch = placements.find(item => item.cell === pieceCell(hitPiece));
+          if (placedMatch) {
+            setSelected(placedMatch.pieceId);
+            if (placedMatch.redirect) setRedirect(placedMatch.redirect);
+            setSelectedCell(pieceCell(hitPiece));
+            return;
+          }
+        }
+      }
       const hit = active?.board.pieces.find(item => isFlora(item) && item.cells.includes(cell));
       setSelectedCell(hit ? pieceCell(hit) : cell);
       return;
@@ -494,17 +539,19 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
       dailyStormBoard(next);
       if (ranked) void rankedRequest('placement', { placements: next }).then(view => {
         if (view?.phase === 'placement') {
-          setSelected(nextTrayPiece(placementsFromBoard(view.board)));
+          const placedNow = placementsFromBoard(view.board);
+          const sameKindNext = tray.find(item => item.kind === tray.find(p => p.id === piece)?.kind && !placedNow.some(p => p.pieceId === item.id))?.id;
+          setSelected(sameKindNext ?? nextTrayPiece(placedNow));
           if (changed) sound([cue]);
         }
       });
       else if (practice) {
-        const time = Date.now();
-        const started = practiceWaitingForBoard ? beginPracticePlacement(practice, time) : practice;
-        if (practiceWaitingForBoard) { setPracticeWaitingForBoard(false); setNow(time); }
-        savePractice(placePractice(started, next, time));
+        const started = practiceWaitingForBoard ? beginPracticePlacement(practice, Date.now()) : practice;
+        if (practiceWaitingForBoard) { setPracticeWaitingForBoard(false); setNow(started.updatedAtMs); }
+        savePractice(placePractice(started, next, started.updatedAtMs));
         setPlacements(next);
-        setSelected(nextTrayPiece(next));
+        const sameKindNext = tray.find(item => item.kind === tray.find(p => p.id === piece)?.kind && !next.some(p => p.pieceId === item.id))?.id;
+        setSelected(sameKindNext ?? nextTrayPiece(next));
         if (changed) sound([cue]);
       }
       setError('');
@@ -517,9 +564,31 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
     else if (practice) {
       try {
         const decide = plan ? chooseCompetitionDecision : decideDailyStorm;
-        savePractice(decide(practice, decisionCell, choice, Math.max(Date.now(), practice.updatedAtMs)));
+        savePractice(decide(practice, decisionCell, choice, practice.updatedAtMs));
       }
       catch (failure) { setError(explain(failure)); }
+    }
+  };
+
+  const chooseAll = (choice: StormDecision) => {
+    if (!liveBeds.length) return;
+    if (ranked) {
+      void (async () => {
+        for (const item of liveBeds) {
+          const cell = pieceCell(item);
+          if (active?.pending[cell] !== choice) {
+            const view = await rankedRequest('decide', { cell, choice });
+            if (!view || rankedPhase(view, serverClock.now()) !== 'decision') break;
+          }
+        }
+      })();
+    } else if (practice) {
+      try {
+        const decide = plan ? chooseCompetitionDecision : decideDailyStorm;
+        let next = practice;
+        for (const item of liveBeds) next = decide(next, pieceCell(item), choice, next.updatedAtMs);
+        savePractice(next);
+      } catch (failure) { setError(explain(failure)); }
     }
   };
 
@@ -583,6 +652,15 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
   const resolution = currentResult && stormOutcome(currentResult);
   const totals = phase === 'complete' && active ? plan ? competitionResult : runOutcome(active.storms) : undefined;
   const parFill = result && result.par > 0 ? Math.max(0, Math.min(100, result.score / result.par * 100)) : 0;
+  const harvestNote = selectedPreview ? `Keep ✦ ${selectedPreview.currentAppraisal.toLocaleString()}` : undefined;
+  const holdNote = selectedPreview ? (() => {
+    if (!selectedPreview.hit) return `Safe · ✦ ${selectedPreview.currentAppraisal.toLocaleString()}`;
+    const reactionName = reactionDisplay(selectedPreview.reactionId);
+    const lead = selectedPreview.shatterPercent === 0
+      ? (selectedPreview.interceptPercent > 0 ? 'Shell' : 'Safe')
+      : `${100 - selectedPreview.shatterPercent}%`;
+    return `${lead} → ✦ ${selectedPreview.nextAppraisal.toLocaleString()}${reactionName ? ' · ' + reactionName : ''}`;
+  })() : undefined;
   return <Screen gutter={overview ? space.md : 12} compact scroll={scroll} scrollFade={scroll} statusBarScrim={!!competition}>
     {overview && navigation}
     {(!overview || !competition) && (
@@ -594,7 +672,9 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
         <Title numberOfLines={1} adjustsFontSizeToFit style={styles.runTitle}>{phase === 'placement' ? runLabel + ' · Place'
           : phase === 'submitted' ? runLabel + ' · Locked'
           : 'Storm ' + (timing.index + 1) + '/' + DAILY_STORM.stormCount + (phase === 'decision' ? ' · Decide' : ' · Strike')}</Title>
-        <Label accessibilityLabel={'Time remaining, ' + countdown} style={styles.timer}>{countdown}</Label>
+        {untimed
+          ? <Label style={styles.untimedBadge}>{phase === 'resolution' ? 'Striking' : 'Your pace'}</Label>
+          : <Label accessibilityLabel={'Time remaining, ' + countdown} style={styles.timer}>{countdown}</Label>}
       </View> : <>
         <Label>{ranked || plan ? 'Ranked' : active ? 'Practice' : 'Daily challenge'}</Label>
         <Title>{overview ? 'Daily Storm' : competition ? competition.title : ranked || practiceDay
@@ -606,7 +686,10 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
       : <Notice tone="danger">{error}</Notice> : null}
     {overview && (competition ? competition.overview(startPractice, startingPractice) : <>
       <Surface tone="raised" style={styles.preview}>
-        <Label>Today’s storm</Label>
+        <View style={styles.row}>
+          <Label>Today’s storm</Label>
+          <Badge label={`🔥 ${savedStreak}-Day Streak`} tone={savedStreak > 0 ? 'gold' : 'brass'} />
+        </View>
         <View style={styles.forecast} accessible accessibilityLabel="Five hidden storms">
           {Array.from({ length: DAILY_STORM.stormCount }, (_, index) =>
             <View key={index} style={styles.previewChip}><Icon name="daily" size={22} color={colors.trace} />
@@ -615,15 +698,24 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
         <View style={styles.forecast}>{howTo.map(step => <View key={step.icon} style={styles.step}>
           <Icon name={step.icon} size={18} /><Body style={styles.stepText}>{step.label}</Body>
         </View>)}</View>
+        <View style={styles.medalRow}>
+          {[
+            { name: 'Bronze', par: '85% Par', tone: 'brass' as const },
+            { name: 'Silver', par: '100% Par', tone: 'neutral' as const },
+            { name: 'Gold', par: '115% Par', tone: 'gold' as const },
+            { name: 'Storm', par: '130% Par', tone: 'epic' as const },
+          ].map(tier => <View key={tier.name} style={styles.medalChip}>
+            <Badge label={tier.name} tone={tier.tone} />
+            <Body muted style={styles.medalSub}>{tier.par}</Body>
+          </View>)}
+        </View>
       </Surface>
       <View style={styles.section}>
-        <Label>Ranked storm</Label>
-        <Body>Once a day. After the reveal, you get {DAILY_STORM.placementSeconds} seconds to place your plants.</Body>
-        {mode === 'server' && !profile?.handle && <TextInput accessibilityLabel="Player handle" placeholder="Pick a handle"
-          placeholderTextColor={colors.muted} value={handle} autoCapitalize="none" onChangeText={setHandle} style={styles.input} />}
+        <Label>Ranked Daily Storm</Label>
+        <Body muted>One ranked run per day · {DAILY_STORM.placementSeconds}s placement · Pure zero-P2W skill parity.</Body>
         {mode !== 'server' && step === 'complete' && <Body muted>Go online to play ranked.</Body>}
-        <Button label={preparingRanked ? 'Getting ready…' : step !== 'complete' ? 'Finish the tutorial' : 'Reveal storm'}
-          disabled={busy || (step === 'complete' && (mode !== 'server' || (!profile?.handle && !handle.trim())))}
+        <Button icon="daily" label={preparingRanked ? 'Getting ready…' : step !== 'complete' ? 'Finish the tutorial' : 'Play Today’s Storm'}
+          disabled={busy || (step === 'complete' && mode !== 'server')}
           onPress={() => {
             if (step !== 'complete') {
               if (params.entryTicket || sharedDay !== undefined) {
@@ -632,17 +724,36 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
               router.push('/ftue');
               return;
             }
+            if (!profile?.handle) {
+              setHandle(prior => prior.trim() ? prior : randomBotanicalHandle());
+              setHandleSheet(true);
+              return;
+            }
             Alert.alert('Play today’s ranked storm?', 'You get one try. The timer starts right away, and leaving locks your board as it is.',
-              [{ text: 'Cancel', style: 'cancel' }, { text: 'Reveal', onPress: () => { void revealRanked(); } }]);
+              [{ text: 'Cancel', style: 'cancel' }, { text: 'Start Storm', onPress: () => { void revealRanked(); } }]);
           }} />
       </View>
       <View style={styles.section}>
         <Label>{archived ? 'Past storm' : 'Practice storm'}</Label>
-        <Body muted>{archived ? 'Play a past storm as often as you like. Scores don’t count.' : 'Play a random storm as often as you like. Scores don’t count.'}</Body>
+        <Body muted>{archived ? 'No timer — go at your own pace on a past storm.' : 'No timer — warm up on a random 5-storm puzzle.'}</Body>
         <Button variant="secondary" label={startingPractice ? 'Starting storm…' : archived ? 'Play past storm' : 'Play practice storm'}
           disabled={startingPractice || busy} onPress={() => startPractice()} />
       </View>
-      <Button variant="quiet" label="Raids" onPress={() => router.push('/raid/targets')} />
+      <Sheet visible={handleSheet} title="Claim your Botanist Handle" onClose={() => setHandleSheet(false)}>
+        <Body muted>Pick a handle for the Daily Storm leaderboard — we rolled one for you, or edit it anytime.</Body>
+        <View style={styles.row}>
+          <TextInput accessibilityLabel="Player handle" placeholder="Botanist handle" placeholderTextColor={colors.muted}
+            value={handle} autoCapitalize="none" autoCorrect={false} maxLength={20} onChangeText={setHandle}
+            style={[styles.input, { flex: 1 }]} />
+          <Button compact variant="quiet" label="Reroll" onPress={() => setHandle(randomBotanicalHandle())} />
+        </View>
+        <Button label={preparingRanked ? 'Starting…' : 'Confirm & Play Storm'} icon="daily"
+          disabled={busy || !/^[A-Za-z0-9_]{3,20}$/.test(handle.trim())}
+          onPress={() => {
+            setHandleSheet(false);
+            void revealRanked(handle.trim());
+          }} />
+      </Sheet>
     </>)}
     {active && phase !== 'complete' && <>
       {phase === 'decision' && storm && <Body>{weatherNames[storm.weather]} from {windNames[storm.wind]}</Body>}
@@ -650,7 +761,14 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
         {forecast.map((item, index) => {
           const risks = odds?.[index] ?? (index === timing?.index ? threats : undefined);
           const maxRisk = risks ? Math.max(0, ...risks.map(entry => entry.shatterPercent)) : undefined;
+          const hasGood = risks?.some(entry => entry.reaction.class === 'good');
+          const hasBad = risks?.some(entry => entry.reaction.class === 'bad');
           const highlighted = phase === 'placement' ? index === (forecastIndex) : index === timing?.index;
+          const emptyPlacement = phase === 'placement' && (placementBoard?.pieces.length ?? 0) === 0;
+          const badge = emptyPlacement || maxRisk === undefined ? '—' : maxRisk > 0 ? `${maxRisk}%` : hasGood ? '×1.5' : hasBad ? '!' : 'Safe';
+          const badgeStyle = maxRisk && maxRisk > 35 || hasBad ? styles.probDanger
+            : maxRisk && maxRisk > 0 ? styles.probWarn
+            : hasGood ? styles.probGood : styles.probSafe;
           const detail = risks?.map(entry => 'Bed ' + (entry.cell + 1) + ', ' + entry.shatterPercent + '% shatter' +
             (entry.interceptPercent ? ', ' + entry.interceptPercent + '% chance your shell takes the hit' : '')).join('; ');
           const chip = <Surface tone={highlighted ? 'raised' : 'panel'} style={[styles.chipFace, highlighted && styles.current]}>
@@ -660,7 +778,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
               <Icon name={windTravelIcon(item.wind)} size={12} />
               <Label numberOfLines={1} adjustsFontSizeToFit style={[styles.probability, styles.windLabel]}>from {item.wind}</Label>
             </View>
-            <Label style={styles.probability}>{maxRisk === undefined ? '—' : maxRisk + '%'}</Label>
+            <Label style={[styles.probability, badgeStyle]}>{badge}</Label>
           </Surface>;
           const label = 'Storm ' + (index + 1) + ', ' + weatherNames[item.weather] + ' from ' + windNames[item.wind] + (maxRisk === undefined ? '' : ', up to ' + maxRisk + '% shatter') + (detail ? '. ' + detail : '');
           if (phase !== 'placement') return <View key={index} style={styles.chip} accessible accessibilityLabel={label}>{chip}</View>;
@@ -692,22 +810,69 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
         <StormTray selected={selected} placed={used} onSelect={id => setSelected(id === selected ? undefined : id)}
           onDrop={(id, point) => { queuedDrop.current = id; setSelected(id); setLanding(point); }} />
         {selected && tray.find(piece => piece.id === selected)?.kind === 'copper_reed' &&
-          <View style={styles.row}>{winds.map(wind => <Pressable accessibilityRole="button" accessibilityState={{ selected: wind === redirect }}
-            key={wind} style={[styles.windButton, wind === redirect && styles.current]} onPress={() => setRedirect(wind)}>
-            <Label>{windNames[wind]}</Label>
-          </Pressable>)}</View>}
-        {selected && used.has(selected) && <Button label="Remove piece" variant="quiet" disabled={busy || placementUncertain} onPress={() => {
-            const next = placements.filter(piece => piece.pieceId !== selected);
-            if (ranked) void rankedRequest('placement', { placements: next });
-            else if (practice) { savePractice(placePractice(practice, next, Date.now())); setPlacements(next); }
-        }} />}
+          <View style={styles.row}>
+            <Label style={styles.reedLabel}>Send bolt:</Label>
+            {winds.map(wind => <Pressable accessibilityRole="button" accessibilityState={{ selected: wind === redirect }}
+              key={wind} style={[styles.windButton, wind === redirect && styles.current]} onPress={() => {
+                setRedirect(wind);
+                if (!selected || !used.has(selected) || busy || placementUncertain) return;
+                const placedReed = placements.find(piece => piece.pieceId === selected);
+                if (!placedReed || placedReed.redirect === wind) return;
+                const next = putPiece(placements, selected, placedReed.cell, wind);
+                if (ranked) void rankedRequest('placement', { placements: next });
+                else if (practice) { savePractice(placePractice(practice, next, practice.updatedAtMs)); setPlacements(next); }
+              }}>
+              <Label>{wind}</Label>
+            </Pressable>)}
+          </View>}
+        <View style={styles.actions}>
+          {selected && used.has(selected) && <View style={styles.action}>
+            <Button label="Remove" compact variant="quiet" disabled={busy || placementUncertain} onPress={() => {
+              const next = placements.filter(piece => piece.pieceId !== selected);
+              if (ranked) void rankedRequest('placement', { placements: next });
+              else if (practice) { savePractice(placePractice(practice, next, practice.updatedAtMs)); setPlacements(next); }
+            }} />
+          </View>}
+          <View style={styles.action}>
+            <Button compact label={untimed ? 'Start storms' : 'Lock in'} disabled={busy || placementUncertain || placements.length === 0}
+              onPress={() => {
+                if (ranked) void rankedRequest('submit');
+                else if (practice) {
+                  const advance = plan ? advanceCompetitionPlan : advanceDailyStorm;
+                  savePractice(startPracticeStorm(practice, advance));
+                }
+              }} />
+          </View>
+        </View>
       </>}
       {phase === 'submitted' && <Notice>Your board is set. Storm 1 is about to hit.</Notice>}
       {phase === 'decision' && <>
-        <Body muted>{decisionCell === undefined ? emptyBoardCopy
-          : 'Bed ' + (decisionCell + 1) + ' selected. Beds you skip will hold.'}</Body>
+        <View style={styles.row}>
+          <Body muted style={styles.decisionPrompt}>
+            {decisionCell === undefined ? emptyBoardCopy
+              : maxDecisionRisk === 0 ? `Bed ${decisionCell + 1} · All beds safe this storm`
+              : `Bed ${decisionCell + 1} · Tap any bed to change`}
+          </Body>
+          {liveBeds.length > 1 && <View style={styles.bulkActions}>
+            <Pressable accessibilityRole="button" disabled={busy} onPress={() => chooseAll('harvest')} style={styles.bulkButton}>
+              <Label style={styles.bulkText}>Harvest all</Label>
+            </Pressable>
+            <Pressable accessibilityRole="button" disabled={busy} onPress={() => chooseAll('hold')} style={styles.bulkButton}>
+              <Label style={styles.bulkText}>Hold all</Label>
+            </Pressable>
+          </View>}
+        </View>
         {decisionCell !== undefined && <HarvestHold bed={decisionCell + 1} harvestDisabled={busy} holdDisabled={busy}
+          {...(harvestNote ? { harvestNote } : {})} {...(holdNote ? { holdNote } : {})} shatterPercent={selectedPreview?.shatterPercent ?? 0}
           onHarvest={() => choose('harvest')} onHold={() => choose('hold')} />}
+        {untimed && timing && <Button compact variant="secondary"
+          label={maxDecisionRisk === 0 ? `Run Storm ${timing.index + 1} (All safe)` : `Run Storm ${timing.index + 1}`}
+          disabled={busy}
+          onPress={() => {
+            if (!practice) return;
+            const advance = plan ? advanceCompetitionPlan : advanceDailyStorm;
+            savePractice(triggerPracticeStorm(practice, advance));
+          }} />}
       </>}
       {phase === 'resolution' && (resolution
         ? <Surface style={styles.resolved}>
@@ -803,8 +968,18 @@ const styles = StyleSheet.create({
   total: { flex: 1, textAlign: 'center', paddingVertical: space.sm, backgroundColor: colors.panel, borderRadius: 6 },
   runTitle: { fontSize: 26, flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
-  actions: { flexDirection: 'row', gap: space.sm }, action: { flex: 1 },
+  actions: { flexDirection: 'row', gap: space.sm, flexShrink: 0 }, action: { flex: 1 },
   timer: { color: colors.gold, fontSize: 19, fontVariant: ['tabular-nums'] },
+  untimedBadge: { color: colors.emerald, fontSize: 13, letterSpacing: 0.4 },
+  probGood: { color: colors.rarity.epic },
+  probWarn: { color: colors.gold },
+  probDanger: { color: colors.crimson },
+  probSafe: { color: colors.emerald },
+  reedLabel: { fontSize: 12, color: colors.muted },
+  decisionPrompt: { flex: 1, fontSize: 13 },
+  bulkActions: { flexDirection: 'row', gap: 6 },
+  bulkButton: { paddingHorizontal: 8, paddingVertical: 5, borderRadius: 4, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace, backgroundColor: colors.panel },
+  bulkText: { fontSize: 11, color: colors.gold },
   input: { minHeight: 44, color: colors.text, paddingHorizontal: 10, fontFamily: fonts.body, fontSize: 17,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace },
   forecast: { flexDirection: 'row', gap: 4 },
@@ -821,6 +996,9 @@ const styles = StyleSheet.create({
   hiddenWeather: { position: 'absolute', color: colors.gold, fontSize: 20 },
   step: { flex: 1, alignItems: 'center', gap: 4 },
   stepText: { textAlign: 'center', fontSize: 15 },
+  medalRow: { flexDirection: 'row', gap: 6, justifyContent: 'space-between' },
+  medalChip: { flex: 1, alignItems: 'center', gap: 3, paddingVertical: 6, borderRadius: 6, backgroundColor: colors.deep, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace },
+  medalSub: { fontSize: 11 },
   mark: { width: 24, height: 24, borderRadius: 6, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   neutralMark: { width: 9, height: 1, backgroundColor: colors.muted },
   resolved: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8 },

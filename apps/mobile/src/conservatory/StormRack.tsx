@@ -1,14 +1,15 @@
 import { WEATHER, type StrikeWeather, type Wind } from '@bloomshock/engine';
-import { Canvas, Path, Skia } from '@shopify/react-native-skia';
+import { Canvas, Group, Path, Skia } from '@shopify/react-native-skia';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import type { FirstFrontView, StormRackView } from '../game/racks';
 import { haptic } from '../platform/haptics';
+import { useCanvasFit } from '../renderer/canvas-fit';
 import { displayName } from '../renderer/species';
 import { windTravelIcon } from '../renderer/storm-geometry';
 import { colors, space } from '../theme';
-import { Body, Button, Countdown, Icon, Label, Surface } from '../ui';
+import { Body, Countdown, Icon, Label, Surface } from '../ui';
 import { createJarHold, jarHoldMs } from './jar-hold';
 import type { Perform } from './Details';
 import { compass } from './view';
@@ -26,6 +27,7 @@ function Jar({ weather, armed, disabled, noTargets, reducedMotion, onPress, onLe
   readonly onPress: () => void; readonly onLetGo: () => void; readonly onActivate: () => void;
 }) {
   const path = useMemo(ring, []);
+  const fit = useCanvasFit(ringSize, ringSize);
   const fill = useSharedValue(0);
   const pressure = useSharedValue(0);
   useEffect(() => {
@@ -52,8 +54,10 @@ function Jar({ weather, armed, disabled, noTargets, reducedMotion, onPress, onLe
         <Icon name={weather} size={28} color={armed ? colors.gold : colors.text} />
       </Animated.View>
       <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Path path={path} style="stroke" strokeWidth={2} color={colors.trace} />
-        <Path path={path} style="stroke" strokeWidth={4} strokeCap="round" color={colors.gold} start={0} end={fill} />
+        <Group transform={fit.transform}>
+          <Path path={path} style="stroke" strokeWidth={2} color={colors.trace} />
+          <Path path={path} style="stroke" strokeWidth={4} strokeCap="round" color={colors.gold} start={0} end={fill} />
+        </Group>
       </Canvas>
     </View>
     <Label numberOfLines={1} adjustsFontSizeToFit style={styles.jarName}>{name}</Label>
@@ -126,8 +130,8 @@ export const JarRack = memo(function JarRack({ title, aside, jars, handId, wind,
             } }])} />;
       })}
     </View>
-    <Body numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} muted={!held} style={styles.odds}>
-      {held ? describe(held) : hint ?? 'Hold a jar to see the odds. Let go early to keep it.'}
+    <Body numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75} muted={!held} style={styles.odds}>
+      {held ? describe(held) : hint ?? 'Press & hold a jar to preview strike odds and fire. Release early to keep it. Tap wind to aim.'}
     </Body>
   </Surface></Animated.View>;
 });
@@ -151,22 +155,24 @@ export function StormRack({ firstFront, racks, nowMs, disabled, note, reducedMot
       'This uses one jar. Plant a Sprint Seed, wait for it to grow, or turn the wind to try for a strike.',
       [{ text: 'Keep it', style: 'cancel' }, { text: 'Discard', style: 'destructive',
         onPress: () => perform({ type: 'fireFirstFront', jarIndex: 0, handRevision, wind, discard: true }) }]);
-    return <><JarRack {...shared} title="First Front" jars={firstFront.hand} handId={`first:${handRevision}`} disabled={disabled || cooling}
-      hint={note ?? (cooling ? 'The next jar is filling.' : noTargets ? 'No targets. Grow a Sprint Seed or turn the wind.' : undefined)}
+    return <JarRack {...shared} title="First Front" jars={firstFront.hand} handId={`first:${handRevision}`} disabled={disabled || cooling}
+      hint={note ?? (cooling ? 'Next starter storm jar is filling.' : noTargets ? 'No grown plants in the wind path. Wait for growth or tap wind to aim.' : undefined)}
       aside={<>
-        <Body muted style={styles.count}>{remaining === 1 ? 'Last jar' : `${remaining} jars left`}</Body>
+        <Body muted style={styles.count}>{remaining === 1 ? 'Last jar' : `${remaining} jars`}</Body>
         {cooling && <Countdown label="Next jar in" endsAtMs={readyAt} nowMs={nowMs} />}
+        {noTargets && !disabled && !cooling && <Pressable accessibilityRole="button" accessibilityLabel="Discard empty jar"
+          onPress={discard} style={styles.discardIcon}>
+          <Icon name="close" size={14} color={colors.muted} />
+        </Pressable>}
       </>}
-      onRelease={jarIndex => perform({ type: 'fireFirstFront', jarIndex, handRevision, wind })} />
-      {noTargets && !disabled && !cooling && <Button compact variant="quiet" label="Discard empty jar…" onPress={discard} />}
-    </>;
+      onRelease={jarIndex => perform({ type: 'fireFirstFront', jarIndex, handRevision, wind })} />;
   }
   if (!rack) return null;
   const { day, rackNumber, handRevision } = rack;
   const noTargets = rack.jars.length > 0 && !rack.jars.some(hasTargets);
   return <JarRack {...shared} title="Storm Rack" jars={rack.jars} handId={`${day}:${rackNumber}:${handRevision}`} disabled={disabled}
-    hint={note ?? (noTargets ? 'No targets. Grow a plant or turn the wind.' : undefined)}
-    aside={<Body muted style={styles.count}>{racks.length > 1 ? `${racks.length} racks waiting` : 'Storms you missed'}</Body>}
+    hint={note ?? (noTargets ? 'No grown plants in the wind path. Grow a plant or tap wind to aim.' : undefined)}
+    aside={<Body muted style={styles.count}>{racks.length > 1 ? `${racks.length} racks waiting` : 'Saved offline storms'}</Body>}
     onRelease={jarIndex => perform({ type: 'fireStormRack', day, rackNumber, jarIndex, handRevision, wind })} />;
 }
 
@@ -186,5 +192,9 @@ const styles = StyleSheet.create({
   face: { width: ringSize - 10, height: ringSize - 10, alignItems: 'center', justifyContent: 'center', borderRadius: ringSize / 2,
     backgroundColor: colors.deep },
   jarName: { fontSize: 12, letterSpacing: 0.4, color: colors.text },
-  odds: { minHeight: 22, fontSize: 15, textAlign: 'center' },
+  odds: { minHeight: 20, fontSize: 14, textAlign: 'center' },
+  discardIcon: {
+    width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.deep, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace,
+  },
 });

@@ -31,7 +31,7 @@ export async function dailyContractProgress(tx: Reader, accountId: string, now: 
   };
 }
 
-async function countContractHarvest(tx: Transaction, deps: AppDeps, accountId: string) {
+export async function countContractHarvest(tx: Transaction, deps: AppDeps, accountId: string) {
   const now = deps.clock.now();
   const window = contractWindow(now);
   const key = { account_id: accountId, window_id: window };

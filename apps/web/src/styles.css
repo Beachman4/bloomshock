@@ -338,22 +338,33 @@ button.board-cell:hover, .board-cell.selected { border-color: var(--cyan); }
 
 .placement-tools { margin-top: 8px; }
 .tray { display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); gap: 3px; }
+.tray.tray-stacks { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .tray button, .redirect button, .decision-buttons button {
   border: 1px solid #806b4b; min-height: 44px; padding: 0; background: #151d19; color: var(--text);
 }
 .tray button { position: relative; overflow: hidden; touch-action: none; user-select: none; }
+.tray.tray-stacks button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 2px; min-height: 62px; }
 .tray button img { pointer-events: none; width: 100%; height: 42px; object-fit: contain; scale: 1.22; }
+.tray.tray-stacks button img { height: 34px; scale: 1.05; }
 .tray button span { pointer-events: none; position: absolute; right: 3px; bottom: 2px; font-size: 11px; color: #edd8af; }
+.tray.tray-stacks button .stack-count { position: absolute; top: 2px; right: 4px; bottom: auto; font-size: 11px; color: var(--gold); font-weight: 600; }
+.tray.tray-stacks button .stack-name { position: static; font-size: 12px; color: var(--text); line-height: 1.1; }
 .tray button.placed img { opacity: .42; }
 .tray button[aria-pressed="true"], .redirect button[aria-pressed="true"], .decision-buttons button[aria-pressed="true"] {
   border-color: var(--cyan); color: var(--cyan); background-color: #193a31;
 }
 .tray button:hover, .redirect button:hover, .decision-buttons button:hover { border-color: var(--cyan); }
-.placement-actions { display: flex; gap: 4px 9px; align-items: center; flex-wrap: wrap; margin-top: 3px; }
-.placement-actions > span { font-size: .88rem; }
+.placement-actions { display: flex; gap: 6px 10px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.placement-actions > span { font-size: .88rem; flex: 1 1 180px; }
+.pace-badge { font-size: .85rem; color: var(--cyan); border: 1px solid #35594e; background: #142721; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+.compact-action { padding: 6px 14px; min-height: 36px; font-size: .9rem; margin-left: auto; }
+.decision-section { margin-top: 8px; }
+.decision-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.bulk-decisions { display: flex; gap: 6px; }
+.safe-tag { color: #7cd8b2; font-size: .82rem; }
 .redirect { display: flex; gap: 3px; }
 .redirect button { min-width: 44px; }
-.decision-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin-top: 8px; }
+.decision-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .decision-grid > p { grid-column: 1 / -1; color: var(--muted); }
 .decision-cell { border: 1px solid var(--trace); padding: 3px; background: #121916; min-width: 0; }
 .decision-cell > div:first-child { display: flex; justify-content: space-between; gap: 3px; line-height: 1; }
@@ -442,6 +453,7 @@ button.board-cell:hover, .board-cell.selected { border-color: var(--cyan); }
   .gameplay.decision .forecast td, .gameplay.decision .forecast tbody th { padding-block: 2px; }
   .forecast-note { font-size: .7rem; }
   .tray { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; }
+  .tray.tray-stacks { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
   .decision-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); font-size: .85rem; }
   .gameplay.decision .decision-grid { flex: 1; }
   .gameplay.decision .decision-cell { display: flex; flex-direction: column; }

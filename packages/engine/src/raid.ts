@@ -487,11 +487,13 @@ export function reinforceRaid(state: RaidState, id: string, tap: RaidSosVerifica
 
 /** Snapshot the plant at the current strike depth before processing raid actions. */
 export function raidFruitFromPlant(plant: Plant, metadata: Pick<RaidFruit, 'owner' | 'bedId' | 'overnight' | 'hazardBonus'>): RaidFruit {
+  const experiment = plant.provenance === 'experiment';
   return {
     ...metadata,
     stacks: plant.strikes.length,
-    suncoins: spendableSuncoins(plant.baseValue, plant.strikes.length, plant.goodReactions, plant.weightGrams),
+    suncoins: experiment ? 0 : spendableSuncoins(plant.baseValue, plant.strikes.length, plant.goodReactions, plant.weightGrams),
     releasedTransfers: plant.releasedTransfers,
+    ...(experiment ? { privateGarden: true } : {}),
     ...(plant.beaconCloakedUntilMs === undefined ? {} : { cloakUntil: plant.beaconCloakedUntilMs }),
     ...(plant.terminal === undefined ? {} : { terminal: plant.terminal }),
   };

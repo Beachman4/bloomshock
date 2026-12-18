@@ -444,16 +444,26 @@ export async function raidTargets(deps: AppDeps, actor: AccountsRow) {
   }));
 }
 
+const npcWeeklyNemeses = [
+  '[NPC] Baroness Mara',
+  '[NPC] Lord Thornwick',
+  '[NPC] Lady Nightshade',
+  '[NPC] Curator Vane',
+] as const;
+
 async function weeklyNemesis(tx: Reader, deps: AppDeps, actor: AccountsRow) {
-  if (actor.row_id === null) return null;
   const now = deps.clock.now();
   const week = Math.floor(utcDay(now) / 7);
   const seed = createHmac('sha256', deps.config.serverSecret).update(JSON.stringify(['raid-nemesis', actor.id, week])).digest('hex');
   const random = new SplitMix64(BigInt('0x' + seed)).nextDouble;
-  const { attacker, result } = await beaconCandidates(tx, actor, targetPivot(random()), now, false);
-  const pool = Object.fromEntries([[actor.id, attacker], ...result.map(({ row, state }) => [row.id, state] as const)]);
-  const id = drawRaidNemesis(pool, actor.id, now, random);
-  return id ? { handle: await publicHandle(tx, id, actor.id), week } : null;
+  if (actor.row_id !== null) {
+    const { attacker, result } = await beaconCandidates(tx, actor, targetPivot(random()), now, false);
+    const pool = Object.fromEntries([[actor.id, attacker], ...result.map(({ row, state }) => [row.id, state] as const)]);
+    const id = drawRaidNemesis(pool, actor.id, now, random);
+    if (id) return { handle: await publicHandle(tx, id, actor.id), week, npc: false };
+  }
+  const index = Math.floor(random() * npcWeeklyNemeses.length) % npcWeeklyNemeses.length;
+  return { handle: npcWeeklyNemeses[index]!, week, npc: true };
 }
 
 export async function raidInbox(deps: AppDeps, actor: AccountsRow) {
@@ -723,7 +733,16 @@ export async function tapSos(deps: AppDeps, token: string, tap: Tap, arm = false
         event: 'web_reinforce_tap', properties: { verified: true },
       });
     }
-    return { ...await sosPageView(tx, deps, token), verified: true, ...(guard ? { guard } : {}) };
+    const info = await sosPageView(tx, deps, token);
+    return {
+      ...info,
+      page: info.state,
+      serverNowMs: now,
+      expiresAtMs: info.expiresAtMs ?? now,
+      verified: true,
+      ...(guard ? { guard, guardArmed: true } : {}),
+      ...(info.state === 'raided' ? { revengeAssist: true } : {}),
+    };
   });
 }
 

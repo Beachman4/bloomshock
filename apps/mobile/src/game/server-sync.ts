@@ -181,6 +181,22 @@ export function decodeMe(value: unknown) {
   const balances = object(data.balances);
   const quiet = object(data.quietHours);
   const activity = record(data.activity);
+  const dailyContractsRaw = record(data.dailyContracts);
+  const raidRaw = record(data.raid);
+  const dailyContracts = dailyContractsRaw ? {
+    windowStartsAtMs: nonnegative(dailyContractsRaw.windowStartsAtMs),
+    windowEndsAtMs: nonnegative(dailyContractsRaw.windowEndsAtMs),
+    harvests: nonnegative(dailyContractsRaw.harvests),
+    target: nonnegative(dailyContractsRaw.target),
+    reward: nonnegative(dailyContractsRaw.reward),
+    completed: boolean(dailyContractsRaw.completed),
+    completedToday: nonnegative(dailyContractsRaw.completedToday),
+    totalToday: nonnegative(dailyContractsRaw.totalToday),
+  } : null;
+  const raid = raidRaw ? {
+    charges: raidRaw.charges == null ? 0 : nonnegative(raidRaw.charges),
+    shields: raidRaw.shields == null ? 0 : nonnegative(raidRaw.shields),
+  } : null;
   return {
     id: string(data.id), createdAtMs: nonnegative(data.createdAtMs), ftueClaimed: boolean(data.ftueClaimed),
     ...decodeCosmetics(data),
@@ -188,6 +204,15 @@ export function decodeMe(value: unknown) {
     configVersion: typeof data.configVersion === 'string' && data.configVersion.trim() ? data.configVersion
       : process.env.EXPO_PUBLIC_TELEMETRY_CONFIG_VERSION?.trim() || 'm3-v1',
     harvests: activity?.harvests == null ? null : nonnegative(activity.harvests),
+    activeDays: activity?.activeDays == null ? 1 : nonnegative(activity.activeDays),
+    contracts: activity?.contracts == null ? 0 : nonnegative(activity.contracts),
+    dailyContracts,
+    raid,
+    rowId: data.rowId == null ? null : string(data.rowId),
+    guildId: data.guildId == null ? null : string(data.guildId),
+    greenhousePassUntilMs: data.greenhousePassUntilMs == null ? null : nonnegative(data.greenhousePassUntilMs),
+    seasonPassId: data.seasonPassId == null ? null : string(data.seasonPassId),
+    unlockedBeds: Array.isArray(data.unlockedBeds) ? array(data.unlockedBeds, nonnegative) : null,
     utcOffsetMinutes: integer(data.utcOffsetMinutes ?? quiet.utcOffsetMinutes),
     ...decodeSeasonOffer(data),
     handle: data.handle == null ? null : string(data.handle), inviteCode: string(data.inviteCode), privacyEnabled: data.privacyEnabled === true,
@@ -305,6 +330,8 @@ export function sendGardenAction(api: ApiClient, snapshot: ServerSnapshot, actio
       { jarIndex: action.jarIndex, handRevision: action.handRevision, wind: action.wind, ...(action.discard ? { discard: true } : {}) });
     case 'fireStormRack': return post('/v1/garden/storm-rack/fire', { day: action.day, rackNumber: action.rackNumber,
       jarIndex: action.jarIndex, handRevision: action.handRevision, wind: action.wind });
+    case 'speedUp': return post('/v1/garden/speed-up', { plantId: action.plantId });
+    case 'unlockBeds': return post('/v1/garden/beds/unlock', {});
     case 'setLantern': return post('/v1/garden/black-lantern', { bedId: bedId(action.bed), enabled: action.enabled });
     case 'setOvernight': return post('/v1/garden/overnight-risk-hold', { bedId: bedId(action.bed), enabled: action.enabled });
     case 'setQuietHours': return post('/v1/push/quiet-hours', { startMinute: action.startMinute, durationMinutes: action.durationMinutes });

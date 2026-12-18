@@ -69,8 +69,8 @@ export interface ConservatoryCanvasProps {
   readonly breakage?: readonly Breakage[] | undefined;
   /** An earned look for the glasshouse. It has no effect on beds, odds or payouts. */
   readonly wing?: WingId | undefined;
-  /** A pet on the arch. It has no effect on any odds or payout. */
-  readonly companion?: { readonly artId: string; readonly mood: CompanionMood } | undefined;
+  /** A pet on the arch. Disabled in Ranked Contexts 1–3. */
+  readonly companion?: { readonly artId: string; readonly mood: CompanionMood; readonly perkLabel?: string } | undefined;
   readonly selectedCell?: number | null | undefined;
   readonly unlockedCells?: readonly number[] | undefined;
   readonly onCellPress?: ((cell: number) => void) | undefined;

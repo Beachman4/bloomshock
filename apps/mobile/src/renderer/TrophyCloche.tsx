@@ -5,6 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../theme';
 import { ArtCache, drawSpecimen, recordPicture, useCachedPicture, warmPicture } from './artwork';
 import { rasterSnapshot } from './bake-native';
+import { useCanvasFit } from './canvas-fit';
 import { loadArtPaths } from '../platform/art';
 import { artReactions } from './species';
 import { spriteKey } from './scene';
@@ -98,9 +99,12 @@ export const TrophyCloche = memo(function TrophyCloche({ artId, reactions, size,
   const picture = useCachedPicture(key, request, cloches);
   const emptyKey = String(lit);
   const display = picture ?? emptyCloche.get(emptyKey) ?? emptyCloche.set(emptyKey, clochePicture(lit));
+  const canvasFit = useCanvasFit(size, size);
   return <View style={{ width: size, height: size }}>
     <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Group transform={[{ scale: size / 100 }]}><Picture picture={display} /></Group>
+      <Group transform={canvasFit.transform}>
+        <Group transform={[{ scale: size / 100 }]}><Picture picture={display} /></Group>
+      </Group>
     </Canvas>
     {serial !== undefined && <Text accessibilityLabel={serialName(serial)} numberOfLines={1} maxFontSizeMultiplier={1.2}
       style={[styles.serial, serial === 1 && styles.first, { fontSize: Math.max(11, Math.min(18, size * 0.13)) }]}>

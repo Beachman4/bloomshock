@@ -56,10 +56,17 @@ const outcomes = new Set<ReplayView['outcome']>(['harvest', 'shatter', 'trap', '
 const reactions = new Set<ReactionId>(Object.keys(REACTIONS) as ReactionId[]);
 
 const sos = (v: unknown): v is SosView => record(v) && pages.has(v.page as RaidSosPage) &&
-  number(v.serverNowMs) && number(v.expiresAtMs) && optional(v.commitAtMs, number) &&
+  number(v.serverNowMs) && number(v.expiresAtMs) &&
+  (v.commitAtMs === undefined || v.commitAtMs === null || number(v.commitAtMs)) &&
   (v.page !== 'live' || number(v.commitAtMs)) &&
   optional(v.defenderName, string) && optional(v.specimenName, string) &&
   optional(v.guardArmed, boolean) && optional(v.revengeAssist, boolean);
+
+function parseSos(v: unknown): SosView | undefined {
+  if (!sos(v)) return undefined;
+  const { commitAtMs, ...rest } = v as SosView & { commitAtMs?: number | null };
+  return number(commitAtMs) ? { ...rest, commitAtMs } : rest;
+}
 
 function replay(v: unknown): ReplayView | undefined {
   if (!record(v) || !string(v.code) || !validCode(v.code) || !string(v.speciesId) || !string(v.speciesName) ||
@@ -96,15 +103,17 @@ async function request<T>(path: string, parse: (v: unknown) => T | undefined, op
   }
 }
 export const getSos = (token: string, signal: AbortSignal) =>
-  request('/v1/raid/sos/' + encodeURIComponent(token), v => sos(v) ? v : undefined, { signal });
+  request('/v1/raid/sos/' + encodeURIComponent(token), parseSos, { signal });
 export const beginSosHold = (token: string, signal: AbortSignal) =>
   request('/v1/raid/sos/tap', v => record(v) && string(v.nonce) && number(v.startedAtMs)
     ? { nonce: v.nonce, startedAtMs: v.startedAtMs } : undefined, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, phase: 'start' }), signal,
   });
 export const tapSos = (token: string, nonce: string, signal: AbortSignal) =>
-  request('/v1/raid/sos/tap', v => sos(v) && 'verified' in v && boolean(v.verified)
-    ? { ...v, verified: v.verified } : undefined, {
+  request('/v1/raid/sos/tap', v => {
+    const parsed = parseSos(v);
+    return parsed && record(v) && boolean(v.verified) ? { ...parsed, verified: v.verified } : undefined;
+  }, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, phase: 'finish', nonce }), signal,
   });
 

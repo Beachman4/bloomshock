@@ -8,7 +8,8 @@ import type { FtueStep, GardenDeps, LocalGarden, Seed } from './model';
 import { recordStrike } from '../replay/record';
 
 const HARVEST_SUNCOINS = 500;
-const RAID_SUNCOINS = 100;
+export const FTUE_RAID_SUNCOINS = 100;
+const RAID_SUNCOINS = FTUE_RAID_SUNCOINS;
 /** Heavy enough to burst the roof. The product matches the original 400 at 5 kg, so every appraisal is unchanged. */
 export const FTUE_PLANT = { baseValue: 8, weightGrams: 250_000 } as const;
 export const FTUE_SIREN_MS = 10_000;
@@ -117,6 +118,12 @@ export function tutorialRaidReveals(garden: LocalGarden) {
   const raid = garden.ftue.raid?.raids[raidId];
   const game = raid?.status === 'COMMITTED' ? raid.game : undefined;
   return Object.fromEntries(game?.cuts.map(slot => [slot, game.vines[slot]?.kind]) ?? []);
+}
+
+export function tutorialRaidOutcome(garden: LocalGarden): { trapped: boolean; cuts: number; reward: number } | undefined {
+  const raid = garden.ftue.raid?.raids[raidId];
+  if (raid?.status !== 'RESOLVED') return undefined;
+  return { trapped: Boolean(raid.replay?.trapped), cuts: raid.replay?.cuts.length ?? 0, reward: FTUE_RAID_SUNCOINS };
 }
 
 export function advanceFtue(garden: LocalGarden, now: number): LocalGarden {

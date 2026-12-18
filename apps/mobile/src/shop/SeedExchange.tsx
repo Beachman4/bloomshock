@@ -1,28 +1,30 @@
 import { BELL_JAR, bellJarPrice } from '@bloomshock/engine';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { useScreenAudio } from '../audio/useAudio';
-import { haptic } from '../platform/haptics';
-import { RewardedButton } from '../conservatory/Details';
+import { useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { useScreenAudio } from '../audio/useAudio';
+import { RewardedButton } from '../conservatory/Details';
 import type { ShopEpoch, ShopSlot } from '../game/model';
 import { gardenStore, useGarden } from '../game/native-store';
 import { decodeSeeds } from '../game/server-sync';
 import { slotKey } from '../game/shop';
-import { selectBellJar, selectFtueComplete, selectShop, selectSuncoins, serverPurchaseSeedId } from '../game/store';
+import { selectBellJar, selectFtueComplete, selectSeeds, selectShop, selectSuncoins, serverPurchaseSeedId } from '../game/store';
 import { ApiError, ApiProtocolError, ApiUnavailableError } from '../net/api';
 import { definitiveStatus } from '../net/intents';
+import { haptic } from '../platform/haptics';
 import { storage } from '../platform/native-storage';
-import { SpecimenImage, speciesArtId } from '../renderer/SpecimenImage';
 import { displayName, speciesAbility } from '../renderer/species';
-import { colors } from '../theme';
-import { Badge, Body, Button, Countdown, CurrencyGlyph, formatCountdown, Icon, Label, Notice, Screen, Title } from '../ui';
-import { stackSeeds } from './stacks';
+import { SpecimenImage, speciesArtId } from '../renderer/SpecimenImage';
+import { colors, space } from '../theme';
+import { Badge, Body, Button, Countdown, CurrencyGlyph, formatCountdown, Icon, Label, Notice, Screen, SegmentedTabs, Surface, Title } from '../ui';
 import { exchangeKey, exchangePhase, growthMinutes, matchesLiveQuote } from './exchange';
+import { stackSeeds } from './stacks';
+import { StoreFeaturedContent } from './StoreScreen';
 
 type Offer = { epoch: number; slot: ShopSlot; reservationId?: string; voucher?: boolean };
 type Retry = { offer: Offer; accountId: string; offline: boolean };
 type SlotStatus = 'Owned' | 'Sold' | 'Expired';
+type ShopPane = 'featured' | 'market' | 'jar';
 
 const seedArt = (slot: ShopSlot) => speciesArtId(slot.kind === 'flora' ? slot.speciesId : slot.kind, slot.rarity);
 
@@ -31,19 +33,25 @@ export function SeedExchange() {
   return <ScopedExchange key={scope} />;
 }
 
-/** Counts down to the real end of this stock. It never resets early or hints at scarcity. */
 function RestockChip({ stock, now }: { stock: ShopEpoch; now: number }) {
   const left = now < stock.expiresAtMs ? formatCountdown(stock.expiresAtMs, now) : undefined;
   return <View style={styles.restock} accessible accessibilityLabel={left ? 'Restocks in ' + left : 'Restocking'}>
-    <Icon name="shop" size={15} />
+    <Icon name="shop" size={14} />
     <Label style={styles.restockText}>{left ? 'Restocks ' + left : 'Restocking…'}</Label>
   </View>;
 }
 
+function slotSpecialTag(slot: ShopSlot): string | undefined {
+  if (slot.kind === 'titan') return '2×2 Titan · 5× Value';
+  if (slot.kind === 'copper_reed') return 'Redirects Lightning';
+  if (slot.kind === 'mist_fern') return 'Wets Neighbors';
+  if (slot.kind === 'canopy') return 'Shelters Downwind';
+  return undefined;
+}
+
 function ScopedExchange() {
   const sound = useScreenAudio();
-  const params = useLocalSearchParams<{ expired?: string; dropExpired?: string; bellJar?: string }>();
-  const router = useRouter();
+  const params = useLocalSearchParams<{ expired?: string; dropExpired?: string; bellJar?: string; tab?: string }>();
   const expired = params.expired === '1' || params.expired === 'true' || params.dropExpired === '1';
   const state = useGarden(value => value);
   const offline = state.mode === 'demo';
@@ -51,9 +59,10 @@ function ScopedExchange() {
   const accountId = offline ? state.demo.userId : profile?.id;
   const stock = selectShop(state);
   const reservations = selectBellJar(state);
+  const bagSeeds = selectSeeds(state) ?? [];
   const balance = selectSuncoins(state);
   const ready = selectFtueComplete(state) && (offline || state.connection === 'online');
-  const [pane, setPane] = useState<'stock' | 'jar' | null>(null);
+  const [pane, setPane] = useState<ShopPane | null>(null);
   const [message, setMessage] = useState('');
   const [retry, setRetry] = useState<Retry>();
   const [claimed, setClaimed] = useState<Record<string, SlotStatus>>({});
@@ -62,9 +71,18 @@ function ScopedExchange() {
   const previous = useRef<ShopEpoch | null>(null);
   const active = useRef<ShopEpoch | null>(null);
   const refreshAt = useRef(0);
-  const section = pane ?? (params.bellJar === '1' ? 'jar' : 'stock');
+  const section: ShopPane = pane ?? (params.bellJar === '1' ? 'jar' : params.tab === 'market' ? 'market' : 'featured');
   const now = state.nowMs;
   const canRetry = retry?.accountId === accountId && retry?.offline === offline;
+
+  const bagCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const seed of bagSeeds) {
+      const k = `${seed.speciesId}:${seed.kind}:${seed.rarity}`;
+      map.set(k, (map.get(k) ?? 0) + 1);
+    }
+    return map;
+  }, [bagSeeds]);
 
   useEffect(() => {
     if (!stock) { active.current = null; previous.current = null; return; }
@@ -107,11 +125,10 @@ function ScopedExchange() {
         const id = serverPurchaseSeedId(receipt);
         if (!id) throw new ApiProtocolError('We couldn’t confirm that seed. Try again.');
         storage.set(key, 'owned');
-        // Garden sync can already be on the new epoch when a previous slot finishes in grace.
         const inventoryKey = `inventory.receipts.v1:${accountId}`;
         let seeds: ReturnType<typeof decodeSeeds> = [];
         try { seeds = decodeSeeds(JSON.parse(storage.getString(inventoryKey) ?? '[]')); }
-        catch { /* The verified receipt can recover a corrupt device cache. */ }
+        catch { /* recover corrupt local cache */ }
         if (!seeds.some(seed => seed.id === id)) {
           const { speciesId, rarity, kind } = offer.slot;
           storage.set(inventoryKey, JSON.stringify([...seeds, { id, speciesId, rarity, kind }]));
@@ -124,7 +141,7 @@ function ScopedExchange() {
       }
       setClaimed(items => ({ ...items, [key]: 'Owned' }));
       setRetry(previous => previous?.accountId === accountId && previous.offline === offline ? undefined : previous);
-      setMessage(`${displayName(seedArt(offer.slot))} added to ${offline ? 'your offline' : 'your'} seeds.`);
+      setMessage(`${displayName(seedArt(offer.slot))} added to your Seed Tray.`);
     } catch (error) {
       const uncertain = error instanceof ApiUnavailableError || error instanceof ApiProtocolError ||
         (error instanceof ApiError && !definitiveStatus(error.status));
@@ -137,7 +154,7 @@ function ScopedExchange() {
           void gardenStore.getState().sync();
         }
       }
-      setMessage(uncertain ? 'Connection dropped. Retry this seed when you’re back. You won’t be charged twice.'
+      setMessage(uncertain ? 'Connection dropped. Retry when back online — you won’t be charged twice.'
         : error instanceof Error ? error.message : 'Couldn’t buy that seed.');
     } finally {
       locked.current = false;
@@ -145,101 +162,163 @@ function ScopedExchange() {
     }
   }
 
-  function offerRow(offer: Offer, expiredOffer: boolean, lockedPrice?: number, count?: number, rowKey?: string) {
+  function seedCard(offer: Offer, expiredOffer: boolean, count?: number, rowKey?: string) {
     const { slot, epoch } = offer;
     const growth = growthMinutes(slot);
     const status = statusOf(epoch, slot.slot) ?? (expiredOffer ? 'Expired' : undefined);
     const unaffordable = slot.price > balance;
     const art = seedArt(slot);
-    const ability = speciesAbility(art);
+    const ability = slotSpecialTag(slot) ?? speciesAbility(art);
     const accent = colors.rarity[slot.rarity];
-    return <View style={[styles.row, { borderLeftColor: accent }]} key={rowKey ? `${epoch}:${rowKey}` : `${epoch}:${slot.slot}`}>
-      <View style={styles.seed}>
-        <View style={[styles.glow, { backgroundColor: accent + '18' }]}><SpecimenImage artId={art} size={58} /></View>
-        <View style={styles.info}>
-          <Body>{displayName(art)}</Body>
-          {ability && <Body>{ability}</Body>}
-          <Body muted>{displayName(slot.rarity)} · {growth ? `Grows in ${growth} min` : 'Grows instantly'}</Body>
-          {!!count && <Badge label={`${count} per gardener`} tone={slot.rarity} />}
-        </View>
-        <Button label={status ?? <>Buy · <CurrencyGlyph kind="suncoins" /> {slot.price.toLocaleString()}</>} variant="secondary" compact
-          accessibilityLabel={status ?? `Buy ${displayName(art)} for ${slot.price.toLocaleString()} Suncoins`}
-          {...(unaffordable ? { accessibilityHint: 'Not enough Suncoins' } : {})}
-          cue={false} disabled={!!status || unaffordable || !ready || busy || state.pending || canRetry} onPress={() => void purchase(offer)} />
+    const ownedInBag = bagCounts.get(`${slot.speciesId}:${slot.kind}:${slot.rarity}`) ?? 0;
+
+    return <Surface key={rowKey ? `${epoch}:${rowKey}` : `${epoch}:${slot.slot}`}
+      tone="raised" style={[styles.marketCard, { borderTopColor: accent }]}>
+      <View style={styles.cardTop}>
+        <Badge label={displayName(slot.rarity)} tone={slot.rarity} />
+        <Body muted style={styles.bagCount}>Bag: {ownedInBag}</Body>
       </View>
-      {lockedPrice !== undefined && !offline && !status &&
-        <Button label={<>Use Guild Voucher · <CurrencyGlyph kind="suncoins" /> {bellJarPrice(lockedPrice, true).toLocaleString()}</>} variant="quiet"
-          disabled={bellJarPrice(lockedPrice, true) > balance || !ready || busy || state.pending || canRetry}
-          cue={false} onPress={() => void purchase({ ...offer, voucher: true })} />}
-    </View>;
+      <View style={[styles.glow, { backgroundColor: accent + '1C' }]}>
+        <SpecimenImage artId={art} size={64} />
+      </View>
+      <Body numberOfLines={1} style={styles.cardTitle}>{displayName(art)}</Body>
+      {ability ? <Label numberOfLines={3} style={styles.abilityTag}>{ability}</Label>
+        : <Body muted style={styles.growthCopy}>{growth ? `${growth} min growth` : 'Instant placement'}</Body>}
+      {count && count > 1 ? <Body muted style={styles.stockLine}>Stock: {count}</Body> : null}
+      <Button compact variant={status ? 'quiet' : 'secondary'}
+        label={status ?? <><CurrencyGlyph kind="suncoins" /> {slot.price.toLocaleString()}</>}
+        accessibilityLabel={status ?? `Buy ${displayName(art)} for ${slot.price.toLocaleString()} Suncoins`}
+        cue={false} disabled={!!status || unaffordable || !ready || busy || state.pending || canRetry}
+        onPress={() => void purchase(offer)} />
+    </Surface>;
   }
 
-  function stockRows(quote: ShopEpoch, expiredOffer: boolean) {
-    const stacks = stackSeeds(quote.slots, slot => !!statusOf(quote.shopEpochId, slot.slot));
-    return stacks.length ? stacks.map(({ key, slot, count }) =>
-      offerRow({ epoch: quote.shopEpochId, slot }, expiredOffer, undefined, count, key))
-      : <Body muted>{expiredOffer ? 'These seeds are gone.' : 'Sold out.'}</Body>;
+  function bellJarRow(offer: Offer, expiredOffer: boolean, lockedPrice: number) {
+    const { slot, epoch } = offer;
+    const status = statusOf(epoch, slot.slot) ?? (expiredOffer ? 'Expired' : undefined);
+    const unaffordable = slot.price > balance;
+    const art = seedArt(slot);
+    const accent = colors.rarity[slot.rarity];
+    return <Surface style={[styles.jarRow, { borderLeftColor: accent }]} key={offer.reservationId}>
+      <View style={styles.seed}>
+        <SpecimenImage artId={art} size={54} />
+        <View style={styles.info}>
+          <Body>{displayName(art)}</Body>
+          <Body muted style={styles.growthCopy}>{displayName(slot.rarity)} · Bell Jar reserve</Body>
+        </View>
+        <Button compact variant="secondary" cue={false}
+          label={status ?? <><CurrencyGlyph kind="suncoins" /> {slot.price.toLocaleString()}</>}
+          disabled={!!status || unaffordable || !ready || busy || state.pending || canRetry}
+          onPress={() => void purchase(offer)} />
+      </View>
+      {!offline && !status && (
+        <Button compact variant="quiet" cue={false}
+          label={<>Use Guild Voucher · <CurrencyGlyph kind="suncoins" /> {bellJarPrice(lockedPrice, true).toLocaleString()}</>}
+          disabled={bellJarPrice(lockedPrice, true) > balance || !ready || busy || state.pending || canRetry}
+          onPress={() => void purchase({ ...offer, voucher: true })} />
+      )}
+    </Surface>;
   }
+
+  function stockGrid(quote: ShopEpoch, expiredOffer: boolean) {
+    const rawStacks = stackSeeds(quote.slots, slot => !!statusOf(quote.shopEpochId, slot.slot));
+    const byArt = new Map<string, { key: string; slot: ShopSlot; count: number }>();
+    for (const item of rawStacks) {
+      const artKey = JSON.stringify([seedArt(item.slot), item.slot.kind, item.slot.rarity, item.slot.price]);
+      const existing = byArt.get(artKey);
+      if (existing) existing.count += item.count;
+      else byArt.set(artKey, { key: artKey, slot: item.slot, count: item.count });
+    }
+    const stacks = [...byArt.values()];
+    return stacks.length ? <View style={styles.marketGrid}>
+      {stacks.map(({ key, slot, count }) => seedCard({ epoch: quote.shopEpochId, slot }, expiredOffer, count, key))}
+    </View> : <Body muted>{expiredOffer ? 'These seeds are gone.' : 'Sold out until next restock.'}</Body>;
+  }
+
+  const jarCount = reservations?.filter(r => r.expiresAtMs > now).length ?? 0;
+  const shopTabs = [
+    { key: 'featured' as const, label: 'Featured', icon: 'gift' as const },
+    { key: 'market' as const, label: 'Seed Market', icon: 'shop' as const },
+    { key: 'jar' as const, label: jarCount > 0 ? `Bell Jar (${jarCount})` : 'Bell Jar', icon: 'jar' as const },
+  ];
 
   const peek = !offline && state.server?.restockPeek && state.server.restockPeek.startsAtMs > now ? state.server.restockPeek : undefined;
   const oldStock = previous.current?.shopEpochId !== stock?.shopEpochId && previous.current && exchangePhase(previous.current, now) === 'grace'
     ? previous.current : null;
-  return <Screen compact gutter={16}>
-    <Title>Seed Exchange</Title>
-    <Body><CurrencyGlyph kind="suncoins" /> {balance.toLocaleString()} Suncoins</Body>
-    <View style={styles.nav}>
-      <Button label="Seeds" variant={section === 'stock' ? 'secondary' : 'quiet'} onPress={() => setPane('stock')} />
-      <Button label="Bell Jar" variant={section === 'jar' ? 'secondary' : 'quiet'} onPress={() => setPane('jar')} />
-      <Button label="Store" variant="quiet" onPress={() => router.push('/store')} />
+
+  return <Screen compact gutter={14} scrollFade>
+    <View style={styles.heading}>
+      <Title style={styles.title}>Shop</Title>
+      {section === 'market' && stock && <RestockChip stock={stock} now={now} />}
     </View>
-    {expired && section !== 'jar' && <><Notice>That drop has ended.</Notice>
-      <Button label="Open Bell Jar" variant="secondary" onPress={() => setPane('jar')} />
+    <SegmentedTabs items={shopTabs} value={section} onChange={setPane} />
+
+    {expired && section !== 'jar' && <>
+      <Notice>That drop has ended — check your Bell Jar.</Notice>
+      <Button compact label="Open Bell Jar" variant="secondary" onPress={() => setPane('jar')} />
     </>}
     {message ? <Notice>{message}</Notice> : null}
     {retry && <Button label={canRetry ? 'Retry purchase' : 'Reconnect to retry'}
       disabled={!canRetry || !ready || busy || state.pending} onPress={() => { if (canRetry) void purchase(retry.offer); }} />}
-    {section === 'stock' ? <>
-      <View style={styles.heading}><Label>In stock now</Label>
-        {stock && <RestockChip stock={stock} now={now} />}
-      </View>
-      {!stock && <Body muted>Loading seeds…</Body>}
-      {stock && exchangePhase(stock, now) === 'grace' && <Body muted>New seeds are on the way. Last chance to grab these.</Body>}
-      {stock && stockRows(stock, !['current', 'grace'].includes(exchangePhase(stock, now)))}
+
+    {section === 'featured' && <StoreFeaturedContent />}
+
+    {section === 'market' && <>
+      {!stock && <Body muted>Loading Seed Market…</Body>}
+      {stock && exchangePhase(stock, now) === 'grace' && <Body muted>New seeds arriving shortly — last chance for this batch.</Body>}
+      {stock && stockGrid(stock, !['current', 'grace'].includes(exchangePhase(stock, now)))}
       {peek ? <>
-        <View style={styles.heading}><Label>Next restock</Label><RestockChip stock={{ ...peek, expiresAtMs: peek.startsAtMs }} now={now} /></View>
-        {peek.slots.map(slot => <View key={slot.slot} style={[styles.row, { borderLeftColor: colors.rarity[slot.rarity] }]}>
-          <View style={styles.seed}>
-            <SpecimenImage artId={seedArt(slot)} size={42} />
-            <View style={styles.info}><Body>{displayName(seedArt(slot))}</Body><Body muted>{displayName(slot.rarity)}</Body></View>
-            <Body><CurrencyGlyph kind="suncoins" /> {slot.price.toLocaleString()}</Body>
-          </View>
-        </View>)}
+        <View style={styles.heading}><Label>Next Restock Preview</Label><RestockChip stock={{ ...peek, expiresAtMs: peek.startsAtMs }} now={now} /></View>
+        <View style={styles.marketGrid}>
+          {peek.slots.map(slot => <Surface key={slot.slot} style={[styles.marketCard, { borderTopColor: colors.rarity[slot.rarity] }]}>
+            <SpecimenImage artId={seedArt(slot)} size={46} />
+            <Body numberOfLines={1} style={styles.cardTitle}>{displayName(seedArt(slot))}</Body>
+            <Body muted style={styles.growthCopy}><CurrencyGlyph kind="suncoins" /> {slot.price.toLocaleString()}</Body>
+          </Surface>)}
+        </View>
       </> : stock && <RewardedButton placement="restock_peek" />}
-      {oldStock && <><Label>Last chance</Label>
+      {oldStock && <><Label>Last Chance</Label>
         <Countdown endsAtMs={oldStock.expiresAtMs + BELL_JAR.graceSeconds * 1_000} nowMs={now} />
-        {stockRows(oldStock, false)}</>}
-    </> : <>
-      <Label>Saved for you</Label>
-      <Body muted>Free: {BELL_JAR.free.slots} seed for {BELL_JAR.free.expiryHours} hours. Greenhouse Pass: {BELL_JAR.pass.slots} seeds for {BELL_JAR.pass.expiryHours} hours.</Body>
-      <Body muted>Missed a Mythic or Prismatic seed? Find it here at {BELL_JAR.pricePercent / 100}× its original price, or {(BELL_JAR.voucherPricePercent / 100).toFixed(1)}× with a Guild Voucher.</Body>
-      {!reservations?.length && <Body>{reservations === null ? 'Checking your jar…' : 'Your Bell Jar is empty.'}</Body>}
-      {reservations?.map(slot => <View key={slot.reservationId}>
+        {stockGrid(oldStock, false)}</>}
+      {offline && <Body muted style={styles.growthCopy}>Spending offline Suncoins. Connect for live stock.</Body>}
+    </>}
+
+    {section === 'jar' && <>
+      <Label>Bell Jar Catch-Up</Label>
+      <Body muted style={styles.growthCopy}>
+        Missed a Mythic or Prismatic seed? Free holds {BELL_JAR.free.slots} seed for {BELL_JAR.free.expiryHours}h; Greenhouse Pass holds {BELL_JAR.pass.slots} for {BELL_JAR.pass.expiryHours}h ({BELL_JAR.pricePercent / 100}× price, or {(BELL_JAR.voucherPricePercent / 100).toFixed(1)}× with a Guild Voucher).
+      </Body>
+      {!reservations?.length && <Notice>{reservations === null ? 'Checking your Bell Jar…' : 'Your Bell Jar is empty. Rare missed drops will appear here automatically.'}</Notice>}
+      {reservations?.map(slot => <View key={slot.reservationId} style={styles.jarWrap}>
         <Countdown endsAtMs={slot.expiresAtMs} nowMs={now} label="Seed saved for" />
-        {offerRow({ epoch: slot.shopEpochId, slot, reservationId: slot.reservationId }, slot.expiresAtMs <= now, slot.lockedBasePrice)}
+        {bellJarRow({ epoch: slot.shopEpochId, slot, reservationId: slot.reservationId }, slot.expiresAtMs <= now, slot.lockedBasePrice)}
       </View>)}
     </>}
-    {offline && <Body muted>You’re spending offline Suncoins. Connect to make real-money purchases.</Body>}
   </Screen>;
 }
 
 const styles = StyleSheet.create({
-  nav: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  heading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  restock: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 30, paddingHorizontal: 10, borderRadius: 15,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.brass, backgroundColor: colors.deep },
-  restockText: { color: colors.gold, letterSpacing: 0.4, textTransform: 'none' },
-  row: { backgroundColor: colors.panel, borderColor: colors.trace, borderWidth: StyleSheet.hairlineWidth, borderLeftWidth: 3, borderRadius: 8, padding: 8, gap: 6 },
-  seed: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  info: { flex: 1, minWidth: 0, alignItems: 'flex-start', gap: 3 },
-  glow: { borderRadius: 29 },
+  heading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.xs },
+  title: { fontSize: 32 },
+  restock: {
+    flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 28, paddingHorizontal: 10, borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.brass, backgroundColor: colors.deep,
+  },
+  restockText: { color: colors.gold, letterSpacing: 0.4, textTransform: 'none', fontSize: 12 },
+  marketGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  marketCard: {
+    width: '48.5%', padding: 10, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, borderTopWidth: 2.5,
+    borderColor: colors.trace, alignItems: 'center', gap: 5,
+  },
+  cardTop: { width: '100%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  bagCount: { fontSize: 12 },
+  glow: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center' },
+  cardTitle: { fontSize: 15, textAlign: 'center' },
+  abilityTag: { fontSize: 10.5, lineHeight: 13.5, color: colors.gold, textAlign: 'center', letterSpacing: 0.3, minHeight: 28 },
+  growthCopy: { fontSize: 13, lineHeight: 18 },
+  stockLine: { fontSize: 11 },
+  jarWrap: { gap: 4 },
+  jarRow: { borderWidth: StyleSheet.hairlineWidth, borderLeftWidth: 3, borderColor: colors.trace, borderRadius: 8, padding: 10, gap: 6 },
+  seed: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  info: { flex: 1, minWidth: 0, gap: 2 },
 });

@@ -6,6 +6,17 @@ import { storage } from '../platform/native-storage';
 import { publicInviter } from './routes';
 
 const destinationKey = 'tutorial.pending-destination';
+const webHandoffKey = 'tutorial.web-handoff-source';
+
+export function saveWebHandoffSource(source: string) {
+  storage.set(webHandoffKey, source);
+}
+
+export function consumeWebHandoffSource(): string | undefined {
+  const source = storage.getString(webHandoffKey);
+  if (source) storage.delete(webHandoffKey);
+  return source;
+}
 
 export function saveTutorialDestination(href: Href) {
   if (href !== '/') storage.set(destinationKey, JSON.stringify(href));
@@ -40,7 +51,12 @@ export function TutorialGate({ children }: { children: ReactNode }) {
       navigated = true;
       if (pathname !== '/') {
         const inviter = pathname.startsWith('/invite/') ? publicInviter(params.code) : undefined;
-        if (inviter) setInviter(inviter);
+        if (inviter) {
+          setInviter(inviter);
+          saveWebHandoffSource('invite');
+        } else {
+          saveWebHandoffSource(pathname);
+        }
         const { code: _code, day: _day, token: _token, id: _id, ...query } = params;
         if (!pathname.startsWith('/invite/')) saveTutorialDestination({ pathname, params: query } as Href);
       }

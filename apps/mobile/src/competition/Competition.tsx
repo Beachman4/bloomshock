@@ -40,6 +40,15 @@ function useCompetitionStatus<T>(key: readonly unknown[], query: (signal: AbortS
   };
 }
 
+function relativeUnlock(unlocksAtMs: number, now: number) {
+  const diffMs = Math.max(0, unlocksAtMs - now);
+  const days = Math.ceil(diffMs / 86_400_000);
+  if (days >= 2) return `Unlocks in ${days} days`;
+  const hours = Math.ceil(diffMs / 3_600_000);
+  if (hours >= 2) return `Unlocks in ${hours} hours`;
+  const minutes = Math.max(1, Math.ceil(diffMs / 60_000));
+  return `Unlocks in ${minutes}m`;
+}
 function useCompetitionTime() {
   const [now, setNow] = useState(() => serverClock.now());
   useEffect(() => {
@@ -131,7 +140,7 @@ function ChampionshipOverview({ start, starting, submission }: {
       {failure && <Body muted>{failure.message}</Body>}
       {loading && !current && <Body muted>Checking the Championship…</Body>}
       {needsTutorial && <Notice>Finish the garden tutorial to enter the Championship.</Notice>}
-      {current && !current.unlocked && <Notice>Ranked unlocks {new Date(current.unlocksAtMs).toLocaleString()}.</Notice>}
+      {current && !current.unlocked && <Notice>Ranked {relativeUnlock(current.unlocksAtMs, now).toLowerCase()}.</Notice>}
       {current?.unlocked && !current.remainingAttempts && <Notice>No ranked runs left. You get more when the timer runs out.</Notice>}
       <SavedSubmission submission={submission} />
       {current?.next && !submission.pending && <StartRanked round={{ ...current.next, day: current.day }}

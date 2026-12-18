@@ -1,10 +1,10 @@
-import { DAILY_STORM } from '@bloomshock/engine';
+import { BELL_JAR, DAILY_STORM } from '@bloomshock/engine';
 import type { StringStorage } from '../platform/storage';
 
 export const gardenTourStops = [
-  { tab: 'shop', title: 'Seed Shop', description: 'Restock seeds between storms' },
-  { tab: 'daily-storm', title: 'Daily Storm', description: `Take on today’s ${DAILY_STORM.rows}×${DAILY_STORM.columns} board` },
-  { tab: 'hatchery', title: 'Hatchery', description: 'Hatch rare storm pets' },
+  { tab: 'shop', title: 'Shop', description: `Claim your Daily Free Gift, browse the Seed Market, and check Season Pass tiers here. Seed stock refreshes every ${BELL_JAR.shopMinutes} minutes.` },
+  { tab: 'daily-storm', title: 'Play', description: `Compete in the ${DAILY_STORM.totalSeconds}-second Daily Storm, draft Brass Instruments in The Gauntlet, or raid rivals.` },
+  { tab: 'hatchery', title: 'Hatchery', description: 'Use your Welcome Hatch Ticket to hatch storm companions with Personal Conservatory perks.' },
 ] as const;
 
 type TourState = 0 | 1 | 2 | 'done' | undefined;

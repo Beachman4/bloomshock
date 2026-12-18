@@ -47,7 +47,8 @@ class Query {
     return entries(this.table, value).map(([column, field]) => {
       const name = quote(column);
       if (field === null && operator === '=') return name + ' IS NULL';
-      return name + ' ' + operator + ' ' + this.value(column, field);
+      const collate = operator !== '=' && definition(this.table).columns[column]?.type === 's' ? ' COLLATE "C"' : '';
+      return name + collate + ' ' + operator + ' ' + this.value(column, field);
     });
   }
 }

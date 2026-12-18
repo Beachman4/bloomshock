@@ -16,6 +16,10 @@ class BloomshockDeviceModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("BloomshockDevice")
 
+    Function("resourceDensity") {
+      appContext.reactContext?.resources?.displayMetrics?.density?.toDouble() ?: 0.0
+    }
+
     AsyncFunction("readInstallReferrer") { promise: Promise ->
       val context = appContext.reactContext
       if (context == null) {

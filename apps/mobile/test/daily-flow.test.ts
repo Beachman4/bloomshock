@@ -1,7 +1,7 @@
 import { advanceDailyStorm, dailyStormClientView, dailyStormPar, dailyStormPhase, dailyStormEmoji, dailyStormThreats, decideDailyStorm, resolveStorm, utcDay } from '@bloomshock/engine';
 import { describe, expect, it } from 'vitest';
 import { confirmedDailyShare, dailyShareCard, runOutcome, stormOutcome } from '../src/daily/controller';
-import { beginPracticePlacement, decisionMs, nextTrayPiece, orderTray, effectiveThreats, forecastThreats, forecastThreatSteps, placementMs, placePractice, putPiece, restorePractice, revealPractice, scorePractice, skipEmptyPractice, stormMs, stormTiming, tray } from '../src/daily/controller';
+import { bedDecisionPreviews, beginPracticePlacement, decisionMs, finishPracticeResolution, nextTrayPiece, orderTray, effectiveThreats, forecastThreats, forecastThreatSteps, placementMs, placePractice, putPiece, restorePractice, revealPractice, scorePractice, skipEmptyPractice, startPracticeStorm, stormMs, stormTiming, tray, trayStacks, triggerPracticeStorm } from '../src/daily/controller';
 
 const start = 1_800_000_000_000;
 const day = utcDay(start) - 1;
@@ -143,5 +143,47 @@ describe('Daily Storm controller', () => {
     for (const bad of [card(1, 0), card(1, 1_000, 'practice'), card(1, 1_000, 'a/b')]) expect(bad).toBeNull();
     expect(scorePractice(finished).share).toBeNull();
     expect(result.percentile).toBeNull();
+  });
+
+  it('groups tray pieces into five stacks and steps untimed practice turn-by-turn', () => {
+    const stacks = trayStacks(new Set(['flora-1', 'titan-1']));
+    expect(stacks.map(stack => [stack.kind, stack.remaining, stack.total])).toEqual([
+      ['flora', 7, 8], ['titan', 0, 1], ['canopy', 2, 2], ['mist_fern', 2, 2], ['copper_reed', 2, 2],
+    ]);
+    let attempt = placePractice(create(), putPiece([], 'flora-1', 0, 'N'), start);
+    expect(dailyStormPhase(attempt, attempt.updatedAtMs)).toBe('placement');
+    attempt = startPracticeStorm(attempt);
+    expect(dailyStormPhase(attempt, attempt.updatedAtMs)).toBe('decision');
+    const preview = bedDecisionPreviews(attempt.board, attempt.forecast[0]!).get(0)!;
+    expect(preview.currentAppraisal).toBeGreaterThan(0);
+    expect(preview.nextAppraisal).toBeGreaterThanOrEqual(preview.currentAppraisal);
+    for (let index = 0; index < 5; index++) {
+      expect(dailyStormPhase(attempt, attempt.updatedAtMs)).toBe('decision');
+      attempt = triggerPracticeStorm(attempt);
+      expect(dailyStormPhase(attempt, attempt.updatedAtMs)).toBe('resolution');
+      attempt = finishPracticeResolution(attempt);
+    }
+    expect(dailyStormPhase(attempt, attempt.updatedAtMs)).toBe('complete');
+    expect(attempt.finishedAtMs).toBeDefined();
+    expect(scorePractice(attempt).score).toBeGreaterThan(0);
+  });
+
+  it('skips empty untimed practice even when wall-clock time is still inside the original placement window', () => {
+    let attempt = placePractice(create(), putPiece([], 'flora-1', 0, 'N'), start + 1_000);
+    attempt = startPracticeStorm(attempt);
+    attempt = decideDailyStorm(attempt, 0, 'harvest', attempt.updatedAtMs);
+    attempt = triggerPracticeStorm(attempt);
+    expect(attempt.storms[0]?.harvested).toEqual([0]);
+    const skipped = skipEmptyPractice(attempt, start + 5_000);
+    expect(skipped.finishedAtMs).toBeDefined();
+    expect(dailyStormPhase(skipped, skipped.updatedAtMs)).toBe('complete');
+  });
+
+  it('advances a restored submitted practice attempt cleanly into Storm 1 decision', () => {
+    const attempt = placePractice(create(), putPiece([], 'flora-1', 0, 'N'), start + 5);
+    const restored = restorePractice(JSON.stringify(attempt), start + 10)!;
+    expect(dailyStormPhase(restored, restored.updatedAtMs)).toBe('submitted');
+    const started = startPracticeStorm(restored);
+    expect(dailyStormPhase(started, started.updatedAtMs)).toBe('decision');
   });
 });

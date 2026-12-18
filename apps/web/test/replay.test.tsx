@@ -3,6 +3,7 @@ import './setup';
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { canonicalArtIdV1, SPECIES_ART_V1, type Rarity } from '@bloomshock/engine';
 import { validateAnonymousWebEvent } from '@bloomshock/telemetry';
 import { App } from '../src/app';
 import { art, specimenArt } from '../src/art';
@@ -54,24 +55,15 @@ it('shows portrait media, honest rank and reactions, then falls back if loading 
   ]);
 });
 
-it('cycles neutral species IDs through all flora of the matching metadata rarity', () => {
-  const assets = import.meta.glob<string>('../../../packages/art-pipeline/assets/svg/flora/*.svg', {
-    eager: true, query: '?raw', import: 'default',
-  });
-  const byRarity = new Map<string, Set<string>>();
-  for (const [path, source] of Object.entries(assets)) {
-    const { rarity } = JSON.parse(source.match(/<metadata>(.+?)<\/metadata>/)![1]!) as { rarity: string };
-    const url = art(path.split('/').at(-1)!.replace(/\.svg$/, ''))!;
-    const urls = byRarity.get(rarity) ?? new Set<string>();
-    urls.add(url);
-    byRarity.set(rarity, urls);
-  }
-  expect(byRarity.size).toBe(5);
-  for (const [rarity, urls] of byRarity) {
+it('matches engine canonicalArtIdV1 for numbered species IDs and special Titan IDs', () => {
+  for (const [rarity, roster] of Object.entries(SPECIES_ART_V1) as [Rarity, readonly string[]][]) {
     const id = (n: number) => 'sp_' + rarity + '_' + String(n).padStart(2, '0');
-    expect(new Set(Array.from({ length: urls.size }, (_, i) => specimenArt(id(i + 1))))).toEqual(urls);
-    expect(specimenArt(id(urls.size + 1))).toBe(specimenArt(id(1)));
+    for (let i = 1; i <= roster.length + 1; i++) {
+      expect(specimenArt(id(i))).toBe(art(canonicalArtIdV1(id(i), rarity)));
+    }
   }
+  expect(specimenArt('ftue_starfruit')).toBe(art('starfruit_titan'));
+  expect(specimenArt('titan')).toBe(art('starfruit_titan'));
   expect(specimenArt('sp_unknown_01')).toBe(art('stormvein_orchid'));
   expect(specimenArt('sp_rare_00')).toBe(art('stormvein_orchid'));
   expect(specimenArt('pearlstorm')).toBe(art('pearlstorm'));

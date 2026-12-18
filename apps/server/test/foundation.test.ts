@@ -56,7 +56,7 @@ describe.each(['memory', 'pglite'] as const)('%s foundation routes', store => {
     });
     expect((await harness.authed(guest, claimRoute)).statusCode).toBe(200);
     expect((await harness.authed(guest, meRoute)).json()).toMatchObject({
-      balances: { suncoins: 600 }, unlockedBeds: [1, 2, 3, 4], ftueClaimed: true, activity: { harvests: 0 },
+      balances: { suncoins: 600, hatchTickets: 1 }, unlockedBeds: [1, 2, 3, 4], ftueClaimed: true, activity: { harvests: 0 },
     });
     await harness.store.read(async reader => {
       const { accountId } = guest;

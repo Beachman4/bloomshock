@@ -96,12 +96,15 @@ it.each([
 it('offers full placement practice in one click on the same archived seed', async () => {
   await setup(() => json(200, { ...friend, score: 200 }));
   click('Start practice');
-  expect(timer()).toBe('30s');
+  expect(screen.getByText('Your pace')).toBeTruthy();
   expect(screen.getByRole('region', { name: 'Placement controls' })).toBeTruthy();
   expectForecast(friend.seed);
-  tick(30_000);
-  expect(timer()).toBe('8s');
-  tick(60_000);
+  click('Bed 1, empty');
+  click('Start storms');
+  for (let round = 1; round <= 5; round++) {
+    fireEvent.click(screen.getByRole('button', { name: new RegExp('^Run Storm ' + round) }));
+    tick(2_200);
+  }
   expect(screen.getByText('Storm #38 complete')).toBeTruthy();
   expect(screen.queryByText(/You .*Kira/)).toBeNull();
 });

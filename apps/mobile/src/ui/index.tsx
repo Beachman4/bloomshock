@@ -21,7 +21,7 @@ export const TabSceneContext = createContext(false);
 
 // Keep the Android gesture area clear when the reported bottom inset is zero.
 export function navigationBottomInset(bottom: number) {
-  return Platform.OS === 'android' ? Math.max(bottom, 24) : bottom;
+  return Platform.OS === 'android' ? Math.max(bottom, 32) : bottom;
 }
 
 export const Screen = memo(function Screen({ children, scroll = true, gutter = space.lg, compact = false, onBack, onClose,
@@ -45,7 +45,7 @@ export const Screen = memo(function Screen({ children, scroll = true, gutter = s
     {children}
   </>;
   return (
-    <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']} onLayout={showFirstFrame}>
+    <SafeAreaView style={styles.screen} edges={inTabs ? ['left', 'right'] : ['top', 'left', 'right']} onLayout={showFirstFrame}>
       <SurfaceBackdrop tone="screen" />
       {pinnedHeader != null && <View style={[styles.pinnedHeader, { paddingHorizontal: gutter }]}>{pinnedHeader}</View>}
       {scroll
@@ -77,7 +77,8 @@ const ScreenHeader = memo(function ScreenHeader({ compact, onBack, onClose }: {
   compact: boolean; onBack: (() => void) | undefined; onClose: (() => void) | undefined;
 }) {
   const offline = useGarden(selectOffline);
-  if (!onBack && !onClose) return offline ? <OfflineLabel compact={compact} /> : null;
+  const inTabs = useContext(TabSceneContext);
+  if (!onBack && !onClose) return offline && !inTabs ? <OfflineLabel compact={compact} /> : null;
   return <View style={styles.screenHeader}>
     {onBack && <IconButton name="back" label="Back" onPress={onBack} />}
     {offline && <View style={styles.screenStatus}><OfflineLabel compact={compact} /></View>}

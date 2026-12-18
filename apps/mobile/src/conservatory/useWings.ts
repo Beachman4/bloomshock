@@ -12,7 +12,12 @@ export function useWings(account: string): WingProgress {
   const cached = useProgress(accounts => accounts[account]);
   const progress = useMemo(() => cached ?? readWings(storage, account), [cached, account]);
   const { activeWing } = useProfileCosmetics(account);
-  return activeWing ? { ...progress, chosen: activeWing } : progress;
+  if (activeWing === undefined) return progress;
+  if (activeWing === null) {
+    const { chosen: _ignored, ...withoutChosen } = progress;
+    return withoutChosen;
+  }
+  return { ...progress, chosen: activeWing };
 }
 
 export function recordWingMilestone(account: string, milestone: WingMilestone) {

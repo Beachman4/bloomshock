@@ -66,7 +66,7 @@ const config: ExpoConfig = {
   },
   ios: {
     bundleIdentifier: identifier,
-    buildNumber: '10',
+    buildNumber: '11',
     associatedDomains: [`applinks:${host}`],
     infoPlist: {
       NSPhotoLibraryAddUsageDescription: 'Save Bloomshock share cards to your Photos.',

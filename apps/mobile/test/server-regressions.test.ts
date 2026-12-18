@@ -365,7 +365,7 @@ describe('mobile against the Fastify memory server', () => {
       expect(fresh.c).toBe(receipt.c);
       expect(freshAlternate.c).toBe(receipt.c);
       expect(alternate.c).toBe(before.c);
-      expect(store.getState().server?.profile.balances.hatchTickets).toBe(0);
+      expect(store.getState().server?.profile.balances.hatchTickets).toBe(1);
     } finally { await f.h.close(); }
   });
 

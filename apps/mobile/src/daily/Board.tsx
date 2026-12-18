@@ -1,7 +1,7 @@
-import { isFlora, pieceCell, type Board, type StormEvent, type Weather, type Wind } from '@bloomshock/engine';
+import { isFlora, pieceCell, type Board, type ReactionId, type StormEvent, type Weather, type Wind } from '@bloomshock/engine';
 import { Asset } from 'expo-asset';
 import { useMemo } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { strikeFeedback } from '../conservatory/view';
@@ -10,12 +10,11 @@ import { ConservatoryCanvas, useWarmAtlas, type CanvasDropPoint, type Conservato
 import { useArchitectureImage } from '../renderer/board-image';
 import { conservatoryFallback, dailyBedImage, dailySpecimenImages } from '../renderer/daily-art';
 import type { AtlasFrame } from '../renderer/types';
-import { displayName } from '../renderer/species';
 import { boardScene, spriteKey } from '../renderer/scene';
 import { colors, space } from '../theme';
-import { Label, SurfaceBackdrop } from '../ui';
+import { Body, Label, SurfaceBackdrop } from '../ui';
 import { windNames } from '../ui/weather';
-import { orderTray, tray } from './controller';
+import { pieceInfo, tray, trayStacks, type TrayStack } from './controller';
 
 export { weatherNames, windNames } from '../ui/weather';
 const windArrows: Record<Wind, string> = { N: '↑', E: '→', S: '↓', W: '←' };
@@ -34,7 +33,10 @@ export function StormBoard({ board, width, height, selected, onCell, onDrop, dro
   wind?: Wind | undefined; events?: readonly StormEvent[] | undefined;
   resolutionId?: string | undefined;
   harvested?: readonly number[] | undefined;
-  risks?: readonly { cell: number; shatterPercent: number; interceptPercent: number }[] | undefined;
+  risks?: readonly {
+    cell: number; shatterPercent: number; interceptPercent: number;
+    reaction?: { id: ReactionId | null; class: 'good' | 'neutral' | 'bad' };
+  }[] | undefined;
   decisions?: Readonly<Partial<Record<number, string>>> | undefined;
 }) {
   const reducedMotion = useReducedMotion();
@@ -64,13 +66,19 @@ export function StormBoard({ board, width, height, selected, onCell, onDrop, dro
   const marks = useMemo(() => {
     if (!risks) return [];
     const odds = new Map(risks.map(risk => [risk.cell, risk]));
-    return occupants.filter(piece => !piece.supportKind).map(({ cellId }) => ({
-      cell: cellId, percent: odds.get(cellId)?.shatterPercent ?? 0, intercept: odds.get(cellId)?.interceptPercent ?? 0,
-      decision: decisions?.[cellId],
-    }));
+    return occupants.filter(piece => !piece.supportKind).map(({ cellId }) => {
+      const entry = odds.get(cellId);
+      return {
+        cell: cellId,
+        percent: entry?.shatterPercent ?? 0,
+        intercept: entry?.interceptPercent ?? 0,
+        reactionClass: entry?.reaction?.class ?? 'neutral',
+        decision: decisions?.[cellId],
+      };
+    });
   }, [risks, decisions, occupants]);
-  const cellLabels = useMemo(() => Object.fromEntries(marks.map(({ cell, percent, intercept, decision }) =>
-    [cell, `Bed ${cell + 1}, ${percent}% shatter risk${intercept ? `, ${intercept}% chance your shell takes the hit` : ''}${decision ? ', ' + decision : ''}`])), [marks]);
+  const cellLabels = useMemo(() => Object.fromEntries(marks.map(({ cell, percent, intercept, reactionClass, decision }) =>
+    [cell, `Bed ${cell + 1}, ${percent}% shatter risk${reactionClass === 'good' ? ', good reaction' : reactionClass === 'bad' ? ', bad reaction' : ''}${intercept ? `, ${intercept}% chance your shell takes the hit` : ''}${decision ? ', ' + decision : ''}`])), [marks]);
   return <View style={styles.board}>
     <View style={{ width, height }}>
       <ConservatoryCanvas boardSize="3x4" width={width} height={height} occupants={occupants}
@@ -81,11 +89,23 @@ export function StormBoard({ board, width, height, selected, onCell, onDrop, dro
         {...(onCell ? { onCellPress: onCell } : {})} {...(onDrop ? { onCellDrop: onDrop } : {})}
         {...(sceneEvents ? { strikeEvents: sceneEvents } : {})} />
       <View style={StyleSheet.absoluteFill} pointerEvents="none" importantForAccessibility="no-hide-descendants">
-        {marks.map(({ cell, percent, intercept, decision }) => {
+        {marks.map(({ cell, percent, intercept, reactionClass, decision }) => {
           const rect = layout.hitRects[cell];
           if (!rect) return null;
-          return <Label key={cell} style={[styles.risk, { top: rect.y + rect.height - 23, left: rect.x + 4 }]}>
-            {percent}%{intercept ? ` · Shell ${intercept}%` : ''}{decision ? (decision === 'hold' ? ' H' : ' ✓') : ''}
+          if (percent === 0 && intercept === 0 && reactionClass === 'neutral' && !decision) return null;
+          const parts: string[] = [];
+          if (reactionClass === 'good') parts.push('×1.5');
+          else if (reactionClass === 'bad') parts.push('!');
+          if (percent > 0) parts.push(`${percent}%`);
+          else if (intercept > 0) parts.push('Shell');
+          if (decision) parts.push(decision === 'hold' ? 'H' : '✓');
+          const toneStyle = percent > 35 || reactionClass === 'bad' ? styles.riskDanger
+            : percent > 0 ? styles.riskWarn
+            : reactionClass === 'good' ? styles.riskGood
+            : decision === 'harvest' ? styles.riskHarvest
+            : styles.riskSafe;
+          return <Label key={cell} style={[styles.risk, toneStyle, { top: rect.y + rect.height - 23, left: rect.x + 4 }]}>
+            {parts.join(' · ')}
           </Label>;
         })}
         {board.pieces.flatMap(piece => {
@@ -101,29 +121,31 @@ export function StormBoard({ board, width, height, selected, onCell, onDrop, dro
   </View>;
 }
 
-function TrayPiece({ item, placed, selected, onSelect, onDrop }: {
-  item: (typeof tray)[number]; placed: boolean; selected: boolean; onSelect: () => void;
+function TrayStackCard({ stack, selected, onSelect, onDrop }: {
+  stack: TrayStack; selected: boolean; onSelect: () => void;
   onDrop: (id: string, point: CanvasDropPoint) => void;
 }) {
   const x = useSharedValue(0);
   const y = useSharedValue(0);
-  const artId = pieceArt(item.kind, item.id);
-  const name = displayName(artId);
-  const shortName = name.length > 12 ? name.split(' ').at(-1) : name;
-  const pan = Gesture.Pan().enabled(!placed).activeOffsetY([-8, 8])
+  const artId = pieceArt(stack.kind, stack.sampleId);
+  const info = pieceInfo[stack.kind];
+  const empty = stack.remaining === 0;
+  const pan = Gesture.Pan().enabled(!empty).activeOffsetY([-8, 8])
     .onChange(event => { x.value = event.translationX; y.value = event.translationY; })
-    .onEnd(event => { runOnJS(onDrop)(item.id, { x: event.absoluteX, y: event.absoluteY }); })
+    .onEnd(event => { if (stack.nextId) runOnJS(onDrop)(stack.nextId, { x: event.absoluteX, y: event.absoluteY }); })
     .onFinalize(() => { x.value = withTiming(0); y.value = withTiming(0); });
   const motion = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }, { translateY: y.value }] }));
   return <GestureDetector gesture={pan}>
-    <Animated.View style={motion}>
-      <Pressable accessibilityRole="button" accessibilityState={{ selected }}
-        accessibilityLabel={name + (placed ? ', placed' : '')}
-        onPress={onSelect} style={[styles.piece, selected && styles.selected, placed && styles.placed]}>
+    <Animated.View style={[motion, styles.stackFlex]}>
+      <Pressable accessibilityRole="button" accessibilityState={{ selected, disabled: empty }}
+        accessibilityLabel={`${info.label}, ${stack.remaining} left. ${info.hint}`}
+        disabled={empty}
+        onPress={onSelect} style={[styles.piece, selected && styles.selected, empty && styles.placed]}>
         <SurfaceBackdrop rule={false} />
+        <Label style={styles.countBadge}>×{stack.remaining}</Label>
         <Image source={dailySpecimenImages[artId]} resizeMode="contain" fadeDuration={0}
           style={styles.thumbnail} accessible={false} />
-        <Label numberOfLines={1} adjustsFontSizeToFit style={styles.pieceLabel}>{shortName}</Label>
+        <Label numberOfLines={1} adjustsFontSizeToFit style={styles.pieceLabel}>{info.label}</Label>
       </Pressable>
     </Animated.View>
   </GestureDetector>;
@@ -133,32 +155,43 @@ export function StormTray({ selected, placed, onSelect, onDrop }: {
   selected: string | undefined; placed: ReadonlySet<string>; onSelect: (id: string) => void;
   onDrop: (id: string, point: CanvasDropPoint) => void;
 }) {
-  const ordered = orderTray(placed);
+  const stacks = useMemo(() => trayStacks(placed), [placed]);
+  const selectedKind = selected ? tray.find(item => item.id === selected)?.kind : undefined;
+  const hint = selectedKind ? `${pieceInfo[selectedKind].label}: ${pieceInfo[selectedKind].hint}` : 'Pick a piece below, then tap or drag onto a bed.';
   return <View style={styles.trayWrap}>
-    <View style={styles.trayHeading}>
-      <Label style={styles.pieceLabel}>{tray.length - placed.size} of {tray.length} left</Label>
-      <Label style={styles.pieceLabel}>{selected ? 'Tap a bed' : 'Tap or drag'}</Label>
+    <Body numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} muted={!selectedKind} style={styles.hint}>
+      {hint}
+    </Body>
+    <View accessibilityLabel="Daily Storm tray" style={styles.tray}>
+      {stacks.map(stack => {
+        const isSelected = Boolean(selectedKind === stack.kind && selected && !placed.has(selected));
+        return <TrayStackCard key={stack.kind} stack={stack} selected={isSelected}
+          onSelect={() => { if (stack.nextId) onSelect(stack.nextId); }} onDrop={onDrop} />;
+      })}
     </View>
-    <ScrollView horizontal accessibilityLabel="Daily Storm tray" showsHorizontalScrollIndicator
-    keyboardShouldPersistTaps="handled" contentContainerStyle={styles.tray}>
-    {ordered.map(item => <TrayPiece key={item.id} item={item} selected={selected === item.id} placed={placed.has(item.id)}
-      onSelect={() => onSelect(item.id)} onDrop={onDrop} />)}
-    </ScrollView>
   </View>;
 }
 
 const styles = StyleSheet.create({
   board: { alignItems: 'center', borderColor: colors.trace, borderBottomWidth: StyleSheet.hairlineWidth },
-  trayHeading: { flexDirection: 'row', justifyContent: 'space-between' },
-  trayWrap: { gap: space.xs },
-  tray: { flexDirection: 'row', gap: space.xs, paddingBottom: space.xs },
-  piece: { width: 86, minHeight: 68, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.panel,
-    borderColor: colors.trace, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 4, overflow: 'hidden' },
-  selected: { borderColor: colors.gold, borderWidth: 1 },
-  placed: { opacity: 0.62 },
-  thumbnail: { width: 45, height: 45 },
-  pieceLabel: { fontSize: 13, letterSpacing: 0.4 },
-  risk: { position: 'absolute', color: colors.text, backgroundColor: colors.obsidian, fontSize: 13, paddingHorizontal: 4, letterSpacing: 0 },
+  trayWrap: { gap: 4, flexShrink: 0 },
+  hint: { fontSize: 13, lineHeight: 17 },
+  tray: { flexDirection: 'row', gap: space.xs, height: 68 },
+  stackFlex: { flex: 1, height: 68 },
+  piece: { width: '100%', height: 68, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.panel,
+    borderColor: colors.trace, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 4, overflow: 'hidden', borderRadius: 4 },
+  selected: { borderColor: colors.gold, borderWidth: 1.5 },
+  placed: { opacity: 0.42 },
+  countBadge: { position: 'absolute', top: 2, right: 4, fontSize: 11, color: colors.gold, letterSpacing: 0 },
+  thumbnail: { width: 40, height: 40 },
+  pieceLabel: { fontSize: 12, letterSpacing: 0.3 },
+  risk: { position: 'absolute', color: colors.text, backgroundColor: colors.obsidian, fontSize: 12, paddingHorizontal: 4,
+    paddingVertical: 1, letterSpacing: 0, borderRadius: 3, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace, overflow: 'hidden' },
+  riskGood: { color: colors.rarity.epic, borderColor: colors.rarity.epic },
+  riskWarn: { color: colors.gold, borderColor: colors.gold },
+  riskDanger: { color: colors.crimson, borderColor: colors.crimson },
+  riskHarvest: { color: colors.gold, borderColor: colors.gold },
+  riskSafe: { color: colors.emerald, borderColor: colors.emerald },
   reedDirection: { position: 'absolute', color: colors.gold, backgroundColor: colors.obsidian, fontSize: 12, paddingHorizontal: 3 },
 });
 

@@ -26,7 +26,7 @@ export type CatalogEntry = typeof catalog[number];
 
 /** Nothing in the game draws these yet, so nobody should be able to pay for them. */
 const unrendered: ReadonlySet<SkuId> = new Set<SkuId>([
-  'bs_season_1499', 'bs_petset_1999', 'bs_gallery_4999', 'bs_arch_9999', 'bs_gal_4999', 'bs_petevo_4999', 'bs_wx_9999', 'bs_set_4999',
+  'bs_petset_1999', 'bs_gallery_4999', 'bs_arch_9999', 'bs_gal_4999', 'bs_petevo_4999', 'bs_wx_9999', 'bs_set_4999',
 ]);
 export const isSold = (id: SkuId) => !unrendered.has(id);
 /** What the Store may show, price or ask the app store about. */

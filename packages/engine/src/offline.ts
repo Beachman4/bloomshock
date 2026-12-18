@@ -160,6 +160,7 @@ export interface LoginOptions {
   readonly userId: string;
   readonly escrowAccount?: string;
   readonly fracture?: FractureLedger;
+  readonly openGardenArt?: StormOptions['openGardenArt'];
 }
 
 export function resolveLoginChoice(initial: OfflineState, choice: 'harvest' | 'hold', options: LoginOptions) {
@@ -182,6 +183,7 @@ export function resolveLoginChoice(initial: OfflineState, choice: 'harvest' | 'h
       ...rollOptions(strike.epoch, options.userId, options.nowMs),
       reservedArcTargets: [...priorCells, ...queue.filter(entry => entry.epoch.id === epochId).map(entry => entry.cell)],
       strikeGate: candidate => candidate.cell === strike.cell ? 'apply' : 'queue',
+      ...(options.openGardenArt ? { openGardenArt: options.openGardenArt } : {}),
     }, strike.epoch.storm.wind);
     board = result.board;
     events = result.events;

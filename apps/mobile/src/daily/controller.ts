@@ -1,7 +1,8 @@
 import {
   advanceDailyStorm, completeDailyStorm, DAILY_STORM, dailyStormClientView, dailyStormMedal, dailyStormPhase,
-  dailyStormDecisionScore, dailyStormEmoji, dailyStormThreats, dailyStormTray, revealDailyStorm, resolveStorm, submitDailyStormPlacement,
-  isFlora, pieceCell, updateDailyStormPlacement, validateBoard, type Board, type DailyStormAttempt, type Storm, type TrayPlacement, type Wind,
+  dailyStormDecisionScore, dailyStormEmoji, dailyStormThreats, dailyStormTray, plantAppraisal, revealDailyStorm,
+  resolveStorm, submitDailyStormPlacement, isFlora, pieceCell, updateDailyStormPlacement, validateBoard,
+  type Board, type DailyStormAttempt, type ReactionId, type Storm, type TrayKind, type TrayPlacement, type Wind,
 } from '@bloomshock/engine';
 import { ApiProtocolError, record } from '../net/api';
 import { WEB_BASE_URL } from '../links/web-url';
@@ -160,11 +161,12 @@ export function forecastThreats(board: Board, forecast: readonly Storm[]) {
 }
 
 export function skipEmptyPractice(attempt: DailyStormAttempt, now: number): DailyStormAttempt {
-  if (attempt.mode !== 'practice' || now < attempt.revealedAtMs + placementMs) return attempt;
-  const current = advanceDailyStorm(attempt, Math.max(now, attempt.updatedAtMs));
+  const effectiveNow = Math.max(now, attempt.updatedAtMs);
+  if (attempt.mode !== 'practice' || effectiveNow < attempt.revealedAtMs + placementMs) return attempt;
+  const current = advanceDailyStorm(attempt, effectiveNow);
   if (current.board.pieces.some(piece => isFlora(piece) && !piece.plant.terminal)) return current;
   const finish = current.revealedAtMs + placementMs + DAILY_STORM.stormCount * stormMs;
-  return advanceDailyStorm(current, Math.max(now, current.updatedAtMs, finish));
+  return advanceDailyStorm(current, Math.max(effectiveNow, finish));
 }
 
 /** Four lines: the day, the five storms, the medal and the link. */
@@ -209,4 +211,120 @@ export function beginPracticePlacement(attempt: DailyStormAttempt, now: number):
   if (attempt.mode !== 'practice' || attempt.submittedAtMs !== undefined || attempt.updatedAtMs !== attempt.revealedAtMs) return attempt;
   const started = Math.max(now, attempt.revealedAtMs);
   return { ...attempt, revealedAtMs: started, updatedAtMs: started };
+}
+
+export const pieceInfo: Record<TrayKind, { readonly label: string; readonly hint: string }> = {
+  flora: { label: 'Plant', hint: '1 bed · grows with each storm' },
+  titan: { label: 'Titan', hint: '2×2 beds · 5× trophy value' },
+  canopy: { label: 'Canopy', hint: 'Shields 1 bed downwind from the storm' },
+  mist_fern: { label: 'Mist Fern', hint: 'Wets neighboring beds at storm start' },
+  copper_reed: { label: 'Reed', hint: 'Bends lightning into the chosen neighbor' },
+};
+
+const stackOrder: readonly TrayKind[] = ['flora', 'titan', 'canopy', 'mist_fern', 'copper_reed'];
+
+export interface TrayStack {
+  readonly kind: TrayKind;
+  readonly nextId: string | undefined;
+  readonly sampleId: string;
+  readonly remaining: number;
+  readonly total: number;
+  readonly placedIds: readonly string[];
+}
+
+export function trayStacks(placed: ReadonlySet<string>): readonly TrayStack[] {
+  return stackOrder.map(kind => {
+    const items = tray.filter(item => item.kind === kind);
+    const available = items.filter(item => !placed.has(item.id));
+    const placedIds = items.filter(item => placed.has(item.id)).map(item => item.id);
+    return {
+      kind,
+      nextId: available[0]?.id,
+      sampleId: available[0]?.id ?? items[0]!.id,
+      remaining: available.length,
+      total: items.length,
+      placedIds,
+    };
+  });
+}
+
+const reactionLabels: Record<ReactionId, string> = {
+  conducted: 'Conducted',
+  glasswort: 'Glasswort',
+  overload: 'Overload',
+  eclipse: 'Eclipse',
+  black_ice: 'Black Ice',
+  fracture: 'Fracture',
+  short_circuit: 'Short Circuit',
+};
+
+export function reactionDisplay(id: ReactionId | null | undefined): string | undefined {
+  return id ? reactionLabels[id] : undefined;
+}
+
+export interface BedDecisionPreview {
+  readonly cell: number;
+  readonly currentAppraisal: number;
+  readonly nextAppraisal: number;
+  readonly shatterPercent: number;
+  readonly interceptPercent: number;
+  readonly reactionId: ReactionId | null;
+  readonly reactionClass: 'good' | 'neutral' | 'bad';
+  readonly hit: boolean;
+}
+
+export function bedDecisionPreviews(board: Board, storm: Storm): ReadonlyMap<number, BedDecisionPreview> {
+  const simulated = resolveStorm(board, storm, { nowMs: 0, fixedWeight: true, decideShatter: () => false });
+  const resolutions = new Map(
+    simulated.events.flatMap(event => event.kind === 'resolution' ? [[event.candidate.cell, event] as const] : []),
+  );
+  const nextPlants = new Map(
+    simulated.board.pieces.filter(isFlora).map(piece => [pieceCell(piece), piece.plant] as const),
+  );
+  const map = new Map<number, BedDecisionPreview>();
+  for (const piece of board.pieces) {
+    if (!isFlora(piece) || piece.plant.terminal) continue;
+    const cell = pieceCell(piece);
+    const currentAppraisal = plantAppraisal(piece.plant);
+    const resolution = resolutions.get(cell);
+    const nextPlant = nextPlants.get(cell) ?? piece.plant;
+    const rawShatter = resolution ? Math.round(100 * resolution.candidate.plan.shatterProbability) : 0;
+    const hasShell = Boolean(resolution?.candidate.plant.glassShell);
+    map.set(cell, {
+      cell,
+      currentAppraisal,
+      nextAppraisal: plantAppraisal(nextPlant),
+      shatterPercent: hasShell ? 0 : rawShatter,
+      interceptPercent: hasShell ? rawShatter : 0,
+      reactionId: resolution?.candidate.plan.reaction.id ?? null,
+      reactionClass: resolution?.candidate.plan.reaction.class ?? 'neutral',
+      hit: Boolean(resolution),
+    });
+  }
+  return map;
+}
+
+type PracticeAdvancer = (attempt: DailyStormAttempt, nowMs: number) => DailyStormAttempt;
+
+/** Jump an untimed practice/plan attempt from placement straight into Storm 1 decision. */
+export function startPracticeStorm(attempt: DailyStormAttempt, advance: PracticeAdvancer = advanceDailyStorm): DailyStormAttempt {
+  if (attempt.mode !== 'practice' || attempt.finishedAtMs !== undefined) return attempt;
+  const target = Math.max(attempt.updatedAtMs, attempt.revealedAtMs + placementMs);
+  return advance(attempt, target);
+}
+
+/** Jump an untimed practice/plan attempt from the active storm's decision into its resolution. */
+export function triggerPracticeStorm(attempt: DailyStormAttempt, advance: PracticeAdvancer = advanceDailyStorm): DailyStormAttempt {
+  if (attempt.mode !== 'practice' || attempt.finishedAtMs !== undefined) return attempt;
+  const timing = stormTiming(attempt.revealedAtMs, attempt.updatedAtMs);
+  const target = Math.max(attempt.updatedAtMs, timing.decisionEnds);
+  return advance(attempt, target);
+}
+
+/** Advance an untimed practice/plan attempt from resolution into the next storm's decision (or completion). */
+export function finishPracticeResolution(attempt: DailyStormAttempt, advance: PracticeAdvancer = advanceDailyStorm): DailyStormAttempt {
+  if (attempt.mode !== 'practice' || attempt.finishedAtMs !== undefined) return attempt;
+  const timing = stormTiming(attempt.revealedAtMs, attempt.updatedAtMs);
+  const target = Math.max(attempt.updatedAtMs, timing.resolutionEnds);
+  return advance(attempt, target);
 }

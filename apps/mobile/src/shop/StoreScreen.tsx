@@ -4,36 +4,43 @@ import { randomUUID } from 'expo-crypto';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { useRewardedAd } from '../ads/useRewardedAd';
+import { useScreenAudio } from '../audio/useAudio';
 import { revenueCatBilling } from '../billing/revenuecat';
+import { useMetaRewardActions, useMetaRewards } from '../game/meta-client';
 import { api, gardenStore, serverClock, useGarden } from '../game/native-store';
 import { WEB_BASE_URL as legalSite } from '../links/web-url';
 import { ApiError, ApiProtocolError, ApiUnavailableError } from '../net/api';
-import { definitiveStatus, guildReservationKey } from '../net/intents';
 import { integer, object } from '../net/decode-fields';
+import { definitiveStatus, guildReservationKey } from '../net/intents';
 import { track } from '../net/track';
 import { haptic } from '../platform/haptics';
+import { storage } from '../platform/native-storage';
 import { displayName } from '../renderer/species';
+import { SpecimenImage } from '../renderer/SpecimenImage';
 import { colors } from '../theme';
-import { Badge, Body, Button, CurrencyGlyph, CurrencyText, Footnote, Label, Notice, Icon, Screen, Sheet, Surface, Title, type IconName } from '../ui';
-import { catalog, catalogGroups, catalogName, hatcheryBundleId, isTotem, referencePrice, selectableProductIds, starterIds, storefront as soldHere,
-  type CatalogEntry } from './catalog';
+import { Badge, Body, Button, CurrencyGlyph, CurrencyText, Footnote, Icon, Label, Notice, Screen, Sheet, Surface, Title, type IconName } from '../ui';
+import { emitMilestone } from '../ui/MilestoneBanner';
+import { emitRewardBurst } from '../ui/RewardBurst';
+import {
+  catalog, catalogName, hatcheryBundleId, isTotem, referencePrice, selectableProductIds, starterIds, storefront as soldHere,
+  type CatalogEntry,
+} from './catalog';
 import { decodeCommerceProfile, decodeTotemActivation, decodeTotemReservation } from './commerce';
 import { EpicSelector } from './EpicSelector';
-import { starterOffer } from './starter-offer';
-import { storage } from '../platform/native-storage';
-
-import { useScreenAudio } from '../audio/useAudio';
-import { useRewardedAd } from '../ads/useRewardedAd';
 import { bestValue, bundleBonus, dewdropPacks, featuredPackId, totemFootnote } from './merchandising';
-import { StoreArtwork, type StoreArtworkTier } from './StoreArtwork';
 import { StoreOfferVisit } from './offer-visit';
+import { SeasonPassPanel } from './SeasonPassPanel';
+import { starterOffer } from './starter-offer';
+import { StoreArtwork, type StoreArtworkTier } from './StoreArtwork';
 
 const starter = catalog.find(entry => entry.id === 'bs_starter_099')!;
+const seasonEntry = catalog.find(entry => entry.id === 'bs_season_1499')!;
+const greenhouseEntry = catalog.find(entry => entry.id === 'bs_gh_pass_999')!;
 const productIds = soldHere.flatMap(entry => selectableProductIds(entry));
 const isStarter = (id: string) => starterIds.some(starterId => starterId === id);
 const oneTimeOffers = soldHere.filter(entry => entry.id === 'bs_starter_299' || entry.id === hatcheryBundleId);
-const storeGroups = catalogGroups.filter(group => group !== 'Contextual offers' && group !== 'Dewdrops' &&
-  soldHere.some(entry => entry.group === group));
+const totemEntries = soldHere.filter(entry => isTotem(entry.id));
 const greenhouse = SKU_REGISTRY.bs_gh_pass_999;
 const monumentCopy = 'Each purchase raises your guild’s permanent Monument one tier, up to Tier X, and engraves your name on it. At Tier X the Monument is complete. Later purchases are sponsorship only: a Prismatic Storm and a dated Honor Roll engraving, with no further upgrade.';
 const packRows = Array.from({ length: Math.ceil(dewdropPacks.length / 2) }, (_, index) =>
@@ -47,27 +54,28 @@ function recoveredReservation(accountId: string | undefined) {
 }
 
 const starterRule = 'One starter offer per account. Buying the Welcome Crate or the Starter Collection closes the other.';
-const renewalCopy = 'Auto-renews monthly at the price shown until you cancel. Manage or cancel anytime in your app store account.';
+const renewalCopy = 'Auto-renews monthly at the price shown until you cancel. Manage or cancel anytime in your app store account. Unclaimed daily Dewdrops expire; shelved trophies return safely to your Vault if a pass ends.';
 const greenhousePerks: readonly { icon: IconName; text: string }[] = [
-  { icon: 'dome', text: `${greenhouse.entitlements.exhibitionRows.count} extra shelves for your trophies. No extra growing beds. If your pass ends, shelved trophies go back to your Vault.` },
-  { icon: 'jar', text: `Your Bell Jar holds ${BELL_JAR.pass.slots} missed seeds for ${BELL_JAR.pass.expiryHours} hours each.` },
-  { icon: 'dewdrop', text: `Claim ${greenhouse.entitlements.dewdrops.amountPerDay} bonus Dewdrops every ${greenhouse.entitlements.dewdrops.claimHours} hours. Unclaimed Dewdrops expire.` },
-  { icon: 'star', text: `Storm reveals play at ${greenhouse.entitlements.appraisalAnimationSpeed}× speed, plus cosmetic filters.` },
+  { icon: 'dome', text: `+${greenhouse.entitlements.exhibitionRows.count} exhibition trophy shelves in your Museum.` },
+  { icon: 'jar', text: `Bell Jar holds ${BELL_JAR.pass.slots} missed rare seeds for ${BELL_JAR.pass.expiryHours} hours.` },
+  { icon: 'dewdrop', text: `Claim ${greenhouse.entitlements.dewdrops.amountPerDay} bonus Dewdrops every ${greenhouse.entitlements.dewdrops.claimHours} hours.` },
+  { icon: 'star', text: `Storm reveals play at ${greenhouse.entitlements.appraisalAnimationSpeed}× speed, plus conservatory filters.` },
 ];
 
 function benefits({ id, sku }: CatalogEntry): string {
   if (id === 'bs_gh_pass_999') return greenhousePerks.map(perk => perk.text).join(' ');
+  if (id === 'bs_season_1499') return 'Unlocks all 30 Premium Season Pass tiers (including retroactive earned tiers): Mythic & Epic Seeds, Hatch Tickets, Speed-Grow, and Dewdrops.';
   if (id === 'bs_starter_099') {
     const perks = SKU_REGISTRY.bs_starter_099.entitlements;
     return `One pick-your-Epic token, ${perks.dewdrops.amount} Dewdrops that never expire and ${perks.rareSeeds.count} Rare Seeds.`;
   }
   if (id === 'bs_starter_299') {
     const perks = SKU_REGISTRY.bs_starter_299.entitlements;
-    return `One pick-your-Epic token, ${perks.dewdrops.amount} Dewdrops that never expire and ${perks.hatchTickets} hatch tickets.`;
+    return `One pick-your-Epic token, ${perks.dewdrops.amount} Dewdrops that never expire and ${perks.hatchTickets} Hatch Tickets.`;
   }
   if (id === hatcheryBundleId) {
     const perks = SKU_REGISTRY.bs_hatch_499.entitlements;
-    return `${perks.hatchTickets.count} hatch tickets that never expire and count toward your Mythic guarantee, plus ${perks.dewdrops.amount} Dewdrops.`;
+    return `${perks.hatchTickets.count} Hatch Tickets (never expire, count toward Mythic pity) + ${perks.dewdrops.amount} Dewdrops.`;
   }
   if (isTotem(id)) {
     const item = SKU_REGISTRY[id];
@@ -79,10 +87,15 @@ function benefits({ id, sku }: CatalogEntry): string {
 
 export function StoreScreen() {
   const accountId = useGarden(state => state.server?.accountId);
-  return <AccountStore key={accountId ?? 'offline'} accountId={accountId} />;
+  return <AccountStore key={accountId ?? 'offline'} accountId={accountId} embedded={false} />;
 }
 
-function AccountStore({ accountId }: { accountId: string | undefined }) {
+export function StoreFeaturedContent() {
+  const accountId = useGarden(state => state.server?.accountId);
+  return <AccountStore key={accountId ?? 'offline'} accountId={accountId} embedded />;
+}
+
+function AccountStore({ accountId, embedded }: { accountId: string | undefined; embedded: boolean }) {
   const router = useRouter();
   const navigation = useNavigation();
   const [visit] = useState(() => new StoreOfferVisit(starter.id, (event, sku_id) => track(event, { sku_id })));
@@ -90,10 +103,14 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
   const params = useLocalSearchParams<{ offer?: string }>();
   const online = useGarden(state => state.mode === 'server' && state.connection === 'online');
   const firstHarvestAtMs = useGarden(state => state.server?.firstHarvestAtMs);
+  const meta = useMetaRewards();
+  const metaActions = useMetaRewardActions();
   const [selected, setSelected] = useState<CatalogEntry>();
   const [reservation, setReservation] = useState(() => recoveredReservation(accountId));
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [giftBusy, setGiftBusy] = useState(false);
+  const [showPassTerms, setShowPassTerms] = useState(false);
   const [submitted, setSubmitted] = useState<Record<string, boolean>>({});
   const [awaitingTotem, setAwaitingTotem] = useState<{ reservation: Reservation; transactionId: string }>();
   const inFlight = useRef(false);
@@ -106,28 +123,27 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
     haptic('success');
   };
   const reserveKeys = useRef(new Map<SkuId, string>());
+
   const profile = useQuery({ queryKey: ['store-profile', accountId], enabled: online && !!accountId,
     queryFn: ({ signal }) => api.request('/v1/me', decodeCommerceProfile, { signal }) });
   const billing = useQuery({ queryKey: ['billing', accountId, online], enabled: online && !!accountId, staleTime: Infinity,
     queryFn: async () => {
       const adapter = await revenueCatBilling(accountId);
       const products = await adapter.products(productIds);
-      // Once-per-account offers charge again if we show them twice. Without an answer, don't sell them.
       const owned = await adapter.owned().catch(() => undefined);
       return { adapter, owned, products: new Map(products.map(product => [product.id, product])) };
     } });
   const storefront = billing.data;
   const contextualStarter = online && accountId ? starterOffer(storage, accountId, firstHarvestAtMs, serverClock.now()) : undefined;
-  const reason = !online ? 'You’re offline. Connect to buy.' : billing.isPending ? 'Opening the store…'
+  const reason = !online ? 'You’re offline. Connect to buy.' : billing.isPending ? 'Opening the shop…'
     : billing.isError ? 'Can’t reach the app store. Try again later.' : storefront?.adapter.reason;
   const passActive = profile.data?.greenhousePassUntilMs != null && profile.data.greenhousePassUntilMs > serverClock.now();
   const activeReservation = reservation && reservation.guildId === profile.data?.guildId && reservation.expiresAtMs > serverClock.now() ? reservation : undefined;
   const openedStarter = useRef(false);
+
   useEffect(() => navigation.addListener('beforeRemove', () => visit.closeStore()), [navigation, visit]);
   useEffect(() => () => visit.closeStore(), [visit]);
-  useEffect(() => {
-    if (online) setReservation(recoveredReservation(accountId));
-  }, [accountId, online]);
+  useEffect(() => { if (online) setReservation(recoveredReservation(accountId)); }, [accountId, online]);
   useEffect(() => {
     if (params.offer !== 'starter' || !contextualStarter?.visible || openedStarter.current) return;
     openedStarter.current = true;
@@ -138,22 +154,39 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
   function offerLayout(...ids: SkuId[]) {
     return ({ nativeEvent: { layout } }: LayoutChangeEvent) => visit.card(ids, layout);
   }
-
   function showOffer(entry: CatalogEntry) {
     visit.openSheet(entry.id);
     setSelected(entry);
     setMessage('');
   }
-
   function closeOffer() {
     visit.closeSheet();
     setSelected(undefined);
   }
-
   function closeStore() {
     visit.closeStore();
     if (router.canGoBack()) router.back();
-    else router.replace('/shop');
+    else router.replace('/(tabs)/shop');
+  }
+
+  async function claimFreeDailyGift() {
+    if (giftBusy || meta.data.dailyGift.claimed) return;
+    setGiftBusy(true);
+    setMessage('');
+    try {
+      const res = await metaActions.claimDailyGift();
+      const reward = meta.data.dailyGift.reward;
+      if (!res.alreadyClaimed) {
+        if (reward.promoDewdrops) emitRewardBurst({ kind: 'dewdrops', amount: reward.promoDewdrops, label: 'Daily Free Gift' });
+        else emitRewardBurst({ kind: 'suncoins', amount: 1, label: reward.label });
+        emitMilestone({ title: 'Daily Free Gift Claimed!', subtitle: reward.label, icon: 'gift', sound: false });
+      }
+      setMessage(`Claimed today’s gift: ${reward.label}.`);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Couldn’t claim today’s gift.');
+    } finally {
+      setGiftBusy(false);
+    }
   }
 
   async function run(work: () => Promise<void>) {
@@ -165,7 +198,7 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
     catch (error) {
       if (error && typeof error === 'object' && 'userCancelled' in error && error.userCancelled === true) {
         setMessage('Purchase cancelled.');
-      } else setMessage(error instanceof Error ? error.message : 'Something went wrong in the store.');
+      } else setMessage(error instanceof Error ? error.message : 'Something went wrong in the shop.');
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -254,42 +287,151 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
       if (storefront?.owned?.has(entry.id)) return 'You already own this.';
     }
     if (entry.id === 'bs_gh_pass_999' && passActive) return 'Greenhouse Pass active';
-    if (entry.id === 'bs_gh_pass_999' && !profile.data?.contractComplete) return 'Finish 1 daily contract to unlock.';
+    if (entry.id === 'bs_season_1499' && meta.data.seasonPass.hasPremium) return 'Season Pass active';
     if (isTotem(entry.id) && !profile.data?.guildId) return 'Join a guild to reserve a storm slot.';
     return undefined;
   }
 
-  return <Screen compact gutter={16} scrollFade scrollProps={{
-    onLayout: event => visit.viewport(event.nativeEvent.layout.height),
-    onScroll: event => visit.viewport(event.nativeEvent.layoutMeasurement.height, event.nativeEvent.contentOffset.y),
-  }} pinnedHeader={<View style={styles.heading}>
-      <Title style={styles.name}>Store</Title>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close store"
-        style={({ pressed }) => [styles.close, pressed && styles.pressed]} onPress={closeStore}>
-        <Icon name="close" />
-      </Pressable>
-    </View>}>
-    {profile.data && <Body>{profile.data.purchased.toLocaleString()} purchased <CurrencyGlyph kind="dewdrops" /> · {profile.data.promo.toLocaleString()} bonus <CurrencyGlyph kind="dewdrops" /></Body>}
-    {reason && <Notice>{reason} USD prices are estimates. You’ll see your local price before you pay.</Notice>}
+  const ghProduct = storefront?.products.get(greenhouseEntry.id);
+  const ghPrice = ghProduct?.localizedPrice ?? `${referencePrice(greenhouseEntry.sku.priceCents)} USD`;
+  const ghRestriction = unavailable(greenhouseEntry);
+  const spProduct = storefront?.products.get(seasonEntry.id);
+  const spPrice = spProduct?.localizedPrice ?? `${referencePrice(seasonEntry.sku.priceCents)} USD`;
+
+  const body = <>
+    {reason && <Notice>{reason} USD prices are estimates — your store confirms local currency before purchase.</Notice>}
     {message && <Notice><CurrencyText>{message}</CurrencyText></Notice>}
     <EpicSelector />
+
+    {/* 1. DAILY FREE GIFT (Item 32) */}
+    <Surface tone="raised" style={[styles.hero, styles.giftHero]}>
+      <View style={styles.giftRow}>
+        <View style={styles.giftIcon}><Icon name="gift" size={24} color={colors.obsidian} /></View>
+        <View style={styles.catalogCopy}>
+          <View style={styles.heading}>
+            <Label style={styles.gold}>Daily Free Gift</Label>
+            <Badge label={meta.data.dailyGift.claimed ? 'Claimed' : 'Free · 1/Day'} tone={meta.data.dailyGift.claimed ? 'emerald' : 'gold'} />
+          </View>
+          <Body>{meta.data.dailyGift.reward.label}</Body>
+        </View>
+      </View>
+      <Button icon="gift" label={meta.data.dailyGift.claimed ? 'Come Back Tomorrow' : giftBusy ? 'Claiming…' : `Claim ${meta.data.dailyGift.reward.label}`}
+        disabled={meta.data.dailyGift.claimed || giftBusy} onPress={() => void claimFreeDailyGift()} />
+      {contractAd.available && !profile.data?.contractSetComplete && (
+        <Button compact icon="gift" label="Watch Ad · Bonus Contract Fragment" variant="secondary"
+          disabled={contractAd.status === 'showing' || contractAd.status === 'loading'}
+          onPress={() => { void contractAd.show().catch(() => undefined); }} />
+      )}
+    </Surface>
+
+    {/* 2. ILLUSTRATED STARTER CRATE & HATCHERY BUNDLE (Item 32) */}
+    <Label style={styles.sectionHeading}>Featured Bundles</Label>
     {contextualStarter?.visible && !unavailable(starter) && <View onLayout={offerLayout(starter.id)}>
-      <Surface tone="raised" style={styles.hero}>
-        <Label>{catalogName(starter)}</Label>
-        <Body>{benefits(starter)}</Body>
-        <Button label="See offer" variant="secondary" disabled={busy} onPress={() => showOffer(starter)} />
+      <Surface tone="raised" style={[styles.hero, styles.featured]}>
+        <View style={styles.bundleRow}>
+          <SpecimenImage artId="stormvein_orchid" size={68} />
+          <View style={styles.catalogCopy}>
+            <Badge label="Welcome Offer" tone="gold" />
+            <Title style={styles.heroTitle}>{catalogName(starter)}</Title>
+            <Body style={styles.small}>{benefits(starter)}</Body>
+          </View>
+        </View>
+        <Button label={`View Offer · ${storefront?.products.get(starter.id)?.localizedPrice ?? referencePrice(starter.sku.priceCents)}`}
+          disabled={busy} onPress={() => showOffer(starter)} />
       </Surface>
     </View>}
-    {passActive && <Button label={<>Claim {greenhouse.entitlements.dewdrops.amountPerDay} bonus <CurrencyGlyph kind="dewdrops" /></>} variant="secondary"
+
+    {oneTimeOffers.map(entry => {
+      const product = storefront?.products.get(entry.id);
+      const price = product?.localizedPrice ?? `${referencePrice(entry.sku.priceCents)} USD`;
+      const restriction = unavailable(entry);
+      const art = entry.id === hatcheryBundleId ? 'luna_moth' : 'starfruit_titan';
+      return <View key={entry.id} onLayout={offerLayout(entry.id)}>
+        <Surface tone="raised" style={styles.hero}>
+          <View style={styles.bundleRow}>
+            <SpecimenImage artId={art} size={68} />
+            <View style={styles.catalogCopy}>
+              <Title style={styles.merchandiseTitle}>{catalogName(entry)}</Title>
+              <Body style={styles.small}>{benefits(entry)}</Body>
+            </View>
+          </View>
+          {online && restriction && <Body muted style={styles.small}>{restriction}</Body>}
+          <View style={styles.bundleActions}>
+            <Button fill compact label={price} variant="primary" accessibilityLabel={`Buy ${catalogName(entry)} for ${price}`}
+              disabled={!online || !product || !!restriction || busy} onPress={() => showOffer(entry)} />
+            <Button compact label="ⓘ Hatch odds" variant="quiet" onPress={() => router.navigate('/(tabs)/hatchery')} />
+          </View>
+        </Surface>
+      </View>;
+    })}
+
+    {/* 3. GREENHOUSE PASS & 30-TIER SEASON PASS (Items 32 & 33) */}
+    <Label style={styles.sectionHeading}>Passes</Label>
+    {passActive && <Button label={<>Claim {greenhouse.entitlements.dewdrops.amountPerDay} daily bonus <CurrencyGlyph kind="dewdrops" /></>} variant="secondary"
       disabled={!online || busy} onPress={() => void run(async () => {
         const amount = await api.request('/v1/commerce/greenhouse-pass/claim', raw => integer(object(raw).promoDewdrops), { method: 'POST' });
+        emitRewardBurst({ kind: 'dewdrops', amount, label: 'Greenhouse Pass' });
         setMessage(`${amount.toLocaleString()} bonus 💧 claimed.`);
         await refreshAccount();
       })} />}
+
+    <View onLayout={offerLayout(greenhouseEntry.id)}>
+      <Surface tone="raised" style={styles.hero}>
+        <StoreArtwork tier="greenhouse" />
+        <View style={styles.heading}>
+          <Title style={styles.heroTitle}>{catalogName(greenhouseEntry)}</Title>
+          <Badge label="VIP Perks" tone="gold" />
+        </View>
+        {greenhousePerks.map(perk => <View key={perk.icon} style={styles.perk}>
+          <Icon name={perk.icon} size={18} color={colors.gold} /><Body style={styles.perkCopy}>{perk.text}</Body>
+        </View>)}
+        {online && ghRestriction && <Body muted>{ghRestriction}</Body>}
+        <Button label={`Subscribe · ${ghPrice} / month`} disabled={!online || !ghProduct || !!ghRestriction || busy}
+          onPress={() => showOffer(greenhouseEntry)} />
+        <Button compact variant="quiet" label={showPassTerms ? 'Hide renewal & vault details' : 'ⓘ Renewal & Vault details'}
+          onPress={() => setShowPassTerms(v => !v)} />
+        {showPassTerms && <Footnote>{renewalCopy}</Footnote>}
+      </Surface>
+    </View>
+
+    <View onLayout={offerLayout(seasonEntry.id)}>
+      <SeasonPassPanel priceLabel={spPrice}
+        canPurchase={online && !!spProduct && !unavailable(seasonEntry) && !busy}
+        onPurchase={() => showOffer(seasonEntry)} />
+    </View>
+
+    {/* 4. GUILD STORM TOTEMS & PERMANENT MONUMENT (Item 32) */}
+    <Label style={styles.sectionHeading}>Guild Storm Totems</Label>
     {awaitingTotem && <Button label="Check my storm" variant="secondary" disabled={!online || busy}
       onPress={() => void run(async () => { await checkTotem(awaitingTotem); await refreshAccount(); })} />}
-    <Label>Dewdrops</Label>
-    <Body muted>Purchased Dewdrops never expire. Bonuses compare US prices with the smallest pack.</Body>
+    {totemEntries.map(entry => {
+      const { id, sku } = entry;
+      const product = storefront?.products.get(id);
+      const price = product?.localizedPrice ?? `${referencePrice(sku.priceCents)} USD`;
+      const restriction = unavailable(entry);
+      return <View key={id} onLayout={offerLayout(id)}>
+        <Surface style={styles.catalogCard}>
+          <Pressable style={({ pressed }) => [styles.catalogRow, pressed && styles.pressed]}
+            disabled={!online || busy} accessibilityState={{ disabled: !online || busy }}
+            accessibilityRole="button" accessibilityHint="Opens purchase details"
+            onPress={() => showOffer(entry)}>
+            <StoreArtwork tier={id as StoreArtworkTier} />
+            <View style={styles.catalogCopy}>
+              <Title style={styles.merchandiseTitle}>{catalogName(entry)}</Title>
+              <Body style={styles.price}>{price}</Body>
+              <Body muted style={styles.small}>{benefits(entry)}</Body>
+              {online && restriction && <Footnote>{restriction}</Footnote>}
+            </View>
+          </Pressable>
+          {id === 'bs_totem_9999' && <Footnote style={styles.monumentCopy}>{monumentCopy}</Footnote>}
+        </Surface>
+      </View>;
+    })}
+    <Footnote>{totemFootnote}</Footnote>
+
+    {/* 5. DEWDROP PACKS AT THE BOTTOM (Item 32) */}
+    <Label style={styles.sectionHeading}>Dewdrop Packs</Label>
+    <Body muted style={styles.small}>Purchased Dewdrops never expire. Bonus % compares against the smallest pack.</Body>
     {packRows.map((row, index) => <View key={row[0]!.entry.id} style={styles.grid}
       onLayout={offerLayout(...row.map(pack => pack.entry.id))}>
       {row.map((pack, column) => {
@@ -304,101 +446,48 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
             <View style={styles.badge}>{badge && <Badge label={badge} />}</View>}
           <StoreArtwork tier={index * 2 + column} large={fullWidth} />
           <Body style={styles.packName}>{catalogName(entry)}</Body>
-          <Footnote style={styles.bonus}>{bonus > 0 ? `+${bonus}% extra` : 'Basic pack'}</Footnote>
+          <Footnote style={styles.bonus}>{bonus > 0 ? `+${bonus}% extra` : 'Standard pack'}</Footnote>
           <Button compact variant={badge ? 'primary' : 'secondary'} label={price}
             accessibilityLabel={`Buy ${catalogName(entry)} for ${price}`} disabled={!online || !product || busy}
             onPress={() => showOffer(entry)} />
         </Surface>;
       })}
     </View>)}
-    <Label style={styles.sectionHeading}>One-time offers</Label>
-    {oneTimeOffers.map(entry => {
-      const product = storefront?.products.get(entry.id);
-      const price = product?.localizedPrice ?? `${referencePrice(entry.sku.priceCents)} USD`;
-      const restriction = unavailable(entry);
-      return <View key={entry.id} onLayout={offerLayout(entry.id)}><Surface style={styles.hero}>
-        <Title style={styles.heroTitle}>{catalogName(entry)}</Title>
-        <Body>{benefits(entry)}</Body>
-        {isStarter(entry.id) && !restriction && <Footnote>{starterRule}</Footnote>}
-        <Button label="See hatch odds" variant="quiet" onPress={() => router.navigate('/hatchery')} />
-        {online && restriction && <Body muted>{restriction}</Body>}
-        <Button label={price} variant="secondary" accessibilityLabel={`Buy ${catalogName(entry)} for ${price}`}
-          disabled={!online || !product || !!restriction || busy} onPress={() => showOffer(entry)} />
-      </Surface></View>;
-    })}
-    {storeGroups.map(group => <Fragment key={group}>
-      <Label style={styles.sectionHeading}>{group}</Label>
-      {soldHere.filter(entry => entry.group === group).map(entry => {
-        const { id, sku } = entry;
-        const product = storefront?.products.get(id);
-        const price = product?.localizedPrice ?? `${referencePrice(sku.priceCents)} USD`;
-        const restriction = unavailable(entry);
-        if (id === 'bs_gh_pass_999') return <View key={id} onLayout={offerLayout(id)}><Surface tone="raised" style={styles.hero}>
-          <StoreArtwork tier="greenhouse" />
-          <Title style={styles.heroTitle}>{catalogName(entry)}</Title>
-          {greenhousePerks.map(perk => <View key={perk.icon} style={styles.perk}>
-            <Icon name={perk.icon} size={20} /><Body style={styles.perkCopy}>{perk.text}</Body>
-          </View>)}
-          {online && restriction && <Body muted>{restriction}</Body>}
-          <Button label={`Subscribe · ${price} / month`} disabled={!online || !product || !!restriction || busy}
-            onPress={() => showOffer(entry)} />
-          {contractAd.available && !profile.data?.contractSetComplete && <Button label="Watch ad for a contract fragment"
-            variant="secondary" disabled={contractAd.status === 'showing' || contractAd.status === 'loading'}
-            onPress={() => { void contractAd.show().catch(() => undefined); }} />}
-          {contractAd.error && <Notice>{contractAd.error}</Notice>}
-          <Footnote>{renewalCopy}</Footnote>
-        </Surface></View>;
-        return <View key={id} onLayout={offerLayout(id)}>
-          <Surface style={styles.catalogCard}>
-            <Pressable style={({ pressed }) => [styles.catalogRow, pressed && styles.pressed]}
-              disabled={!online || busy} accessibilityState={{ disabled: !online || busy }}
-              accessibilityRole="button" accessibilityHint="Opens purchase details"
-              onPress={() => showOffer(entry)}>
-              <StoreArtwork tier={id as StoreArtworkTier} />
-              <View style={styles.catalogCopy}>
-                <Title style={styles.merchandiseTitle}>{catalogName(entry)}</Title>
-                <Body style={styles.price}>{price}</Body>
-                <Body muted>{benefits(entry)}</Body>
-                {online && restriction && <Footnote>{restriction}</Footnote>}
-              </View>
-            </Pressable>
-            {id === 'bs_totem_9999' && <Footnote style={styles.monumentCopy}>{monumentCopy}</Footnote>}
-          </Surface>
-        </View>;
-      })}
-      {group === 'Guild Storm Totems' && <Footnote>{totemFootnote}</Footnote>}
-    </Fragment>)}
-    <Label>Purchase help</Label>
-    <Button label="Restore purchases" variant="secondary" disabled={!online || busy || storefront?.adapter.availability !== 'available'}
-      onPress={() => void run(async () => {
-        if (!storefront) return;
-        await storefront.adapter.restore();
-        await refreshAccount();
-        setMessage('Restore complete. Any past purchases will show up shortly.');
-      })} />
-    <Button label="Manage subscription" variant="quiet" onPress={() => open(Platform.OS === 'ios'
-      ? 'https://apps.apple.com/account/subscriptions' : 'https://play.google.com/store/account/subscriptions')} />
+
+    <Label style={styles.sectionHeading}>Purchase Help</Label>
     <View style={styles.links}>
-      <Button label="Terms" variant="quiet" onPress={() => open(`${legalSite}/terms`)} />
-      <Button label="Privacy" variant="quiet" onPress={() => open(`${legalSite}/privacy`)} />
+      <Button fill compact label="Restore purchases" variant="secondary" disabled={!online || busy || storefront?.adapter.availability !== 'available'}
+        onPress={() => void run(async () => {
+          if (!storefront) return;
+          await storefront.adapter.restore();
+          await refreshAccount();
+          setMessage('Restore complete. Any past purchases will show up shortly.');
+        })} />
+      <Button fill compact label="Subscriptions" variant="quiet" onPress={() => open(Platform.OS === 'ios'
+        ? 'https://apps.apple.com/account/subscriptions' : 'https://play.google.com/store/account/subscriptions')} />
     </View>
-    <Sheet visible={!!selected} title={selected ? catalogName(selected) : 'Store'} onClose={closeOffer} onShow={() => visit.showSheet()}>
+    <View style={styles.links}>
+      <Button compact label="Terms" variant="quiet" onPress={() => open(`${legalSite}/terms`)} />
+      <Button compact label="Privacy" variant="quiet" onPress={() => open(`${legalSite}/privacy`)} />
+    </View>
+
+    <Sheet visible={!!selected} title={selected ? catalogName(selected) : 'Shop'} onClose={closeOffer} onShow={() => visit.showSheet()}>
       {selected && <>
         <Body><CurrencyText>{benefits(selected)}</CurrencyText></Body>
         {selected.id === 'bs_gh_pass_999' && <>
           <Body muted>{renewalCopy}</Body>
           <View style={styles.links}>
-            <Button label="Terms" variant="quiet" onPress={() => open(`${legalSite}/terms`)} />
-            <Button label="Privacy" variant="quiet" onPress={() => open(`${legalSite}/privacy`)} />
+            <Button compact label="Terms" variant="quiet" onPress={() => open(`${legalSite}/terms`)} />
+            <Button compact label="Privacy" variant="quiet" onPress={() => open(`${legalSite}/privacy`)} />
           </View>
         </>}
         {isStarter(selected.id) && <Footnote>{starterRule}</Footnote>}
         {selected.id === starter.id && <Button label="No thanks" variant="quiet" onPress={() => { contextualStarter?.decline(); closeOffer(); }} />}
         {selected.id === 'bs_totem_9999' && <Body>{monumentCopy}</Body>}
         {isTotem(selected.id) && <Footnote>Every Totem gives the same limited cosmetic crafting reward. If your storm can’t be delivered after you pay, you’ll get exactly {SKU_REGISTRY[selected.id].fulfillmentFailure.dewdrops.amount.toLocaleString()} purchased Dewdrops.</Footnote>}
-        {reservation?.sku === selected.id && <Notice>{reservation.sponsorshipOnly
+        {activeReservation?.sku === selected.id && <Notice>{activeReservation.sponsorshipOnly
           ? 'Your guild’s Monument is complete at Tier X. This purchase sponsors a Prismatic Storm and a dated Honor Roll engraving, with no further upgrade.'
-          : 'Your storm slot is saved.'} Buy before {new Date(reservation.expiresAtMs).toLocaleTimeString()}.</Notice>}
+          : 'Your storm slot is saved.'} Buy before {new Date(activeReservation.expiresAtMs).toLocaleTimeString()}.</Notice>}
         {message && <Notice><CurrencyText>{message}</CurrencyText></Notice>}
         {(reason || unavailable(selected)) && <Body muted>{unavailable(selected) ?? reason}</Body>}
         {selectableProductIds(selected).map((productId, index) => {
@@ -419,33 +508,54 @@ function AccountStore({ accountId }: { accountId: string | undefined }) {
         })}
       </>}
     </Sheet>
+  </>;
+
+  if (embedded) return <Fragment>{body}</Fragment>;
+
+  return <Screen compact gutter={16} scrollFade scrollProps={{
+    onLayout: event => visit.viewport(event.nativeEvent.layout.height),
+    onScroll: event => visit.viewport(event.nativeEvent.layoutMeasurement.height, event.nativeEvent.contentOffset.y),
+  }} pinnedHeader={<View style={styles.heading}>
+      <Title style={styles.name}>Shop</Title>
+      <Pressable accessibilityRole="button" accessibilityLabel="Close shop"
+        style={({ pressed }) => [styles.close, pressed && styles.pressed]} onPress={closeStore}>
+        <Icon name="close" />
+      </Pressable>
+    </View>}>
+    {profile.data && <Body>{profile.data.purchased.toLocaleString()} purchased <CurrencyGlyph kind="dewdrops" /> · {profile.data.promo.toLocaleString()} bonus <CurrencyGlyph kind="dewdrops" /></Body>}
+    {body}
   </Screen>;
 }
 
 const styles = StyleSheet.create({
-  sectionHeading: { marginTop: 14, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.trace },
+  sectionHeading: { marginTop: 12, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.trace },
   row: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.trace, gap: 6, paddingBottom: 10 },
-  catalogCard: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace },
-  catalogRow: { flexDirection: 'row', alignItems: 'center', minHeight: 96, gap: 10, padding: 12 },
-  catalogCopy: { flex: 1, minWidth: 0, gap: 4 },
-  merchandiseTitle: { fontSize: 22 },
-  monumentCopy: { marginHorizontal: 12, marginBottom: 12, paddingTop: 8,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.trace },
+  giftHero: { borderColor: colors.gold, borderWidth: 1.5 },
+  giftRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  giftIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.gold, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  bundleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  bundleActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  catalogCard: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.trace, borderRadius: 8 },
+  catalogRow: { flexDirection: 'row', alignItems: 'center', minHeight: 92, gap: 10, padding: 12 },
+  catalogCopy: { flex: 1, minWidth: 0, gap: 3 },
+  merchandiseTitle: { fontSize: 21 },
+  monumentCopy: { marginHorizontal: 12, marginBottom: 12, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.trace },
   pressed: { opacity: 0.75 },
   grid: { flexDirection: 'row', gap: 8 },
-  pack: { flex: 1, minWidth: 0, padding: 8, gap: 5 },
+  pack: { flex: 1, minWidth: 0, padding: 8, gap: 5, borderRadius: 8 },
   fullPack: { padding: 12 },
-  badge: { minHeight: 30, justifyContent: 'center', alignSelf: 'flex-start' },
+  badge: { minHeight: 28, justifyContent: 'center', alignSelf: 'flex-start' },
   bonus: { flex: 1, textAlign: 'center' },
-  heading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1,
-    borderRadius: 6, borderColor: colors.trace, backgroundColor: colors.deep },
-  featured: { borderColor: colors.brass, borderWidth: StyleSheet.hairlineWidth },
-  packName: { fontSize: 19, textAlign: 'center' },
-  hero: { gap: 10, padding: 14 },
-  heroTitle: { fontSize: 27 },
+  heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 6, borderColor: colors.trace, backgroundColor: colors.deep },
+  featured: { borderColor: colors.brass, borderWidth: 1 },
+  packName: { fontSize: 18, textAlign: 'center' },
+  hero: { gap: 8, padding: 12, borderRadius: 10 },
+  heroTitle: { fontSize: 25 },
+  gold: { color: colors.gold },
+  small: { fontSize: 14, lineHeight: 19 },
   perk: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  perkCopy: { flex: 1 },
+  perkCopy: { flex: 1, fontSize: 14, lineHeight: 19 },
   name: { flex: 1 },
   price: { color: colors.gold },
   links: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

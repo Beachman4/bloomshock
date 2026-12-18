@@ -8,6 +8,7 @@ import { useReducedMotion } from '../conservatory/preferences';
 import { colors, space } from '../theme';
 import { ArtCache, recordPicture, specimenPicture, useCachedPicture, warmPicture } from '../renderer/artwork';
 import { rasterBoard } from '../renderer/board-image';
+import { useCanvasFit } from '../renderer/canvas-fit';
 import { useCanvasActive } from '../renderer/useCanvasActive';
 import { drawVine } from '../renderer/vine-art';
 import { Body, Button, Countdown, CurrencyGlyph, Label } from '../ui';
@@ -43,14 +44,14 @@ function vineLayerImage(slot: number, tell: RaidTellKind, layer: (typeof vineLay
 
 function compactGeometry(width: number, height: number, fontScale: number, rowCount: number) {
   const scale = Math.max(1, fontScale);
-  const hudHeight = Math.ceil(57 * scale);
-  const footerHeight = Math.ceil(44 + 126 * scale);
+  const hudHeight = Math.ceil(52 * scale);
+  const footerHeight = Math.ceil(88 * scale);
   const size = Math.floor(Math.max(44, (width - 2 * space.xs) / 3));
-  const labelSpace = Math.ceil(20 * scale);
-  const rowHeight = Math.max(labelSpace + 26, Math.floor(
+  const labelSpace = Math.ceil(22 * scale);
+  const rowHeight = Math.max(labelSpace + 32, Math.floor(
     (height - hudHeight - footerHeight - 2 * space.xs - (rowCount - 1) * space.xs) / rowCount));
-  const artHeight = rowHeight - labelSpace;
-  return { size, rowHeight, artHeight, artSize: Math.min(size, Math.floor(artHeight * 1.45)), hudHeight };
+  const artHeight = Math.max(32, rowHeight - labelSpace);
+  return { size, rowHeight, artHeight, artSize: Math.min(size - 4, Math.floor(artHeight * 1.12)), hudHeight };
 }
 
 export function prewarmVinePictures(width: number, height: number, fontScale: number, onReady: (ready: boolean) => void) {
@@ -201,8 +202,10 @@ export function RaidVines({ game, now, reveals, reserve, busy, compact, paused =
   const gridWidth = size * 3 + 2 * space.xs;
   const gridHeight = rowHeight * rowCount + (rowCount - 1) * space.xs;
   const artHeight = geometry?.artHeight ?? rowHeight - labelSpace;
-  const artSize = geometry?.artSize ?? Math.min(size, artHeight * 1.45);
-  const ready = !compact || !!previewArt || prepared === false;
+  const artSize = geometry?.artSize ?? Math.min(size - 4, artHeight * 1.12);
+  const ready = !compact || !!previewArt || prepared !== undefined;
+  const showCanvas = !compact || prepared !== undefined;
+  const canvasFit = useCanvasFit(gridWidth, gridHeight);
   const cutMark = useCachedPicture('raid:cut_mark', cutMarkPicture);
   const cutLabel = (slot: number) => {
     const revealed = reveals?.[slot];
@@ -212,6 +215,7 @@ export function RaidVines({ game, now, reveals, reserve, busy, compact, paused =
   const realCuts = results.filter(kind => kind === 'real').length;
   const trapped = results.includes('trap');
   const percent = trapped ? 0 : RAID.cutPercents[realCuts - 1] ?? 0;
+  const steadySlot = game.vines.findIndex((vine, slot) => vine.tell === 'real' && !cutLabel(slot));
   useEffect(() => {
     if (!canvasActive || reducedMotion || preview) return;
     if (paused) {
@@ -226,31 +230,37 @@ export function RaidVines({ game, now, reveals, reserve, busy, compact, paused =
     return () => cancelAnimation(elapsed);
   }, [startAt, elapsed, canvasActive, reducedMotion, paused, preview]);
   return <View style={[styles.game, compact && styles.compact]} onLayout={compact ? undefined : event => setWidth(event.nativeEvent.layout.width)}>
-    <View style={geometry && { height: geometry.hudHeight }}>
+    <View style={geometry && { minHeight: geometry.hudHeight }}>
       <View style={styles.hud}>
         <Countdown nowMs={displayNow} endsAtMs={ends} label={paused ? 'Clock starts with your first cut' : 'Raid closes in'} />
         <Label style={styles.count}>{game.cuts.length} / {RAID.maxCuts} cuts</Label>
       </View>
-      {paused && <Body style={styles.clockHint}>Clock starts with your first cut</Body>}
+      {paused && <Body style={styles.clockHint}>
+        {steadySlot >= 0 ? `Tap Vine ${steadySlot + 1} (Steady glow) to cut — avoid Tremor traps.` : 'Clock starts on your first cut.'}
+      </Body>}
     </View>
-    <View style={{ width: gridWidth, height: gridHeight, alignSelf: 'center' }}>
-      {previewArt && <NativeImage source={{ uri: previewArt.grid }} resizeMethod="scale" resizeMode="stretch"
+    <View style={{ width: gridWidth, height: gridHeight, alignSelf: 'center', overflow: 'hidden' }}>
+      {previewArt && !showCanvas && <NativeImage source={{ uri: previewArt.grid }} resizeMethod="scale" resizeMode="stretch"
         fadeDuration={0} style={StyleSheet.absoluteFill} />}
-      {(!compact || prepared !== undefined && ready) && <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-        {game.vines.map(({ tell }, slot) => <VineArt key={slot} tell={tell} elapsed={elapsed} slot={slot}
-          cut={cutLabel(slot)} cutMark={cutMark} size={artSize} height={artHeight} reducedMotion={reducedMotion} raster={prepared === true}
-          left={slot % 3 * (size + space.xs) + (size - artSize) / 2} top={Math.floor(slot / 3) * (rowHeight + space.xs)} />)}
+      {showCanvas && <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Group transform={canvasFit.transform}>
+          {game.vines.map(({ tell }, slot) => <VineArt key={slot} tell={tell} elapsed={elapsed} slot={slot}
+            cut={cutLabel(slot)} cutMark={cutMark} size={artSize} height={artHeight} reducedMotion={reducedMotion} raster={prepared === true}
+            left={slot % 3 * (size + space.xs) + (size - artSize) / 2} top={Math.floor(slot / 3) * (rowHeight + space.xs)} />)}
+        </Group>
       </Canvas>}
       {game.vines.map(({ tell }, slot) => {
         const cut = cutLabel(slot);
+        const highlight = compact && paused && slot === steadySlot;
         return <Pressable key={slot} accessibilityRole="button"
           accessibilityLabel={'Vine ' + (slot + 1) + ', ' + (cut ?? descriptions[tell])}
           accessibilityHint={cut ? undefined : 'This vine could fool you'}
           disabled={!ready || Boolean(cut) || Boolean(busy) || expired} onPress={() => onCut(slot)}
-          style={[styles.vine, { width: size, height: rowHeight, paddingTop: artHeight,
+          style={[styles.vine, highlight && styles.guidedVine, { width: size, height: rowHeight, paddingTop: artHeight,
             left: slot % 3 * (size + space.xs), top: Math.floor(slot / 3) * (rowHeight + space.xs) }]}>
           {!ready && <View style={[styles.vinePlaceholder, { width: artSize * 0.88, height: artHeight - 4 }]} />}
-          <Label style={styles.vineLabel}>{ready ? cut ?? descriptions[tell] : ' '}</Label>
+          <Label numberOfLines={1} adjustsFontSizeToFit style={[styles.vineLabel, tell === 'real' && !cut && styles.steadyLabel,
+            tell === 'trap' && !cut && styles.trapLabel]}>{ready ? cut ?? descriptions[tell] : ' '}</Label>
         </Pressable>;
       })}
     </View>
@@ -260,11 +270,12 @@ export function RaidVines({ game, now, reveals, reserve, busy, compact, paused =
           {index + 1} {index === 0 ? 'cut' : 'cuts'} · {step}%
         </Body>)}
       </View>
-      {reserve !== undefined && <Body accessibilityLiveRegion="polite">
-        Haul · {Math.floor(reserve * percent / 100)} <CurrencyGlyph kind="suncoins" />
-      </Body>}
-      <Body style={compact && styles.detail}>Each real vine grows your haul. Hit a trap and you lose it all.</Body>
-      {compact ? <RaidTellLegend ready={ready} art={previewArt} /> : <Body muted>Vines can fool you. Decoys waste a cut.</Body>}
+      <View style={styles.haulRow}>
+        {reserve !== undefined && <Body accessibilityLiveRegion="polite" style={styles.haulText}>
+          Haul · {Math.floor(reserve * percent / 100)} <CurrencyGlyph kind="suncoins" />
+        </Body>}
+        <Body muted style={styles.signNote}>Steady = real · Flicker = decoy · Tremor = trap</Body>
+      </View>
       {onRun && <Button cue={false} label="Run now" variant="secondary" disabled={Boolean(busy) || expired} onPress={onRun} />}
     </View>
   </View>;
@@ -285,8 +296,14 @@ const styles = StyleSheet.create({
   vinePlaceholder: { position: 'absolute', top: 2, borderTopLeftRadius: 24, borderTopRightRadius: 24,
     borderWidth: 1, borderColor: colors.trace, backgroundColor: colors.panel },
   hud: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  vine: { position: 'absolute', alignItems: 'center', justifyContent: 'center', minHeight: 44 },
-  vineLabel: { fontSize: 13, textAlign: 'center', letterSpacing: 0 },
+  vine: { position: 'absolute', alignItems: 'center', justifyContent: 'center', minHeight: 44, borderRadius: 12 },
+  guidedVine: { borderWidth: 1.5, borderColor: colors.emerald, backgroundColor: '#1B9E8518' },
+  vineLabel: { fontSize: 12, textAlign: 'center', letterSpacing: 0 },
+  steadyLabel: { color: colors.success },
+  trapLabel: { color: colors.crimson },
+  haulRow: { gap: 2, paddingTop: 2 },
+  haulText: { color: colors.gold, fontSize: 16 },
+  signNote: { fontSize: 12, lineHeight: 16 },
   ladder: { flexDirection: 'row', gap: space.xs },
   rung: { flex: 1, color: colors.text, fontSize: 14, borderTopWidth: 2, borderColor: colors.trace, textAlign: 'center' },
   earned: { color: colors.gold, borderColor: colors.gold },

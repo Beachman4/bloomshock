@@ -11,7 +11,7 @@ export const rewardedAds = createRewardedAds(api, storage, randomUUID, nativeRew
   const state = gardenStore.getState();
   const account = api.authenticatedAccountId;
   return state.mode === 'server' && state.connection === 'online' && state.server?.accountId === account ? account : undefined;
-}, () => gardenStore.getState().refreshAfterNotification(), () => getAudio()?.playAdReward());
+}, () => gardenStore.getState().sync(), () => getAudio()?.playAdReward());
 
 export function retryAdDelivery() {
   void rewardedAds.flushCompletions().catch(() => undefined);

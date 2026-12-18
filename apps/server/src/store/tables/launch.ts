@@ -46,6 +46,14 @@ export interface ChallengeRecordsRow {
   committed_result: ChallengeRecord['committedResult'];
 }
 
+export interface AccountClaimsRow {
+  account_id: string;
+  claim_key: string;
+  claimed_at: number;
+  tx_id: string | null;
+  reward_payload: import('./definition.js').Json;
+}
+
 const owner = { type: 's', reference: ['accounts', 'id'] } as const;
 export const launchTables = {
   garden_replays: table<{ account_id: string; replay: GardenStormPayload }>()({
@@ -108,5 +116,15 @@ export const launchTables = {
       appraisal: { type: 'n', nullable: true }, preview: { type: 'j' }, committed_result: { type: 'j' },
     },
     appendOnly: true,
+  }),
+  account_claims: table<AccountClaimsRow>()({
+    key: ['account_id', 'claim_key'],
+    columns: {
+      account_id: owner,
+      claim_key: { type: 's' },
+      claimed_at: { type: 'n' },
+      tx_id: { type: 's', nullable: true },
+      reward_payload: { type: 'j', default: {} },
+    },
   }),
 } as const;

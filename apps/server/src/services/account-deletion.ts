@@ -89,7 +89,7 @@ async function purgeAccount(tx: Transaction, deps: AppDeps, account: AccountsRow
     'offline_queue', 'first_front', 'storm_racks', 'sync_cursors', 'bottle_state', 'fracture_daily', 'daily_contracts',
     'founding_discoveries', 'account_activity_days', 'daily_storm_ledger', 'championship_attempts', 'championship_seasons',
     'guild_cup_attempts', 'guild_cup_members', 'hatch_receipts', 'pets', 'pity', 'item_inventory',
-    'shop_purchases', 'seed_inventory', 'mailbox', 'row_members', 'sister_row_invites', 'guild_members', 'blocks',
+    'shop_purchases', 'seed_inventory', 'mailbox', 'row_members', 'sister_row_invites', 'guild_members', 'blocks', 'account_claims',
   ] as const satisfies readonly TableName[];
   for (const table of privateTables) await eraseRows(tx, table, { account_id });
   await eraseRows(tx, 'blocks', { blocked_id: account_id });

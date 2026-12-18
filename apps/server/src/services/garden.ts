@@ -28,7 +28,7 @@ import { recordActiveDay, recordHarvest, recordVoluntaryHold } from './progress.
 import { noteBeacon, raidDeadline, raidFruit, settleFruitTerminal } from './raid-state.js';
 import { availableRacks, drawStormRack, type RackInput } from './storm-racks.js';
 import { ensureWeatherEpoch, weatherEpochId } from './weather.js';
-import { walletAccount } from './wallet.js';
+import { applyPostings, lockEconomyAccounts, walletAccount } from './wallet.js';
 
 
 type Garden = Awaited<ReturnType<typeof resolveDueWeather>>;
@@ -47,7 +47,18 @@ type GardenAction =
   | { kind: 'bottle-storm'; input: BottleAction }
   | { kind: 'first-front'; input: FirstFrontInput }
   | { kind: 'storm-rack'; input: RackInput }
+  | { kind: 'speed-up'; input: PlantAction }
+  | { kind: 'unlock-beds'; input: Record<string, never> }
   | { kind: 'black-lantern' | 'overnight-risk-hold'; input: BedToggle };
+
+export const BED_EXPANSION_TIERS = [
+  { beds: 6, suncoins: 300, label: '3×2 Glasshouse Extension' },
+  { beds: 9, suncoins: 800, label: '3×3 Conservatory Wing' },
+  { beds: 12, suncoins: 1_600, label: '3×4 Grand Glasshouse' },
+  { beds: 16, suncoins: 3_000, label: '4×4 Royal Conservatory' },
+] as const;
+
+const SPEED_UP_MS = 15 * 60_000;
 
 const replayPending = {
   status: 409,
@@ -453,6 +464,75 @@ async function toggle(tx: Transaction, deps: AppDeps, garden: Garden, input: Bed
   return payload;
 }
 
+async function speedUpPlant(tx: Transaction, deps: AppDeps, garden: Garden, input: PlantAction): Promise<Json> {
+  const now = deps.clock.now();
+  const row = garden.plants.get(input.plantId);
+  if (!row) throw new HttpError(404, 'PLANT_NOT_FOUND', 'This plant is unavailable.');
+  if (row.state === 'COMMITTED' || row.harvest_disabled) {
+    throw new HttpError(409, 'PLANT_COMMITTED', 'This plant is being raided. Wait for the raid to end.');
+  }
+  if (row.ready_at <= now) throw new HttpError(409, 'PLANT_ALREADY_READY', 'This plant is already ready.');
+  const items = await tx.find('item_inventory', {
+    account_id: garden.account.id, item_id: 'speed_grow_fertilizer', redeemed_at: null, revoked_at: null,
+  }, { gt: { quantity: 0 }, orderBy: [['acquired_at', 'asc']], forUpdate: true });
+  const fertilizer = items[0];
+  if (!fertilizer) {
+    throw new HttpError(409, 'FERTILIZER_UNAVAILABLE', 'No Speed-Grow Fertilizer in your bag. Win a Gauntlet chest or watch an ad.');
+  }
+  await tx.update('item_inventory', fertilizer.id,
+    fertilizer.quantity === 1 ? { redeemed_at: now } : { quantity: fertilizer.quantity - 1 });
+  const nextReadyAt = Math.max(now, row.ready_at - SPEED_UP_MS);
+  const updated = await tx.update('plants', row.id, { ready_at: nextReadyAt });
+  const remaining = items.reduce((sum, item) => sum + item.quantity, 0) - 1;
+  const payload = { ...plantView(updated, now), reducedMs: row.ready_at - nextReadyAt, remainingFertilizers: remaining };
+  deferEvent(tx, deps.clock, { accountId: garden.account.id, topic: 'garden.sped-up', payload });
+  return payload;
+}
+
+async function unlockNextBeds(tx: Transaction, deps: AppDeps, garden: Garden): Promise<Json> {
+  const now = deps.clock.now();
+  const accountId = garden.account.id;
+  if (!(await tx.get('ftue_entitlements', accountId))) {
+    throw new HttpError(409, 'FTUE_REQUIRED', 'Finish the tutorial to expand your conservatory.');
+  }
+  const currentUnlocked = garden.beds.filter(bed => bed.unlocked_at !== null).length;
+  const nextTier = BED_EXPANSION_TIERS.find(tier => tier.beds > currentUnlocked);
+  if (!nextTier) {
+    throw new HttpError(409, 'MAX_BEDS_UNLOCKED', 'All 16 conservatory beds are already unlocked.');
+  }
+  if (nextTier.beds > 4 && garden.board.columns === 2 && promptFor(garden.offline, now).state.queue.length > 0) {
+    throw new HttpError(409, 'QUEUED_STRIKE_PENDING', 'Resolve your waiting strike before expanding the board.');
+  }
+  const { wallets } = await lockEconomyAccounts(tx, [accountId]);
+  const wallet = wallets.get(accountId)!;
+  if (wallet.suncoins < nextTier.suncoins) {
+    throw new HttpError(409, 'INSUFFICIENT_SUNCOINS', `You need ${nextTier.suncoins} Suncoins to unlock ${nextTier.beds} beds.`);
+  }
+  await applyPostings(tx, { txId: deps.ids.next(), nowMs: now, reason: 'garden.bed-expansion' }, [
+    { account: walletAccount(accountId), currency: 'suncoins', delta: -nextTier.suncoins },
+    { account: 'sink:bed-expansion', currency: 'suncoins', delta: nextTier.suncoins },
+  ]);
+  const byNumber = new Map(garden.beds.map(bed => [bed.number, bed]));
+  for (let number = 1; number <= nextTier.beds; number++) {
+    const bed = byNumber.get(number);
+    if (bed?.unlocked_at != null) continue;
+    if (bed) await tx.update('beds', bed.id, { unlocked_at: now });
+    else await addBed(tx, accountId, number, now);
+  }
+  const loaded = await loadBoard(tx, accountId);
+  const state = garden.board.columns === loaded.board.columns ? garden.offline : {
+    board: loaded.board, queue: [],
+    ...(garden.offline.lastEpochId === undefined ? {} : { lastEpochId: garden.offline.lastEpochId }),
+    ...(garden.offline.lastEpochAtMs === undefined ? {} : { lastEpochAtMs: garden.offline.lastEpochAtMs }),
+  };
+  await saveOfflineState(tx, accountId, { ...state, board: loaded.board });
+  const unlockedBeds = loaded.beds.filter(bed => bed.unlocked_at !== null).map(bed => bed.number);
+  const following = BED_EXPANSION_TIERS.find(tier => tier.beds > unlockedBeds.length) ?? null;
+  const payload = { unlockedBeds, paidSuncoins: nextTier.suncoins, label: nextTier.label, nextTier: following };
+  deferEvent(tx, deps.clock, { accountId, topic: 'garden.beds-unlocked', payload: { beds: unlockedBeds } });
+  return payload;
+}
+
 export async function mutateGarden(deps: AppDeps, accountId: string, key: string, action: GardenAction) {
   if (action.kind === 'harvest' || action.kind === 'preserve' || action.kind === 'graft') {
     const prepared = await deps.store.transaction(tx => resolveDueWeather(tx, deps, accountId, replayPageSize));
@@ -471,6 +551,8 @@ export async function mutateGarden(deps: AppDeps, accountId: string, key: string
         case 'bottle-storm': body = await bottle(tx, deps, garden, action.input); break;
         case 'first-front':
         case 'storm-rack': body = await fireJar(tx, deps, garden, action); break;
+        case 'speed-up': body = await speedUpPlant(tx, deps, garden, action.input); break;
+        case 'unlock-beds': body = await unlockNextBeds(tx, deps, garden); break;
         case 'black-lantern':
         case 'overnight-risk-hold': body = await toggle(tx, deps, garden, action.input, action.kind === 'black-lantern'); break;
         default: {
@@ -535,7 +617,7 @@ export async function resolveQueuedStrike(deps: AppDeps, accountId: string, acti
         next = { ...state, queue: state.queue.filter(strike => strike.plantId !== row.id), board: (await loadBoard(tx, accountId)).board };
       } else {
         await recordVoluntaryHold(tx, deps, accountId, prompt.plan.depth);
-        const resolved = resolveLoginChoice(state, 'hold', { userId: accountId, nowMs: now });
+        const resolved = resolveLoginChoice(state, 'hold', { userId: accountId, nowMs: now, openGardenArt: gardenArt(garden.plants) });
         await persistStorm(tx, deps, garden.account, garden.plants,
           { events: resolved.events, board: resolved.state.board }, now, {
             source: 'queued', identity: [action.promptId], weather: prompt.strike.weather, wind: prompt.strike.epoch.storm.wind,

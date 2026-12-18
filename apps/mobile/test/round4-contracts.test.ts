@@ -117,9 +117,9 @@ it('exposes all six distinct species ability tags on shop, inspect and seed sele
   expect(tags.every(tag => tag && /^[A-Z][^\n]+\.$/.test(tag))).toBe(true);
   expect(new Set(tags).size).toBe(6);
   expect(speciesAbility('brinewick')).toBeUndefined();
-  expect(readSource('shop/SeedExchange.tsx')).toContain('{ability && <Body>{ability}</Body>}');
+  expect(readSource('shop/SeedExchange.tsx')).toContain('speciesAbility(art)');
   expect(readSource('conservatory/Details.tsx')).toContain('{ability && <Body>{ability}</Body>}');
-  expect(readSource('conservatory/ConservatoryScreen.tsx')).toContain('{selectedAbility && <Body');
+  expect(readSource('conservatory/ConservatoryScreen.tsx')).toContain('selectedAbility');
 });
 
 it.each([

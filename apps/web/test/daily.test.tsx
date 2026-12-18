@@ -42,24 +42,24 @@ it('plays all five storms with placement, a harvest and timeout Hold, then copie
   expect(screen.getByText(/Storm #41/)).toBeTruthy();
   expect(fetch).toHaveBeenCalledWith('/v1/daily-storm/yesterday', expect.objectContaining({ credentials: 'include' }));
   click('Start practice');
-  expect(screen.getByRole('timer').textContent).toBe('30s');
+  expect(screen.getByText('Your pace')).toBeTruthy();
   expect(screen.getAllByRole('columnheader')).toHaveLength(6);
-  click('Titan 1');
+  click('Titan, 1 left');
   click('Bed 4, empty');
   expect(screen.getByRole('alert').textContent).toMatch(/Titan needs/);
   click('Bed 6, empty');
-  click('Rainspoon 1');
+  click('Plant, 8 left');
   click('Bed 1, empty');
-  click('Rainspoon 2');
   click('Bed 2, empty');
-  click('Copper Reed 1');
+  click('Reed, 2 left');
   click('Bed 3, empty');
   expect(screen.getByRole('alert').textContent).toBe('Pick a direction for the Reed first.');
   click('Point West');
   click('Bed 3, empty');
-  click('Rainspoon 2, on board');
+  click('Reed, 1 left');
+  click('Bed 2, Rainspoon');
   click('Bed 4, empty');
-  click('Rainspoon 2, on board');
+  click('Bed 4, Rainspoon');
   click('Remove');
   expect(screen.getAllByRole('rowheader')).toHaveLength(2);
   const demo = dailyStormWebDemo(day, () => seed);
@@ -77,18 +77,16 @@ it('plays all five storms with placement, a harvest and timeout Hold, then copie
   });
   const forecastRow = screen.getByRole('rowheader', { name: '6' }).parentElement!;
   expect(within(forecastRow).getAllByRole('cell').map(cell => cell.textContent)).toEqual(expectedOdds);
-  tick(DAILY_STORM.placementSeconds * 1_000);
+  click('Start storms');
   expect(screen.getByRole('heading', { name: /Storm 1 ·/ })).toBeTruthy();
-  expect(screen.getByRole('timer').textContent).toBe('8s');
-  expect(screen.getByText('Plants hold unless you harvest')).toBeTruthy();
   const bed = within(screen.getByRole('group', { name: 'Bed 1' }));
   fireEvent.click(bed.getByRole('button', { name: 'Harvest' }));
   expect(bed.getByRole('button', { name: 'Harvest' }).getAttribute('aria-pressed')).toBe('true');
   for (let index = 0; index < DAILY_STORM.stormCount; index++) {
-    tick(DAILY_STORM.decisionSeconds * 1_000);
+    click(new RegExp('^Run Storm ' + (index + 1)));
     expect(screen.getByText('Storm hitting…')).toBeTruthy();
     if (index === 0) expect(screen.getByText(/Harvested Bed 1/)).toBeTruthy();
-    tick(DAILY_STORM.resolveSeconds * 1_000);
+    tick(2_200);
     if (index < DAILY_STORM.stormCount - 1) expect(screen.getByRole('heading', { name: new RegExp('Storm ' + (index + 2) + ' ·') })).toBeTruthy();
   }
 
@@ -131,7 +129,12 @@ it('opens ranked OneLink and attributes the click to the incoming Daily Storm sh
   await act(async () => {});
   expect(fetch).toHaveBeenCalledWith('/v1/public/daily/storm-42', expect.objectContaining({ credentials: 'include' }));
   click('Start practice');
-  tick(DAILY_STORM.totalSeconds * 1_000);
+  click('Bed 1, empty');
+  click('Start storms');
+  for (let index = 0; index < DAILY_STORM.stormCount; index++) {
+    click(new RegExp('^Run Storm ' + (index + 1)));
+    tick(2_200);
+  }
   const install = screen.getByRole('link', { name: /play ranked in app/i });
   const destination = new URL(install.getAttribute('href')!);
   expect(destination.searchParams.get('deep_link_value')).toBe('daily_storm_ranked');
@@ -143,12 +146,16 @@ it('opens ranked OneLink and attributes the click to the incoming Daily Storm sh
   });
 });
 
-it('catches up on a visibility change and exposes a selectable copy fallback', async () => {
+it('finishes an untimed practice run and exposes a selectable copy fallback', async () => {
   setup(undefined, vi.fn(async (_content: string) => { throw new Error('clipboard denied'); }));
   await act(async () => {});
   click('Start practice');
-  vi.setSystemTime(timestamp + DAILY_STORM.totalSeconds * 1_000);
-  fireEvent(document, new Event('visibilitychange'));
+  click('Bed 1, empty');
+  click('Start storms');
+  for (let index = 0; index < DAILY_STORM.stormCount; index++) {
+    click(new RegExp('^Run Storm ' + (index + 1)));
+    tick(2_200);
+  }
   expect(screen.getByText('Your score')).toBeTruthy();
   click('Copy result');
   await act(async () => {});

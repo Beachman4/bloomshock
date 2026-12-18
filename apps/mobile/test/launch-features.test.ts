@@ -68,12 +68,12 @@ describe('Almanac', () => {
 
 describe('honest store', () => {
   const ids = storefront.map(entry => entry.id);
-  it('hides everything the game cannot show yet and keeps both launch offers', () => {
-    for (const id of ['bs_season_1499', 'bs_gallery_4999', 'bs_arch_9999', 'bs_gal_4999', 'bs_petevo_4999', 'bs_wx_9999', 'bs_set_4999'] as const) {
+  it('hides everything the game cannot show yet and keeps launch offers + Season Pass', () => {
+    for (const id of ['bs_gallery_4999', 'bs_arch_9999', 'bs_gal_4999', 'bs_petevo_4999', 'bs_wx_9999', 'bs_set_4999'] as const) {
       expect(isSold(id)).toBe(false);
       expect(ids).not.toContain(id);
     }
-    expect(ids).toEqual(expect.arrayContaining([...starterIds, hatcheryBundleId]));
+    expect(ids).toEqual(expect.arrayContaining([...starterIds, hatcheryBundleId, 'bs_season_1499']));
   });
 
   it('opens the Greenhouse Pass after one completed contract and keeps it open after the daily reset', () => {

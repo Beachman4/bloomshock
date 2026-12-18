@@ -224,3 +224,29 @@ export function petName(id: string) {
 export function petArt(id: string): PetArtwork {
   return companion(id)?.[1] ?? 'guardian_fox';
 }
+
+export interface CompanionPerk {
+  readonly short: string;
+  readonly detail: string;
+}
+
+const archetypePerks: Readonly<Record<string, { common: string; rare: string; epic: string; mythic: string; label: string }>> = {
+  fox: { common: '+2%', rare: '+4%', epic: '+6%', mythic: '+8%', label: 'Garden harvest ☀' },
+  frog: { common: '-3%', rare: '-5%', epic: '-8%', mythic: '-10%', label: 'Seed growth time' },
+  moth: { common: '+2%', rare: '+4%', epic: '+6%', mythic: '+10%', label: 'Contract XP bonus' },
+  beetle: { common: '+3%', rare: '+5%', epic: '+8%', mythic: '+12%', label: 'Garden trophy ✦' },
+};
+
+/** Personal Conservatory / Open Exhibition perk only — strictly disabled in Ranked Modes (Contexts 1–3). */
+export function petPerk(id: string): CompanionPerk {
+  const [, code] = id.split('_');
+  const rarityKey = code === 'm' ? 'mythic' : code === 'e' ? 'epic' : code === 'r' ? 'rare' : 'common';
+  const art = petArt(id);
+  const archetype = art.split('_').at(-1) ?? 'fox';
+  const spec = archetypePerks[archetype] ?? archetypePerks.fox!;
+  const value = spec[rarityKey];
+  return {
+    short: `${value} ${spec.label}`,
+    detail: `${value} ${spec.label} in Personal Conservatory · Disabled in Ranked Modes`,
+  };
+}

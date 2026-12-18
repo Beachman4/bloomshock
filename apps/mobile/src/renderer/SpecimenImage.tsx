@@ -1,9 +1,10 @@
 ﻿import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, PixelRatio, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import type { ReactionId } from '@bloomshock/art-pipeline';
-import { Canvas, FitBox, ImageFormat, Picture, rect } from '@shopify/react-native-skia';
+import { Canvas, FitBox, Group, ImageFormat, Picture, rect } from '@shopify/react-native-skia';
 import { ArtCache, specimenPicture, useCachedPicture, warmPicture } from './artwork';
 import { rasterSnapshot } from './bake-native';
+import { useCanvasFit } from './canvas-fit';
 import { spriteKey, type SpriteSource } from './scene';
 import type { WeightBucket } from './breakage';
 import { artReactions } from './species';
@@ -64,6 +65,7 @@ export const SpecimenImage = memo(function SpecimenImage({
   const side = Math.min(width, height);
   const x = (width - side) / 2;
   const y = (height - side) / 2;
+  const canvasFit = useCanvasFit(width, height);
   return <View pointerEvents="none" accessible={!!label} accessibilityLabel={label} style={[{ width, height }, style]}>
     {bundled && loaded !== key &&
       <Image source={bundled} fadeDuration={0} resizeMode="contain" style={imageStyle} />}
@@ -72,7 +74,9 @@ export const SpecimenImage = memo(function SpecimenImage({
     {uri && failed !== key && <Image key={key} source={{ uri }} resizeMode="contain" resizeMethod="scale" fadeDuration={0} style={imageStyle}
       onLoad={() => setLoaded(key)} onError={() => setFailed(key)} />}
     {picture && showVector && <Canvas style={StyleSheet.absoluteFill}>
-        <FitBox src={rect(0, 0, 1, 1)} dst={rect(x, y, side, side)}><Picture picture={picture} /></FitBox>
+        <Group transform={canvasFit.transform}>
+          <FitBox src={rect(0, 0, 1, 1)} dst={rect(x, y, side, side)}><Picture picture={picture} /></FitBox>
+        </Group>
       </Canvas>}
   </View>;
 });

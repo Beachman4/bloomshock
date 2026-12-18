@@ -141,10 +141,10 @@ function resolve(board: Board, storm: Storm, options: StormOptions, single?: Str
   const flora = pieces.filter(isFlora);
   const plants = new Map(flora.map(piece => [pieceCell(piece), piece.plant]));
   const rules = new Map<CellId, typeof SPECIES_RULES[keyof typeof SPECIES_RULES]>();
-  if (provenance === 'ordinary' && !single && !options.fixedWeight && options.openGardenArt) {
+  if (provenance === 'ordinary' && !options.fixedWeight && options.openGardenArt) {
     for (const piece of flora) {
       const plant = piece.plant;
-      if (plant.terminal || plant.weatherFrozen || (plant.readyAtMs ?? 0) > options.nowMs) continue;
+      if (plant.terminal || (plant.weatherFrozen ?? plant.harvestDisabled) || (plant.readyAtMs ?? 0) > options.nowMs) continue;
       const art = options.openGardenArt(plant);
       if (Object.hasOwn(SPECIES_RULES, art)) rules.set(pieceCell(piece), SPECIES_RULES[art as keyof typeof SPECIES_RULES]);
     }

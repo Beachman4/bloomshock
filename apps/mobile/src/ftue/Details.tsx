@@ -1,15 +1,17 @@
-import { REACTIONS, REACTION_CLASSES, WEATHER, type Wind } from '@bloomshock/engine';
-import { Canvas, LinearGradient, Oval, Path, vec } from '@shopify/react-native-skia';
+import { RAID, REACTIONS, REACTION_CLASSES, WEATHER, type Wind } from '@bloomshock/engine';
+import { Canvas, Circle, Group, LinearGradient, Path, vec } from '@shopify/react-native-skia';
+import { useCanvasFit } from '../renderer/canvas-fit';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withSpring, withTiming } from 'react-native-reanimated';
 import { FTUE_CONSIGNMENT_SEEDS } from '../game/ftue';
 import type { FtueStep } from '../game/model';
 import { MINUTE_MS } from '../game/weather';
+import type { RaidPreviewArt } from '../raid/Vines';
 import { TrophyCloche, warmTrophyCloche } from '../renderer/TrophyCloche';
 import { displayName, speciesArtId } from '../renderer/species';
 import { colors, fonts, space } from '../theme';
-import { Body, Label, Title } from '../ui';
+import { Body, CurrencyGlyph, CurrencyText, Icon, Label, SurfaceBackdrop, Title } from '../ui';
 import { tutorialProgress, tutorialStepCount } from './progress';
 
 export function TutorialProgress({ step }: { step: FtueStep }) {
@@ -25,12 +27,55 @@ export function TutorialProgress({ step }: { step: FtueStep }) {
 }
 
 export function StarfruitSeed() {
+  const fit = useCanvasFit(25, 25);
   return <Canvas pointerEvents="none" style={styles.seed}>
-    <Path path="M4 20C4 12 10 5 21 3C22 12 19 21 12 23C8 24 5 23 4 20Z">
-      <LinearGradient start={vec(5, 6)} end={vec(19, 22)} colors={['#ffdfa0', '#bd8240', '#623617']} />
-    </Path>
-    <Path path="M7 21C11 16 15 10 19 6M12 16L11 11M14 13L18 12" color="#fff1c6" style="stroke" strokeWidth={1} strokeCap="round" />
+    <Group transform={fit.transform}>
+      <Path path="M4 20C4 12 10 5 21 3C22 12 19 21 12 23C8 24 5 23 4 20Z">
+        <LinearGradient start={vec(5, 6)} end={vec(19, 22)} colors={['#ffdfa0', '#bd8240', '#623617']} />
+      </Path>
+      <Path path="M7 21C11 16 15 10 19 6M12 16L11 11M14 13L18 12" color="#fff1c6" style="stroke" strokeWidth={1} strokeCap="round" />
+    </Group>
   </Canvas>;
+}
+
+/** Bespoke Victorian Head Botanist cameo portrait with brass spectacles and botanical lapel pin. */
+export function HeadBotanistPortrait({ size = 50 }: { size?: number }) {
+  const fit = useCanvasFit(size, size);
+  const scale = size / 64;
+  return <View style={[styles.portraitFrame, { width: size, height: size, borderRadius: size / 2 }]}>
+    <Canvas pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Group transform={fit.transform}>
+        <Group transform={[{ scale }]}>
+          <Circle cx={32} cy={32} r={31}>
+            <LinearGradient start={vec(8, 6)} end={vec(56, 60)} colors={['#293B36', '#162422', '#0D1516']} />
+          </Circle>
+          {/* Coat & collar */}
+          <Path path="M10 60C12 48 21 43 32 43C43 43 52 48 54 60Z" color="#21352F" />
+          <Path path="M24 44L32 54L40 44" color="#D6B882" style="stroke" strokeWidth={1.6} />
+          <Path path="M27 45L32 58L37 45Z" color="#E8D8B8" />
+          {/* Botanical golden fern lapel pin */}
+          <Path path="M41 51C43 48 46 47 48 48C47 51 44 53 41 51Z" color="#F0CA7A" />
+          {/* Silver-gray Victorian hair & hat brim */}
+          <Path path="M17 28C16 18 22 12 32 12C42 12 48 18 47 28C44 21 38 19 32 19C26 19 20 21 17 28Z" color="#C4BCB0" />
+          {/* Face */}
+          <Circle cx={32} cy={30} r={11.5} color="#DFC3A3" />
+          {/* Warm beard/mustache accent */}
+          <Path path="M24 35C26 40 38 40 40 35C37 37 27 37 24 35Z" color="#B8B0A4" />
+          {/* Brass round spectacles */}
+          <Circle cx={27.5} cy={29.5} r={3.7} color="#0E1A1C44" />
+          <Circle cx={36.5} cy={29.5} r={3.7} color="#0E1A1C44" />
+          <Circle cx={27.5} cy={29.5} r={3.7} color="#E2B96F" style="stroke" strokeWidth={1.4} />
+          <Circle cx={36.5} cy={29.5} r={3.7} color="#E2B96F" style="stroke" strokeWidth={1.4} />
+          <Path path="M31.2 29.5H32.8" color="#E2B96F" style="stroke" strokeWidth={1.2} />
+          {/* Eyes */}
+          <Circle cx={27.5} cy={29.5} r={1.2} color="#1B2220" />
+          <Circle cx={36.5} cy={29.5} r={1.2} color="#1B2220" />
+          {/* Outer brass medallion rim */}
+          <Circle cx={32} cy={32} r={30} color="#C99B52" style="stroke" strokeWidth={2.2} />
+        </Group>
+      </Group>
+    </Canvas>
+  </View>;
 }
 
 export function BedSpotlight({ tray, reduced }: {
@@ -42,20 +87,13 @@ export function BedSpotlight({ tray, reduced }: {
     if (!reduced) pulse.value = withRepeat(withTiming(1, { duration: 950 }), -1, true);
     return () => cancelAnimation(pulse);
   }, [pulse, reduced]);
-  const glow = useAnimatedStyle(() => ({ opacity: 0.55 + pulse.value * 0.45, transform: [{ scale: 1 + pulse.value * 0.08 }] }));
-  const width = tray.width * 0.54;
-  const height = tray.height * 0.26;
+  const glow = useAnimatedStyle(() => ({ opacity: 0.62 + pulse.value * 0.38, transform: [{ scale: 1 + pulse.value * 0.08 }] }));
+  const width = Math.max(76, tray.width * 0.56);
+  const height = Math.max(38, tray.height * 0.27);
   return <View pointerEvents="none" importantForAccessibility="no-hide-descendants"
     style={[styles.spotlight, { width, height, left: tray.x + (tray.width - width) / 2, top: tray.y + tray.height * 0.42 }]}>
-    <Animated.View style={[StyleSheet.absoluteFillObject, glow]}>
-      <Canvas style={StyleSheet.absoluteFill}>
-        <Oval x={2} y={2} width={width - 4} height={height - 4} color="#1B9E8544" />
-        <Oval x={2} y={2} width={width - 4} height={height - 4} color={colors.emerald} style="stroke" strokeWidth={2} />
-      </Canvas>
-    </Animated.View>
-    <Canvas style={StyleSheet.absoluteFill}>
-      <Oval x={5} y={4} width={width - 10} height={height - 8} color={colors.gold} style="stroke" strokeWidth={1} />
-    </Canvas>
+    <Animated.View style={[styles.spotlightOuter, { borderRadius: height / 2 }, glow]} />
+    <View style={[styles.spotlightInner, { borderRadius: (height - 8) / 2 }]} />
     <Label style={styles.tap}>Tap</Label>
   </View>;
 }
@@ -125,7 +163,45 @@ function ConsignmentCard({ item, size, compact, image, onLoadEnd }: {
   </View>;
 }
 
-export function Consignment({ ready, countdown, width, height }: { ready: boolean; countdown: string; width: number; height: number }) {
+const briefingTells = [
+  { kind: 'real', icon: 'star', label: 'Steady glow', note: 'Likely real · More ☀' },
+  { kind: 'decoy', icon: 'wind', label: 'Flicker', note: 'Likely decoy · Wastes cut' },
+  { kind: 'trap', icon: 'alert', label: 'Tremor', note: 'Likely trap · Lose haul' },
+] as const;
+
+export function RaidBriefing({ previewArt }: { previewArt: RaidPreviewArt | undefined }) {
+  const ladder = RAID.cutPercents.map((percent, index) => `${index + 1} cut${index === 0 ? '' : 's'} = ${percent}%`).join(' · ');
+  return <ScrollView style={styles.briefingScroll} contentContainerStyle={styles.briefing} showsVerticalScrollIndicator={false}>
+    <SurfaceBackdrop />
+    <View style={styles.briefingBox}>
+      <Label style={styles.briefingHeading}>What is a Raid?</Label>
+      <Body style={styles.briefingCopy}>
+        When a rival leaves a plant growing past {RAID.beaconStacks} storms, you can raid their glasshouse to steal up to {RAID.reservePercent}% of its <CurrencyGlyph kind="suncoins" /> Suncoins.
+      </Body>
+    </View>
+    <View style={styles.briefingBox}>
+      <Label style={styles.briefingHeading}>How to cut vines</Label>
+      <Body style={styles.briefingCopy}>
+        Cut up to {RAID.maxCuts} of the 6 vines ({ladder}), or tap Run now anytime to escape with what you’ve stolen.
+      </Body>
+      <View style={styles.briefingTells}>
+        {briefingTells.map(item => <View key={item.kind} style={styles.briefingTell}>
+          {previewArt ? <Image source={{ uri: previewArt.legend[item.kind] }} style={styles.briefingIcon} resizeMethod="scale" fadeDuration={0} />
+            : <View style={styles.briefingIconFallback}><Icon name={item.icon} size={22} /></View>}
+          <Label numberOfLines={1} adjustsFontSizeToFit style={styles.briefingTellLabel}>{item.label}</Label>
+          <Body style={styles.briefingTellNote}><CurrencyText>{item.note}</CurrencyText></Body>
+        </View>)}
+      </View>
+      <Body muted style={styles.briefingFootnote}>
+        Signs are right {Math.round(RAID.vines.tellProbability * 10)} out of 10 times — vines can bluff!
+      </Body>
+    </View>
+  </ScrollView>;
+}
+
+export function Consignment({ ready, countdown, width, height, raidSummary }: {
+  ready: boolean; countdown: string; width: number; height: number; raidSummary?: string | undefined;
+}) {
   const { fontScale } = useWindowDimensions();
   const [showReady, setShowReady] = useState(ready);
   const [images, setImages] = useState<(string | null)[]>();
@@ -143,8 +219,9 @@ export function Consignment({ ready, countdown, width, height }: { ready: boolea
     return () => clearTimeout(timer);
   }, [ready, showReady]);
   const cardsReady = !!images && consignment.every((item, index) => images[index] === null || loaded[item.art] !== undefined);
-  const size = Math.max(1, Math.floor(Math.min(width * 0.44 * 1.3, (height - 64) / 2)));
+  const size = Math.max(1, Math.floor(Math.min(width * 0.44 * 1.3, (height - (raidSummary ? 104 : 64)) / 2)));
   return <View style={styles.consignment}>
+    {raidSummary && <Body style={styles.raidSummary}><CurrencyText>{raidSummary}</CurrencyText></Body>}
     <View style={styles.cardArea}>
       <View style={[styles.cards, !cardsReady && styles.hidden]} importantForAccessibility={cardsReady ? 'auto' : 'no-hide-descendants'}>
         {consignment.map((item, index) => <ConsignmentCard key={item.art} item={item} size={size} compact={width / fontScale < 300}
@@ -167,7 +244,10 @@ const styles = StyleSheet.create({
   activeDot: { width: 12, backgroundColor: colors.gold },
   progressText: { fontSize: 14, color: colors.gold, letterSpacing: 0 },
   seed: { width: 25, height: 25 },
+  portraitFrame: { overflow: 'hidden', backgroundColor: '#121E1D', flexShrink: 0 },
   spotlight: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
+  spotlightOuter: { ...StyleSheet.absoluteFillObject, backgroundColor: '#1B9E8544', borderWidth: 2, borderColor: colors.emerald },
+  spotlightInner: { position: 'absolute', left: 4, right: 4, top: 4, bottom: 4, borderWidth: 1, borderColor: colors.gold },
   tap: { color: colors.text, fontSize: 12, letterSpacing: 0 },
   reaction: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.xs,
     backgroundColor: colors.deep, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.brass },
@@ -204,4 +284,19 @@ const styles = StyleSheet.create({
   compactCardTitle: { fontSize: 18 },
   compactCardDetail: { fontSize: 13 },
   count: { color: colors.gold, fontVariant: ['tabular-nums'], textAlign: 'center', textTransform: 'none', fontSize: 20 },
+  raidSummary: { color: colors.gold, fontSize: 15, textAlign: 'center', paddingHorizontal: space.xs },
+  briefingScroll: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.panel },
+  briefing: { flexGrow: 1, justifyContent: 'center', padding: space.sm, gap: space.sm },
+  briefingBox: { backgroundColor: colors.deep, borderColor: colors.brass, borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 6, padding: space.sm, gap: space.xs },
+  briefingHeading: { color: colors.gold, fontSize: 13 },
+  briefingCopy: { fontSize: 15, lineHeight: 20 },
+  briefingTells: { flexDirection: 'row', gap: space.xs, paddingTop: 2 },
+  briefingTell: { flex: 1, alignItems: 'center', backgroundColor: colors.panel, borderColor: colors.trace,
+    borderWidth: StyleSheet.hairlineWidth, borderRadius: 5, padding: 6, gap: 3 },
+  briefingIcon: { width: 42, height: 42 },
+  briefingIconFallback: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
+  briefingTellLabel: { color: colors.gold, fontSize: 12, letterSpacing: 0, textAlign: 'center' },
+  briefingTellNote: { fontSize: 12, textAlign: 'center', lineHeight: 15 },
+  briefingFootnote: { fontSize: 13, textAlign: 'center' },
 });

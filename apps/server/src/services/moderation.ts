@@ -7,6 +7,7 @@ import type { PeriodicJob } from '../jobs.js';
 import { containsProfanity } from '../moderation/filter.js';
 import type { AppDeps } from '../runtime.js';
 import type { Reader } from '../store/index.js';
+import { leaveGuildMembership } from './guild.js';
 import { lockAccounts } from './wallet.js';
 
 const slaMs = 86_400_000;
@@ -126,7 +127,7 @@ export function resolveReport(deps: AppDeps, reportId: string, decision: 'uphold
         await tx.update('row_members', { row_id: row.row_id, account_id: accountId, joined_at: row.joined_at }, { left_at: now });
       }
       for (const row of await tx.find('guild_members', { account_id: accountId, left_at: null })) {
-        await tx.update('guild_members', { guild_id: row.guild_id, account_id: accountId, joined_at: row.joined_at }, { left_at: now });
+        await leaveGuildMembership(tx, row.guild_id, accountId, now);
       }
       ejected = true;
     }
