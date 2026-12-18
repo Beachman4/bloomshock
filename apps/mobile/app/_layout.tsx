@@ -7,6 +7,7 @@ import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-c
 import { useAudioLifecycle } from '../src/audio/useAudio';
 import { CompensationToast } from '../src/ads/CompensationToast';
 import { MilestoneBannerOverlay } from '../src/ui/MilestoneBanner';
+import { OtaUpdateBanner } from '../src/ui/OtaUpdateBanner';
 import { RewardBurstOverlay } from '../src/ui/RewardBurst';
 import { retryAdDelivery } from '../src/ads/useRewardedAd';
 import { gardenStore, posthog, telemetryDelivery, useGarden } from '../src/game/native-store';
@@ -110,6 +111,7 @@ export default function Layout() {
           <StatusBar barStyle="light-content" />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.obsidian }, animation: 'none' }} />
           {routed && <CompensationToast />}
+          {routed && <OtaUpdateBanner />}
           <RewardBurstOverlay />
           <MilestoneBannerOverlay />
         </QueryClientProvider>

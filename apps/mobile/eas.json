@@ -5,6 +5,7 @@
   },
   "build": {
     "production": {
+      "channel": "production",
       "environment": "production",
       "env": {
         "APP_ENV": "production",

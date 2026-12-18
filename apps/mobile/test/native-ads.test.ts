@@ -171,7 +171,10 @@ it('lets explicit build classification override debug signing and leaves tester 
   vi.stubEnv('BLOOMSHOCK_TESTER_SIGNING', '1');
   vi.stubEnv('EXPO_PUBLIC_TESTER_MARKER', 'example-marker-for-a-firebase-build');
   const { default: config } = await import('../app.config');
-  expect(config.extra).toEqual({ bloomshockTesterBuild: false });
+  expect(config.extra).toEqual({
+    eas: { projectId: 'c71a115e-f2c8-436a-a13d-04537e49bdd0' },
+    bloomshockTesterBuild: false,
+  });
 });
 
 it('opens UMP privacy options when Google requires the entry point', async () => {

@@ -3,19 +3,21 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Load monorepo-root .env.local / .env as fallback for local `eas build` / `expo config`
-// invocations inside apps/mobile (never overrides CI / EAS cloud env vars).
-for (const name of ['.env.local', '.env']) {
-  const file = join(__dirname, '..', '..', name);
-  if (!existsSync(file)) continue;
-  for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
-    const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z_0-9]*)\s*=\s*(.*?)\s*$/);
-    if (!match) continue;
-    const key = match[1];
-    let value = match[2];
-    if (!key || value === undefined) continue;
-    if (process.env.BLOOMSHOCK_TESTER_BUILD === '0' && /^(EXPO_PUBLIC_TESTER_MARKER|BLOOMSHOCK_TESTER_)/i.test(key)) continue;
-    if (/^(["']).*\1$/.test(value)) value = value.slice(1, -1);
-    process.env[key] ??= value;
+// invocations inside apps/mobile (never overrides CI / EAS cloud env vars or Vitest stubs).
+if (!process.env.VITEST) {
+  for (const name of ['.env.local', '.env']) {
+    const file = join(__dirname, '..', '..', name);
+    if (!existsSync(file)) continue;
+    for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+      const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z_0-9]*)\s*=\s*(.*?)\s*$/);
+      if (!match) continue;
+      const key = match[1];
+      let value = match[2];
+      if (!key || value === undefined) continue;
+      if (process.env.BLOOMSHOCK_TESTER_BUILD === '0' && /^(EXPO_PUBLIC_TESTER_MARKER|BLOOMSHOCK_TESTER_)/i.test(key)) continue;
+      if (/^(["']).*\1$/.test(value)) value = value.slice(1, -1);
+      process.env[key] ??= value;
+    }
   }
 }
 
@@ -124,11 +126,24 @@ if (!Number.isSafeInteger(versionCode) || versionCode < 1 || versionCode > 2_100
   throw new Error('Invalid Android version code.');
 }
 
+const appVersion = '1.0.0';
+const easProjectId = 'c71a115e-f2c8-436a-a13d-04537e49bdd0';
+
 const config: ExpoConfig = {
   name: 'Bloomshock',
   slug: 'bloomshock',
   owner: 'the-nine-grounds',
-  version: '1.0.0',
+  version: appVersion,
+  runtimeVersion: appVersion,
+  updates: {
+    url: `https://u.expo.dev/${easProjectId}`,
+    enabled: !debugSigning,
+    checkAutomatically: 'ON_LOAD',
+    fallbackToCacheTimeout: 0,
+    requestHeaders: {
+      'expo-channel-name': testerBuild ? 'preview' : 'production',
+    },
+  },
   scheme: 'bloomshock',
   orientation: 'portrait',
   userInterfaceStyle: 'dark',
@@ -137,14 +152,14 @@ const config: ExpoConfig = {
   icon: './assets/icon.png',
   // expo-constants serializes fresh public config during each Android Gradle build.
   extra: {
-    eas: { projectId: 'c71a115e-f2c8-436a-a13d-04537e49bdd0' },
+    eas: { projectId: easProjectId },
     bloomshockTesterBuild: testerBuild,
     ...(testerMarker ? { bloomshockTesterMarker: testerMarker } : {}),
     ...(testerApiUrl ? { bloomshockTesterApiUrl: testerApiUrl } : {}),
   },
   ios: {
     bundleIdentifier: identifier,
-    buildNumber: '16',
+    buildNumber: '17',
     supportsTablet: false,
     usesAppleSignIn: true,
     associatedDomains: [`applinks:${host}`],

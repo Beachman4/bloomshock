@@ -1,6 +1,6 @@
 ﻿import { RAID, editQuietHours, type QuietHours } from '@bloomshock/engine';
 import { useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { openAdPrivacyOptions, requiresAdPrivacyOptions } from '../ads/native-adapter';
 import { logoutRevenueCat } from '../billing/revenuecat';
@@ -13,6 +13,7 @@ import { attributionConsentKey, installMeasurementAllowed, installMeasurementEna
 import { queryClient } from '../net/query';
 import { storage } from '../platform/native-storage';
 import { isAppleOAuthAvailable, requestAppleIdToken, requestGoogleIdToken, type OAuthProvider } from '../platform/oauth';
+import { otaUpdates } from '../platform/ota';
 import { useGpuBenchmark, gpuTarget } from '../renderer/gpu';
 import { AlertPreferences } from '../social/AlertPreferences';
 import { Body, Button, Label, Notice, Panel, Screen, Title } from '../ui';
@@ -93,6 +94,7 @@ export default function SettingsRoute() {
   const [appleAvailable, setAppleAvailable] = useState(false);
   const [message, setMessage] = useState('');
   const saving = useRef(false);
+  const ota = useSyncExternalStore(otaUpdates.subscribe, otaUpdates.snapshot, otaUpdates.snapshot);
   const linkedProviders = profile?.linkedProviders ?? [];
   const googleLinked = linkedProviders.includes('google');
   const appleLinked = linkedProviders.includes('apple');
@@ -373,6 +375,19 @@ export default function SettingsRoute() {
         onPress={() => run(openAdPrivacyOptions)} />}
       <Button label={MODERATION_EMAIL} variant="quiet" onPress={() =>
         openLink('mailto:' + MODERATION_EMAIL, 'Open your email app to contact ' + MODERATION_EMAIL + '.')} />
+      {ota.ready ? (
+        <Button label={ota.applying ? 'Restarting to update…' : 'New update ready · Press to update'}
+          disabled={ota.applying} onPress={() => { void otaUpdates.apply(); }} />
+      ) : ota.supported ? (
+        <Button label={ota.checking ? 'Checking for updates…' : 'Check for updates'} variant="quiet"
+          disabled={ota.checking} onPress={() => {
+            void otaUpdates.check(true).then(res => {
+              if (res === 'up_to_date') setMessage('Bloomshock is up to date.');
+              else if (res === 'ready') setMessage('New update ready — press Update to restart.');
+              else if (res === 'error') setMessage('Could not check for updates right now.');
+            });
+          }} />
+      ) : null}
       {signedIn && <Button label="Delete account" variant="danger" disabled={busy} onPress={confirmAccountDeletion} />}
     </Panel>
   </Screen>;
