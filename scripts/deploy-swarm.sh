@@ -10,6 +10,9 @@ CADDY_LOCK="${CADDY_LOCK:-/var/lock/caddy-deploy.lock}"
 DOMAIN="${DOMAIN:-bloomshock.the9grounds.com}"
 CADDY_TLS_CERT="${CADDY_TLS_CERT:-/config/certs/the9grounds.pem}"
 CADDY_TLS_KEY="${CADDY_TLS_KEY:-/config/certs/the9grounds.key}"
+WEB_DOMAIN="${WEB_DOMAIN:-bloomshock.app}"
+WEB_TLS_CERT="${WEB_TLS_CERT:-/config/certs/bloomshock.app.pem}"
+WEB_TLS_KEY="${WEB_TLS_KEY:-/config/certs/bloomshock.app.key}"
 ENV_FILE="${DEPLOY_DIR}/.env"
 
 cd "${DEPLOY_DIR}"
@@ -208,8 +211,30 @@ ${DOMAIN} {
         }
     }
     handle {
+        redir https://${WEB_DOMAIN}{uri} 301
+    }
+}
+
+${WEB_DOMAIN} {
+    tls ${WEB_TLS_CERT} ${WEB_TLS_KEY}
+    @api {
+        path /v1/* /media/replays/* /ws /health
+    }
+    handle @api {
+        reverse_proxy ${STACK_NAME}_api:${PORT:-4000} {
+            lb_try_duration 5s
+            lb_try_interval 250ms
+            fail_duration 10s
+        }
+    }
+    handle {
         reverse_proxy ${STACK_NAME}_web:8080
     }
+}
+
+www.${WEB_DOMAIN} {
+    tls ${WEB_TLS_CERT} ${WEB_TLS_KEY}
+    redir https://${WEB_DOMAIN}{uri} 301
 }
 # END BLOOMSHOCK
 EOF
