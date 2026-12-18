@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { redirectSystemPath } from '../app/+native-intent';
 import { decodeMe } from '../src/game/server-sync';
 import { createGardenStore } from '../src/game/store';
 import { ApiClient, ApiError, ApiProtocolError, type HttpFetch } from '../src/net/api';
@@ -285,5 +286,14 @@ describe('GardenStore.signInWithOAuth', () => {
     expect(store.getState().server?.accountId).toBe('backed-up');
     expect(store.getState().server?.profile.linkedProviders).toEqual(['apple']);
     expect(store.getState().demo.ftue.step).toBe('complete');
+  });
+
+  it('intercepts Google OAuth custom-scheme redirects in +native-intent instead of navigating to unmatched route', () => {
+    const uri = 'com.googleusercontent.apps.779647585748-jacipp1facpia48pk6692nn8tm3gs59g:/oauth2redirect/google?code=abc';
+    expect(redirectSystemPath({ path: uri, initial: false })).toBeNull();
+    expect(redirectSystemPath({ path: '/oauth2redirect/google?code=abc', initial: false })).toBeNull();
+    expect(redirectSystemPath({ path: uri, initial: true })).toBe('/');
+    expect(redirectSystemPath({ path: '/r/replay123', initial: false })).toBe('/r/replay123');
+    expect(redirectSystemPath({ path: '/s/sos-token', initial: true })).toBe('/s/sos-token');
   });
 });
