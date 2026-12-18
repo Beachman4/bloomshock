@@ -1,20 +1,57 @@
+# Dependencies & build output
 node_modules/
 dist/
+build/
 coverage/
 *.tsbuildinfo
+.turbo/
+.cache/
+.build-cache/
+.vite/
 
+# Environment & secrets
 .env
 .env.*
 !.env.example
+*.pem
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*-service-account*.json
+service-account*.json
+credentials.json
 
-.build-cache/
+# Mobile (Expo prebuild output and signing material)
 apps/mobile/.expo/
 apps/mobile/android/
 apps/mobile/ios/
 apps/mobile/google-services.json
+apps/mobile/GoogleService-Info.plist
+apps/mobile/modules/*/android/build/
 *.apk
 *.aab
+*.ipa
 *.keystore
 *.jks
 
-apps/mobile/modules/*/android/build/
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS & editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+
+# Local tool state
+.claude/settings.local.json
+.firebase/
