@@ -1,6 +1,8 @@
 import { CURRENCIES, type Currency as CurrencyKind } from '@bloomshock/engine';
 import { createContext, memo, useContext, useEffect, useMemo, useRef, type PropsWithChildren, type ReactElement, type ReactNode } from 'react';
-import { Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewProps, type TextProps } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewProps, type TextProps } from 'react-native';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { playCue } from '../audio/manager';
 import type { CueId } from '../audio/cues';
@@ -226,12 +228,12 @@ export function Sheet({ visible, title, onClose, onShow, children, footer, scrol
     shown.current = false;
     if (sound) playCue('ui_close');
   }, [visible, sound]);
-  const swipe = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (_, { dx, dy }) => dy > 8 && dy > Math.abs(dx),
-    onPanResponderRelease: (_, { dy, vy }) => {
-      if (dy >= 56 || (dy >= 24 && vy > 0.65)) close();
-    },
-  }), [close]);
+  // RNGH, not PanResponder: JS move-responders never claim inside an Android Modal. Same thresholds as before
+  // (56 px, or 24 px at 650 px/s).
+  const swipe = useMemo(() => Gesture.Pan().activeOffsetY(8).failOffsetX([-20, 20])
+    .onEnd(({ translationY: dy, velocityY: vy }) => {
+      if (dy >= 56 || (dy >= 24 && vy > 650)) scheduleOnRN(close);
+    }), [close]);
   return (
     <Modal visible={visible} transparent onRequestClose={close} onShow={() => {
       if (!shown.current) {
@@ -240,17 +242,18 @@ export function Sheet({ visible, title, onClose, onShow, children, footer, scrol
       }
       onShow?.();
     }} animationType="none">
-      <View style={styles.scrim}>
+      {/* Gesture handlers inside a Modal need their own root view on Android. */}
+      <GestureHandlerRootView style={styles.gestureRoot}><View style={styles.scrim}>
         <View style={[styles.sheet, { paddingBottom: navigationBottomInset(bottom), paddingLeft: left, paddingRight: right }]}
           accessibilityViewIsModal>
           <SurfaceBackdrop tone="raised" />
-          <View {...swipe.panHandlers} style={styles.sheetHeader}>
+          <GestureDetector gesture={swipe}><View style={styles.sheetHeader} collapsable={false}>
             <View style={styles.handle} />
             <View style={styles.sheetHeading}>
               <Title style={styles.sheetTitle}>{title}</Title>
               <IconButton name="close" label="Close" onPress={close} sound={false} />
             </View>
-          </View>
+          </View></GestureDetector>
           <View style={styles.sheetScroll}>
             <ScrollView {...scrollProps} style={styles.sheetScroll} keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.sheetContent}>
@@ -264,7 +267,7 @@ export function Sheet({ visible, title, onClose, onShow, children, footer, scrol
           </View>}
           {footer != null && <View style={styles.sheetFooter}>{footer}</View>}
         </View>
-      </View>
+      </View></GestureHandlerRootView>
     </Modal>
   );
 }
@@ -346,6 +349,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.sm, paddingVertical: space.xs, overflow: 'hidden', borderRadius: 4 },
   oddsLabel: { flex: 1 },
   oddsValue: { flexShrink: 1, color: colors.gold, fontFamily: fonts.label, textAlign: 'right' },
+  gestureRoot: { flex: 1 },
   scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.74)' },
   sheet: { backgroundColor: colors.panel, maxHeight: '85%', borderTopLeftRadius: 12, borderTopRightRadius: 12,
     overflow: 'hidden' },

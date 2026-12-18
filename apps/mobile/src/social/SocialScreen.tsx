@@ -522,7 +522,7 @@ function Social({ offline, accountId }: { offline: boolean; accountId: string | 
           serial: currentAuction.provenance.serial,
         }} />}
         {currentAuction.trophy.gene && <Body muted style={styles.tiny}>
-          Genes are prestige only: Gallery NPC bids value the base specimen, and payouts in ☀ Suncoins stay 1.00×.
+          <CurrencyText>{`Genes are prestige only: Gallery NPC bids value the base specimen, and payouts in ${suncoin} Suncoins stay 1.00×.`}</CurrencyText>
         </Body>}
         <OddsRow label="Starting price" value={`${suncoin} ${currentAuction.reserve.toLocaleString()}`} />
         <OddsRow label="Current bid" value={`${suncoin} ${currentAuction.price.toLocaleString()}`} />

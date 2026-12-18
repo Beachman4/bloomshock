@@ -8,7 +8,8 @@ import { object } from '../net/decode-fields';
 import { displayName } from '../renderer/species';
 import { SpecimenImage } from '../renderer/SpecimenImage';
 import { colors, space } from '../theme';
-import { Badge, Body, Icon, Label, Notice, Surface } from '../ui';
+import { Badge, Body, CurrencyText, Icon, Label, Notice, Surface } from '../ui';
+import { sunGlyph } from '../conservatory/view';
 import { GeneBadge } from '../ui/GeneBadge';
 import { emitMilestone } from '../ui/MilestoneBanner';
 import { emitRewardBurst } from '../ui/RewardBurst';
@@ -76,10 +77,9 @@ export function HerbariumPanel({ compact = false }: { readonly compact?: boolean
         <GeneBadge gene="ghost" compact />
         <Body muted style={styles.tiny}>{pct(GENES.odds.ghost)} · {data.counts.ghost} pressed</Body>
       </View>
-      <Body muted style={styles.small}>
-        Your first {GENES.dailyPlantCap} earned seeds planted each UTC day can unfurl a gene. Genes change the leaf pigment, never your
-        ☀ Suncoin payout. Ghosts are sterile and {GENE_LABELS.ghost.fragility.toLowerCase()}. Every gene you harvest or preserve is pressed here forever.
-      </Body>
+      <Body muted style={styles.small}><CurrencyText>{`Your first ${GENES.dailyPlantCap} earned seeds planted each UTC day can unfurl a gene. ` +
+        `Genes change the leaf pigment, never your ${sunGlyph} Suncoin payout. Ghosts are sterile and ` +
+        `${GENE_LABELS.ghost.fragility.toLowerCase()}. Every gene you harvest or preserve is pressed here forever.`}</CurrencyText></Body>
     </Surface>
 
     {!online && <Notice>Go online to open your Herbarium. Genes only grow in your online garden.</Notice>}

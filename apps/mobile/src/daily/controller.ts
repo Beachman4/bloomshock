@@ -48,7 +48,7 @@ export interface StormResult {
 
 /** Medal rewards shown before a run. Ranked runs themselves never see genes. */
 export const mysteryBulbTiers: Readonly<Record<string, string>> = {
-  Silver: 'Half-Moon bulb', Gold: 'Half-Moon bulb', Storm: '80/20 Half-Moon · Ghost',
+  Silver: 'Half-Moon bulb', Gold: 'Half-Moon bulb', Storm: 'Half-Moon 80% · Ghost 20%',
 };
 
 export function confirmedDailyShare(platform: string, action: string) {

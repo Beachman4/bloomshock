@@ -707,7 +707,7 @@ export default function DailyStorm({ sharedDay, navigation, competition }: {
           ].map(tier => <View key={tier.name} style={styles.medalChip}>
             <Badge label={tier.name} tone={tier.tone} />
             <Body muted style={styles.medalSub}>{tier.par}</Body>
-            {mysteryBulbTiers[tier.name] && <Body style={styles.bulbSub} numberOfLines={2}>✦ {mysteryBulbTiers[tier.name]}</Body>}
+            {mysteryBulbTiers[tier.name] && <Body style={styles.bulbSub} numberOfLines={3}>✦ {mysteryBulbTiers[tier.name]}</Body>}
           </View>)}
         </View>
         <Body muted style={styles.medalSub}>
