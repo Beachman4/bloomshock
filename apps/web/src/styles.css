@@ -120,13 +120,47 @@ small { font-size: .86em; }
 .plate-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--text); }
 .plate-head strong { font: 400 1.08rem/1.15 var(--serif); }
 .specimen-grid figcaption small { display: block; margin-top: 4px; color: var(--muted); font-size: .84rem; letter-spacing: .01em; }
-.rarity-pill { font-style: normal; font-size: .72rem; letter-spacing: .09em; text-transform: uppercase; padding: 2px 6px; border: 1px solid var(--trace); color: var(--copper); flex: none; }
-.rarity-prismatic .rarity-pill { border-color: var(--cyan); color: var(--cyan); }
-.rarity-prismatic .arch { background: radial-gradient(ellipse at 50% 52%, #1c3a3a 0%, #161826 52%, #0c1014 82%); }
-.rarity-mythic .rarity-pill { border-color: #d46a7d; color: #ff8ea2; }
-.rarity-mythic .arch { background: radial-gradient(ellipse at 50% 55%, #301a22 0%, #161319 52%, #0c1014 82%); }
-.rarity-epic .rarity-pill { border-color: #9e7bd6; color: #cdb5f6; }
-.rarity-rare .rarity-pill { border-color: #2f9b87; color: #6be7ce; }
+.rarity-pill { font-style: normal; font-size: .72rem; letter-spacing: .09em; text-transform: uppercase; padding: 2px 7px; border: 1px solid var(--trace); color: var(--copper); flex: none; }
+.rarity-prismatic .rarity-pill {
+  border-color: transparent; color: var(--obsidian); font-weight: 700;
+  background: linear-gradient(115deg, #22f3c5 0%, #c9b6ff 38%, #ff9ec7 68%, #ffe299 100%);
+  background-size: 220% 220%; animation: prism-shift 5s ease-in-out infinite;
+}
+.rarity-prismatic .arch {
+  border-color: #96f7ea;
+  box-shadow: 0 0 26px #22f3c538, 0 0 54px #b89cff29, inset 0 0 26px #c9b6ff2e;
+  background:
+    radial-gradient(ellipse at 32% 28%, #22f3c542 0%, transparent 48%),
+    radial-gradient(ellipse at 72% 42%, #ff9ec738 0%, transparent 50%),
+    radial-gradient(ellipse at 50% 62%, #a88cff3d 0%, #151728 54%, #0b0e14 86%);
+}
+.rarity-prismatic .arch::before {
+  content: ''; position: absolute; z-index: 1; inset: -35%; pointer-events: none; opacity: .28;
+  background: conic-gradient(from 0deg, #22f3c5, #9eb8ff, #e6a8ff, #ff9ec7, #ffe299, #22f3c5);
+  filter: blur(28px); animation: prism-spin 12s linear infinite;
+}
+.rarity-prismatic .arch::after { border-color: #d6c8ff99; }
+.rarity-prismatic .arch-mark { color: #e8fffb; text-shadow: 0 0 10px #22f3c5, 0 0 18px #c9b6ff; }
+.rarity-prismatic .plate-orbit { border-color: #c9b6ff99; box-shadow: 0 0 16px #22f3c533; }
+.rarity-prismatic .plate-plant { z-index: 2; filter: drop-shadow(0 0 14px #c9b6ff55) drop-shadow(0 0 6px #22f3c544); }
+.rarity-prismatic figcaption { border-bottom-color: #6fdcc880; }
+.rarity-mythic .rarity-pill { border-color: #e27488; color: #ff9eb0; background: #2d131c; }
+.rarity-mythic .arch {
+  border-color: #c8745e;
+  box-shadow: 0 0 22px #ff4d6d26, inset 0 0 22px #ff8a5b1f;
+  background: radial-gradient(ellipse at 50% 48%, #471d29 0%, #201219 52%, #0c0f14 84%);
+}
+.rarity-mythic .arch-mark { color: #ff9eb0; text-shadow: 0 0 8px #ff4d6d88; }
+.rarity-mythic .plate-plant { filter: drop-shadow(0 0 10px #ff776b33); }
+.rarity-epic .rarity-pill { border-color: #9e7bd6; color: #d6c0ff; background: #1e152c; }
+.rarity-epic .arch { border-color: #8465b0; background: radial-gradient(ellipse at 50% 52%, #291c3d 0%, #141220 52%, #0c1014 84%); }
+.rarity-rare .rarity-pill { border-color: #2f9b87; color: #6be7ce; background: #102422; }
+.rarity-rare .arch { border-color: #468e82; background: radial-gradient(ellipse at 50% 52%, #163b36 0%, #0e1d1d 52%, #0c1014 84%); }
+@keyframes prism-spin { to { rotate: 360deg; } }
+@keyframes prism-shift { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+@media (prefers-reduced-motion: reduce) {
+  .rarity-prismatic .arch::before, .rarity-prismatic .rarity-pill { animation: none; }
+}
 .mutation-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
 .mutation-card { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid var(--trace); background: linear-gradient(180deg, #121b1a 0%, #0d1215 100%); }
 .mutation-card img { width: 56px; height: 56px; object-fit: contain; }
